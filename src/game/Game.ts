@@ -514,6 +514,14 @@ export class Game {
       range: 1.0,
       storey: 0,
     })
+    add('lodge.ashtray', {
+      object: lodge.props.ashtray,
+      proxy: lodgeProxy('lodge.ashtray', [0.46, 0.3, 0.46], [3.66, 1.17, 2.32]),
+      description: 'A glass ashtray on the reception desk.',
+      stand: new THREE.Vector3(3.66, 0, 1.5),
+      range: 1.2,
+      storey: 0,
+    })
     add('lodge.phone', {
       object: lodge.props.phone,
       proxy: lodgeProxy('lodge.phone', [0.76, 0.55, 0.76], [5.22, 1.325, 2.28]),
