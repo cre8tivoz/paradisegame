@@ -1,4 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
+import { ensurePlaywrightEnv } from './scripts/playwright-env.ts';
+
+// Fill missing browser runtime paths only on restricted hosts that have an
+// unpacked dependency tree. On a host with usable Mesa/EGL this is a no-op.
+ensurePlaywrightEnv();
 
 export default defineConfig({
   testDir: './tests',
