@@ -14,6 +14,16 @@ import { EXTERIOR, INTERIOR } from '../materials/palette.ts'
 import { neonPlate, tiled } from '../materials/textures.ts'
 import type { WalkableRegion } from './collision.ts'
 import { aabb, ceiling, elevation, floor, mat, raked, slab, unlit, walk, wall } from './kit.ts'
+import {
+  FIRST_CEILING,
+  FIRST_FLOOR,
+  FIRST_WINDOW,
+  HALL_X0,
+  HALL_X1,
+  PARAPET_LEVEL,
+} from './layout.ts'
+
+export { FIRST_WINDOW } from './layout.ts'
 
 /**
  * The Paradise Lodge: the approach and the ground floor, plus the staircase and
@@ -77,14 +87,12 @@ export interface Lodge {
     readonly commodore: Object3D
     readonly uniforms: Object3D
   }
-  /** One tube in the sign is crook. Called once a frame with elapsed seconds. */
-  update(elapsed: number, playerPos: Vector3): void
+  /** One tube in the sign is crook. Called once a frame with elapsed and delta seconds. */
+  update(elapsed: number, delta: number, playerPos: Vector3): void
 }
 
 // --- Plan ---
 
-const HALL_X0 = -1.75
-const HALL_X1 = 1.75
 /**
  * The flight, and the stairwell open above it, sit in x < STAIR_EDGE. The
  * passage runs beside it in the rest of the hall, which is what stops the route
@@ -105,9 +113,9 @@ const RIGHT = 6.4
 
 const GROUND = 0
 const CEIL_GROUND = 3.2
-const FIRST = 3.45
-const CEIL_FIRST = 6.5
-const PARAPET = 6.9
+const FIRST = FIRST_FLOOR
+const CEIL_FIRST = FIRST_CEILING
+const PARAPET = PARAPET_LEVEL
 
 /** Footpath. The marble steps are the difference between this and the floor. */
 const PATH = -0.72
@@ -242,11 +250,9 @@ export function buildLodge(): Lodge {
    * head over the reception window, which is why the elevation is built by
    * scanline and not as piers: openings here stack as well as sit side by side.
    *
-   * Keep FIRST_WINDOW in step with FRONT_WINDOW_* in room1a.ts. This is the
-   * hole in the outside wall; that is the hole in the room's own wall, and they
-   * have to be the same hole.
+   * FIRST_WINDOW lives in layout.ts so lodge.ts, room1a.ts and verandah.ts use
+   * the same hole. This is the hole in the outside wall; Room 1A lines it.
    */
-  const FIRST_WINDOW = { x0: 2.55, x1: 3.65, y0: 4.32, y1: 6.08 }
 
   /*
    * Three bays and a centred entrance. The upstairs windows sit directly over
@@ -264,10 +270,9 @@ export function buildLodge(): Lodge {
     { x0: BAYS[2], x1: BAYS[2] + BAY_WIDTH, y0: SILL, y1: HEAD, glazed: true },
   ] as const
 
-  elevation(group, solids, render, LEFT - 0.25, RIGHT + 0.25, PATH - 0.4, PARAPET, frontZ0, frontZ1, [
-    ...openings,
-    FIRST_WINDOW,
-  ])
+  // Ground storey: door and three windows. First storey: 1A's sash only.
+  elevation(group, solids, render, LEFT - 0.25, RIGHT + 0.25, PATH - 0.4, FIRST, frontZ0, frontZ1, openings, 0, new Vector3(0, 0, -1))
+  elevation(group, solids, render, LEFT - 0.25, RIGHT + 0.25, FIRST, PARAPET, frontZ0, frontZ1, [FIRST_WINDOW], 1, new Vector3(0, 0, -1))
 
   // Rising damp. Unlit-flat would be wrong; it is a stain on render.
   slab(group, stain, LEFT - 0.25, RIGHT + 0.25, PATH - 0.4, PATH + 0.72, frontZ0 - 0.01, frontZ0)
@@ -325,14 +330,14 @@ export function buildLodge(): Lodge {
   // Sides and back. The right side stops short of 1A's sash: that opening is in
   // room 1A's own wall, and doubling it here would brick the window up.
   // LEFT wall: split into ground (0) and first (1) storeys
-  wall(group, solids, render, LEFT - 0.25, LEFT, PATH - 0.4, FIRST, frontZ0, BACK + 0.25, new Vector3(1, 0, 0), 0)
-  wall(group, solids, render, LEFT - 0.25, LEFT, FIRST, PARAPET, frontZ0, BACK + 0.25, new Vector3(1, 0, 0), 1)
+  wall(group, solids, render, LEFT - 0.25, LEFT, PATH - 0.4, FIRST, frontZ0, BACK + 0.25, new Vector3(-1, 0, 0), 0)
+  wall(group, solids, render, LEFT - 0.25, LEFT, FIRST, PARAPET, frontZ0, BACK + 0.25, new Vector3(-1, 0, 0), 1)
   // RIGHT wall lower: ground storey
-  wall(group, solids, render, RIGHT, RIGHT + 0.25, PATH - 0.4, FIRST, frontZ0, BACK + 0.25, new Vector3(-1, 0, 0), 0)
+  wall(group, solids, render, RIGHT, RIGHT + 0.25, PATH - 0.4, FIRST, frontZ0, BACK + 0.25, new Vector3(1, 0, 0), 0)
   // RIGHT wall stair side: first storey
-  wall(group, solids, render, RIGHT, RIGHT + 0.25, FIRST, PARAPET, STAIR_Z0, BACK + 0.25, new Vector3(-1, 0, 0), 1)
+  wall(group, solids, render, RIGHT, RIGHT + 0.25, FIRST, PARAPET, STAIR_Z0, BACK + 0.25, new Vector3(1, 0, 0), 1)
   // RIGHT wall front side: first storey
-  wall(group, solids, render, RIGHT, RIGHT + 0.25, CEIL_FIRST, PARAPET, frontZ0, STAIR_Z0, new Vector3(-1, 0, 0), 1)
+  wall(group, solids, render, RIGHT, RIGHT + 0.25, CEIL_FIRST, PARAPET, frontZ0, STAIR_Z0, new Vector3(1, 0, 0), 1)
   // BACK wall: split into ground (0) and first (1)
   wall(group, solids, render, LEFT - 0.25, RIGHT + 0.25, PATH - 0.4, FIRST, BACK, BACK + 0.25, new Vector3(0, 0, 1), 0)
   wall(group, solids, render, LEFT - 0.25, RIGHT + 0.25, FIRST, PARAPET, BACK, BACK + 0.25, new Vector3(0, 0, 1), 1)
@@ -415,9 +420,9 @@ export function buildLodge(): Lodge {
     const x1 = side < 0 ? HALL_X0 + INT : HALL_X1
     const x0 = x1 - INT
     // Ground storey hall walls
-    wall(group, solids, nicotine, x0, x1, GROUND, CEIL_GROUND, FRONT - 0.2, 1.9, new Vector3(-side, 0, 0), 0)
-    wall(group, solids, nicotine, x0, x1, GROUND, CEIL_GROUND, 1.9 + OPENING_W, ROOM_BACK + INT, new Vector3(-side, 0, 0), 0)
-    wall(group, solids, nicotine, x0, x1, DOOR_H, CEIL_GROUND, 1.9, 1.9 + OPENING_W, new Vector3(-side, 0, 0), 0)
+    wall(group, solids, nicotine, x0, x1, GROUND, CEIL_GROUND, FRONT - 0.2, 1.9, new Vector3(-1, 0, 0), 0)
+    wall(group, solids, nicotine, x0, x1, GROUND, CEIL_GROUND, 1.9 + OPENING_W, ROOM_BACK + INT, new Vector3(-1, 0, 0), 0)
+    wall(group, solids, nicotine, x0, x1, DOOR_H, CEIL_GROUND, 1.9, 1.9 + OPENING_W, new Vector3(-1, 0, 0), 0)
     // Architrave, so an opening reads as a doorway and not a missing wall.
     slab(group, timber, x0 - 0.02, x1 + 0.02, DOOR_H, DOOR_H + 0.09, 1.86, 1.94 + OPENING_W)
   }
@@ -506,17 +511,20 @@ export function buildLodge(): Lodge {
   // === First floor ===
 
   // Slab under the hall and landing. This is also the ceiling over the passage.
-  slab(group, nicotine, STAIR_EDGE - 0.16, HALL_X1, FIRST - 0.16, FIRST, FRONT, BACK)
-  slab(group, nicotine, STAIR_X0 - 0.05, HALL_X1, FIRST - 0.16, FIRST, STAIR_Z1 - 0.06, BACK)
-  slab(group, carpet, STAIR_EDGE - 0.16, HALL_X1, FIRST, FIRST + 0.008, FRONT, BACK)
-  slab(group, carpet, STAIR_X0 - 0.05, HALL_X1, FIRST, FIRST + 0.008, STAIR_Z1 - 0.06, BACK)
+  const upperSlabA = slab(group, nicotine, STAIR_EDGE - 0.16, HALL_X1, FIRST - 0.16, FIRST, FRONT, BACK)
+  const upperSlabB = slab(group, nicotine, STAIR_X0 - 0.05, HALL_X1, FIRST - 0.16, FIRST, STAIR_Z1 - 0.06, BACK)
+  const upperCarpetA = slab(group, carpet, STAIR_EDGE - 0.16, HALL_X1, FIRST, FIRST + 0.008, FRONT, BACK)
+  const upperCarpetB = slab(group, carpet, STAIR_X0 - 0.05, HALL_X1, FIRST, FIRST + 0.008, STAIR_Z1 - 0.06, BACK)
+  for (const slabMesh of [upperSlabA, upperSlabB, upperCarpetA, upperCarpetB]) {
+    slabMesh.userData = { kind: 'floor', normal: new Vector3(0, 1, 0), storey: 1 }
+  }
 
   walk(floors, 'carpet', STAIR_EDGE - 0.02, HALL_X1, FRONT, BACK, FIRST)
   walk(floors, 'carpet', STAIR_X0, HALL_X1, STAIR_Z1 - 0.06, BACK, FIRST)
 
   // Hall walls. The right-hand one only runs behind 1A; 1A's own wall carries
   // the doorway in front of it.
-  wall(group, solids, nicotine, STAIR_EDGE - 0.16, STAIR_EDGE - 0.02, FIRST, CEIL_FIRST, FRONT, STAIR_Z0, new Vector3(1, 0, 0), 1)
+  wall(group, solids, nicotine, STAIR_EDGE - 0.16, STAIR_EDGE - 0.02, FIRST, CEIL_FIRST, FRONT, STAIR_Z0, new Vector3(-1, 0, 0), 1)
   wall(group, solids, nicotine, HALL_X1 - INT, HALL_X1, FIRST, CEIL_FIRST, STAIR_Z0, BACK, new Vector3(0, 0, -1), 1)
   wall(group, solids, nicotine, STAIR_X0 - 0.05, STAIR_X0 + 0.09, FIRST, CEIL_FIRST, STAIR_Z1 - 0.06, BACK, new Vector3(-1, 0, 0), 1)
 
@@ -778,7 +786,7 @@ export function buildLodge(): Lodge {
       commodore,
       uniforms,
     },
-    update(elapsed: number, playerPos: Vector3): void {
+    update(elapsed: number, delta: number, playerPos: Vector3): void {
       const beat = Math.sin(elapsed * 11.3) + Math.sin(elapsed * 4.1)
       const failing = beat < -1.72
       neonMat.map = failing ? neonTexB : neonTexA
@@ -792,7 +800,7 @@ export function buildLodge(): Lodge {
           tapeLifting = true
         }
         if (tapeLifting) {
-          tapeLiftT = Math.min(tapeLiftT + TAPE_LIFT_SPEED * 0.016, 1)
+          tapeLiftT = Math.min(tapeLiftT + TAPE_LIFT_SPEED * delta, 1)
           const ease = tapeLiftT * tapeLiftT * (3 - 2 * tapeLiftT)
           const angle = ease * 1.1
           tapeLeftPivot.rotation.z = -angle

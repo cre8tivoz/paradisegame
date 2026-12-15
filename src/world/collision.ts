@@ -83,9 +83,13 @@ export class BoxCollisionSolver implements CollisionSolver {
   }
 
   isClear(at: Vector3, radius: number): boolean {
+    // Same height band as pushOut: a cylinder clears anything below its step
+    // height and is blocked by solids that overlap the body above that.
+    const bottom = at.y + PLAYER.stepUp
+    const top = at.y + PLAYER.height
     const r2 = radius * radius
     for (const box of this.solids) {
-      if (at.y <= box.min.y || at.y >= box.max.y) {
+      if (box.isEmpty() || box.max.y <= bottom || box.min.y >= top) {
         continue
       }
       const dx = at.x - clamp(at.x, box.min.x, box.max.x)

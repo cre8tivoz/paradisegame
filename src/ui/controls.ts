@@ -1,0 +1,118 @@
+/**
+ * Action button, notebook button and responsive hint text.
+ *
+ * One host element (#hud) holds these plus the look line, dialogue panel and
+ * notebook. Buttons are real buttons so they work with pointer, touch and
+ * keyboard focus.
+ */
+
+export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk'
+
+export interface ControlCallbacks {
+  onAction: () => void
+  onNotebook: () => void
+}
+
+export class ActionControls {
+  private readonly actionButton: HTMLButtonElement
+  private readonly notebookButton: HTMLButtonElement
+  private readonly hint: HTMLParagraphElement
+  private readonly callbacks: ControlCallbacks
+  private readonly coarseQuery: MediaQueryList
+  private readonly unsubscribes: Array<() => void> = []
+
+  private actionLabel: ActionLabel | null = null
+  private worldHidden = false
+  private notebookOpen = false
+
+  constructor(hudRoot: HTMLElement, callbacks: ControlCallbacks) {
+    this.callbacks = callbacks
+
+    this.hint = document.createElement('p')
+    this.hint.id = 'hint'
+    this.hint.className = 'hint'
+    hudRoot.appendChild(this.hint)
+
+    this.actionButton = document.createElement('button')
+    this.actionButton.id = 'action-button'
+    this.actionButton.className = 'action-button'
+    this.actionButton.type = 'button'
+    this.actionButton.hidden = true
+    this.actionButton.addEventListener('click', () => {
+      this.callbacks.onAction()
+    })
+    hudRoot.appendChild(this.actionButton)
+
+    this.notebookButton = document.createElement('button')
+    this.notebookButton.id = 'notebook-button'
+    this.notebookButton.className = 'notebook-button'
+    this.notebookButton.type = 'button'
+    this.notebookButton.setAttribute('aria-expanded', 'false')
+    this.notebookButton.innerHTML = 'Notebook <span class="key-hint">N</span>'
+    this.notebookButton.addEventListener('click', () => {
+      this.callbacks.onNotebook()
+    })
+    hudRoot.appendChild(this.notebookButton)
+
+    this.coarseQuery = window.matchMedia('(pointer: coarse)')
+    const updateHint = (): void => {
+      this.refreshHint()
+    }
+    this.coarseQuery.addEventListener('change', updateHint)
+    this.unsubscribes.push(() => {
+      this.coarseQuery.removeEventListener('change', updateHint)
+    })
+    this.refreshHint()
+  }
+
+  get isCoarsePointer(): boolean {
+    return this.coarseQuery.matches || navigator.maxTouchPoints > 0
+  }
+
+  setAction(label: ActionLabel | null): void {
+    this.actionLabel = label
+    if (label === null) {
+      this.actionButton.hidden = true
+      this.actionButton.textContent = ''
+      return
+    }
+    this.actionButton.textContent = label
+    this.actionButton.hidden = this.worldHidden
+  }
+
+  /** Hide action and notebook buttons while a dialogue or fade owns input. */
+  setWorldHidden(hidden: boolean): void {
+    this.worldHidden = hidden
+    this.actionButton.hidden = hidden || this.actionLabel === null
+    this.notebookButton.hidden = hidden
+  }
+
+  setNotebookOpen(open: boolean): void {
+    this.notebookOpen = open
+    this.notebookButton.setAttribute('aria-expanded', open ? 'true' : 'false')
+    this.notebookButton.innerHTML = open
+      ? 'Close <span class="key-hint">N</span>'
+      : 'Notebook <span class="key-hint">N</span>'
+  }
+
+  refreshHint(): void {
+    const touch = this.isCoarsePointer
+    this.hint.textContent = touch
+      ? 'Tap floor to move · Tap a thing to look · Drag to orbit · Tap the action button'
+      : 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · E act · N notebook'
+  }
+
+  dispose(): void {
+    for (const off of this.unsubscribes) {
+      off()
+    }
+    this.unsubscribes.length = 0
+    this.hint.remove()
+    this.actionButton.remove()
+    this.notebookButton.remove()
+  }
+
+  get hasOpenNotebook(): boolean {
+    return this.notebookOpen
+  }
+}

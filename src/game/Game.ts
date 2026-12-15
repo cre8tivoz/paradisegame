@@ -2,51 +2,185 @@ import * as THREE from 'three'
 import { Loop } from '../core/loop.ts'
 import { IsoCamera } from '../systems/iso-camera.ts'
 import { Cutaway } from '../systems/cutaway.ts'
-import { Stage, type StageDef, type StageProp } from '../world/stage.ts'
 import { buildLodge, type Lodge } from '../world/lodge.ts'
+import { buildRoom1A } from '../world/room1a.ts'
+import { buildVerandah } from '../world/verandah.ts'
+import { buildYard } from '../world/yard.ts'
+import { createHitProxy } from '../world/hitProxy.ts'
+import { BoxCollisionSolver } from '../world/collision.ts'
+import type { WalkableRegion } from '../world/collision.ts'
 import { Player } from '../player/player.ts'
-import { Billboard } from '../sprites/billboard.ts'
+import type { Billboard } from '../sprites/billboard.ts'
 import { EXTERIOR } from '../materials/palette.ts'
+import { PLAYER } from '../core/config.ts'
+import { emit, on } from '../core/events.ts'
 import { CaseFile } from '../case/casefile.ts'
+import { GateTracker } from '../case/gates.ts'
+import { getEvidence } from '../case/evidence.ts'
 import { Notebook } from '../case/notebook.ts'
 import { DialogueRunner } from '../dialogue/runner.ts'
 import { DialoguePanel } from '../dialogue/panel.ts'
+import type { DialogueGraph } from '../dialogue/graph.ts'
 import { ROSIE_RECEPTION } from '../dialogue/graphs/rosie-reception.ts'
+import { ROSIE_PARLOUR } from '../dialogue/graphs/rosie-parlour.ts'
+import { MORETTI_BAG } from '../dialogue/graphs/moretti-bag.ts'
+import { MORETTI_STANDBY, MORETTI_THEORISE } from '../dialogue/graphs/moretti-exit.ts'
 import { Mixer } from '../audio/mixer.ts'
+import { Hud } from '../ui/hud.ts'
+import { ActionControls, type ActionLabel } from '../ui/controls.ts'
+import { PointerControl } from './pointer.ts'
+import {
+  InteractableRegistry,
+  distanceToProxy,
+  type Interactable,
+} from './interactables.ts'
+import { RosieSprite, ROSIE_STATIONS } from '../npc/rosie-sprite.ts'
+import { MorettiSprite } from '../npc/moretti-sprite.ts'
+import {
+  FIRST_FLOOR,
+  HALL_X0,
+  ROOM_1A_X0,
+  ROOM_1A_X1,
+  ROOM_1A_Z0,
+  ROOM_1A_Z1,
+  VERANDAH_DECK,
+} from '../world/layout.ts'
+import type { Yard } from '../world/yard.ts'
+import type { Room1A } from '../world/room1a.ts'
+import type { Verandah } from '../world/verandah.ts'
 
 /**
- * Paradise Lodge — 2.5D demo (Scene 1 reception).
+ * Paradise Lodge — Scene 1.
  *
- * The presentation layer is new (dollhouse stage + billboard characters +
- * fixed isometric camera). The gameplay layer is the original ported verbatim:
- * case file, evidence ids, dialogue graphs, synthesised audio.
+ * One world group holds the lodge, Room 1A, the verandah and the yard. The
+ * collision solver uses their merged solids and floors. Picking uses only
+ * invisible hit proxies from the interactable registry. Stage is not used.
  */
 
-interface GameUI {
-  lookLine: HTMLDivElement
-  hint: HTMLDivElement
-  panelHost: HTMLDivElement
+type InteractionState = 'idle' | 'walking' | 'inRange' | 'acting' | 'blocked'
+
+interface RoutePoint {
+  readonly x: number
+  readonly z: number
+}
+
+interface RegisterOptions {
+  readonly object: THREE.Object3D
+  readonly proxy: THREE.Mesh
+  readonly description: string
+  readonly examine?: string
+  readonly evidenceId?: string
+  readonly taggable?: boolean
+  readonly dialogueId?: string
+  readonly stand: THREE.Vector3
+  readonly range: number
+  readonly storey: 0 | 1
+  readonly npc?: 'rosie' | 'moretti'
+  readonly dynamicStand?: boolean
+  readonly isSelectable?: () => boolean
 }
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly iso: IsoCamera
-  private readonly input: { keys: Set<string>; mouseX: number; mouseY: number }
-  private readonly stage: Stage
   private readonly player: Player
+  private readonly lodge: Lodge
+  private readonly verandahRoof: THREE.Object3D
+  private readonly cutaway: Cutaway
+  private readonly solver: BoxCollisionSolver
+  private readonly floors: WalkableRegion[]
+  private readonly registry = new InteractableRegistry()
   private readonly caseFile = new CaseFile()
+  private readonly gateTracker: GateTracker
   private readonly mixer = new Mixer()
   private readonly runner = new DialogueRunner()
   private readonly notebook: Notebook
-  private readonly ui: GameUI
+  private readonly panel: DialoguePanel
+  private readonly hud: Hud
+  private readonly controls: ActionControls
+  private readonly hudRoot: HTMLDivElement
+  private readonly rosie: RosieSprite
+  private readonly moretti: MorettiSprite
   private readonly loop: Loop
+  private readonly pointer: PointerControl
   private readonly raycaster = new THREE.Raycaster()
-  private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
-  private readonly npcBillboards: Billboard[] = []
-  private readonly cutaway: Cutaway
+  private readonly unsubscribes: Array<() => void> = []
+  private readonly tmpVec = new THREE.Vector3()
+  private readonly tmpVec2 = new THREE.Vector3()
+  private readonly tmpPlane = new THREE.Plane()
+  private readonly tmpBox = new THREE.Box3()
 
-  constructor(player: Player, rosie: Billboard) {
+  private selected: Interactable | null = null
+  private lookId: string | null = null
+  private interactionState: InteractionState = 'idle'
+  private routeQueue: RoutePoint[] = []
+  private examineEntry: Interactable | null = null
+  private examineTimer = 0
+  private tagInProgressId: string | null = null
+  private readonly bagged = new Set<string>()
+  private pendingBagDialogue: DialogueGraph | null = null
+  private rosieMoved = false
+  private frameCount = 0
+  private disposed = false
+
+  private readonly handleResize = (): void => {
+    this.iso.resize(window.innerWidth / window.innerHeight)
+    this.renderer.setSize(window.innerWidth, window.innerHeight)
+  }
+
+  private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return
+    }
+    // DialoguePanel owns keys while a conversation is open.
+    if (this.runner.isActive) {
+      return
+    }
+    if (this.notebook.isOpen) {
+      if (event.code === 'Escape' || event.code === 'KeyN') {
+        event.preventDefault()
+        this.closeNotebook()
+        return
+      }
+      if (event.code === 'ArrowUp') {
+        event.preventDefault()
+        this.notebook.moveSelection(-1)
+        return
+      }
+      if (event.code === 'ArrowDown') {
+        event.preventDefault()
+        this.notebook.moveSelection(1)
+        return
+      }
+      if (event.code === 'Enter' || event.code === 'NumpadEnter') {
+        event.preventDefault()
+        const target = event.target as HTMLElement | null
+        if (target?.closest('.notebook-item') == null) {
+          this.notebook.activateSelection()
+        }
+      }
+      return
+    }
+    if (event.code === 'KeyN') {
+      event.preventDefault()
+      this.openNotebook()
+      return
+    }
+    if (event.code === 'KeyE') {
+      event.preventDefault()
+      this.runAction()
+      return
+    }
+    if (event.code === 'Escape' && this.selected !== null) {
+      event.preventDefault()
+      this.cancelSelection()
+      this.interactionState = 'idle'
+      this.updateAction()
+    }
+  }
+
+  constructor(player: Player, rosieBillboard: Billboard, morettiBillboard: Billboard) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.renderer.setSize(window.innerWidth, window.innerHeight)
@@ -56,6 +190,7 @@ export class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.domElement.id = 'game-canvas'
+    this.renderer.domElement.tabIndex = -1
     document.body.appendChild(this.renderer.domElement)
 
     this.scene.background = new THREE.Color(EXTERIOR.sky)
@@ -74,252 +209,1043 @@ export class Game {
 
     this.iso = new IsoCamera(window.innerWidth / window.innerHeight, { distance: 22 })
     this.iso.setTarget(0, 0, 4)
+    this.iso.apply()
 
-    this.input = { keys: new Set(), mouseX: 0, mouseY: 0 }
-    this.ui = this.buildUI()
+    // === World ===
 
-    // Dialogue and notebook are the original DOM ports, hung off the host.
-    void new DialoguePanel(this.ui.panelHost, this.runner)
-    this.notebook = new Notebook(this.ui.panelHost, this.caseFile)
-
-    // Build the full procedural lodge (street, steps, facade, ground floor, stairs, first floor)
     const lodge = buildLodge()
-    this.scene.add(lodge.group)
+    const room1a = buildRoom1A()
+    const verandah = buildVerandah()
+    const yard = buildYard()
+    this.lodge = lodge
+    this.verandahRoof = verandah.props.roof
 
-    // Cutaway system: walls facing camera, ceilings always hidden, storey culling
-    this.cutaway = new Cutaway(this.iso.camera, lodge.group)
+    const worldGroup = new THREE.Group()
+    worldGroup.name = 'world'
+    worldGroup.add(lodge.group, room1a.group, verandah.group, yard.group)
+    this.scene.add(worldGroup)
 
-    // Use the Stage class for interaction logic (hotspots, props) — build a stage from the lodge's collision/walk data
-    const stageDef = this.lodgeToStageDef(lodge)
-    this.stage = new Stage(stageDef)
-    this.scene.add(this.stage.group)
+    const solids = [...lodge.solids, ...room1a.solids, ...verandah.solids, ...yard.solids]
+    this.floors = [...lodge.floors, ...room1a.floors, ...verandah.floors, ...yard.floors]
+    this.solver = new BoxCollisionSolver(solids, this.floors)
+
+    // Sprite NPCs live beside the cutaway root, not inside it.
+    this.rosie = new RosieSprite(rosieBillboard)
+    solids.push(this.rosie.solid)
+    this.moretti = new MorettiSprite(morettiBillboard, this.solver)
+    solids.push(...this.moretti.solids)
+    this.scene.add(this.rosie.billboard.root)
+    this.scene.add(this.moretti.billboard.root)
+
+    this.registerInteractables(lodge, room1a, verandah, yard)
+
+    // Cutaway applies initial storey culling and wall visibility here, after
+    // every world group and hit proxy is attached.
+    this.cutaway = new Cutaway(this.iso.camera, worldGroup)
 
     this.player = player
-    this.player.spawn(lodge.spawn.x, lodge.spawn.z, lodge.spawnYaw)
-    this.player.setBounds({ x0: -7.5, x1: 7.5, z0: -2, z1: 11 })
+    this.player.setSolver(this.solver)
+    this.player.spawn(lodge.spawn.x, lodge.spawn.y, lodge.spawn.z, lodge.spawnYaw)
     this.scene.add(this.player.root)
 
-    // Rosie behind the desk, facing the door. Talkable.
-    // facing 0 = +Z = the entrance side of THIS stage (the original repo's
-    // street was -Z; carrying its π over made her face the back wall and
-    // the view selector showed her profile at the default camera angle).
-    rosie.setPosition(-2.4, 0, 4.3)
-    rosie.facing = 0
-    rosie.update(this.iso.yaw)
-    this.scene.add(rosie.root)
-    const rosieHotspot = this.stage.addHotspot('rosie', -2.4, 1.0, 4.3, 1.6, 1.8, 1.6)
-    rosieHotspot.userData.dialogueId = 'rosie.reception'
-    rosieHotspot.userData.description = 'Rosie Rourke, the manager. Cigarette smoke curls off her sleeve as she watches you.'
-    this.npcBillboards.push(rosie)
+    // === UI ===
 
-    this.bindEvents()
-    this.loop = new Loop(
-      (delta, elapsed) => this.update(delta, elapsed),
+    this.hudRoot = document.createElement('div')
+    this.hudRoot.id = 'hud'
+    this.hudRoot.className = 'hud'
+    document.body.appendChild(this.hudRoot)
+
+    this.hud = new Hud(this.hudRoot, (objectId) => this.registry.get(objectId)?.description)
+    this.panel = new DialoguePanel(this.hudRoot, this.runner)
+    this.notebook = new Notebook(this.hudRoot, this.caseFile)
+    this.controls = new ActionControls(this.hudRoot, {
+      onAction: () => {
+        this.runAction()
+      },
+      onNotebook: () => {
+        this.toggleNotebook()
+      },
+    })
+
+    this.caseFile.clear()
+    this.gateTracker = new GateTracker(this.caseFile)
+
+    this.unsubscribes.push(
+      on('dialogue:end', () => {
+        this.controls.setWorldHidden(false)
+        if (this.notebook.isOpen) {
+          this.interactionState = 'blocked'
+        } else {
+          this.interactionState = 'idle'
+        }
+        this.focusCanvas()
+        this.flushBagDialogue()
+        this.updateAction()
+      }),
     )
+
+    this.moretti.onBagged = (objectId) => {
+      this.handleBagged(objectId)
+    }
+
+    this.pointer = new PointerControl(this.renderer.domElement, this.iso, {
+      onClick: (clientX, clientY) => {
+        this.handleClick(clientX, clientY)
+      },
+      onHover: (clientX, clientY) => {
+        this.handleHover(clientX, clientY)
+      },
+      onHoverEnd: () => {
+        this.setCursor(false)
+      },
+      onPrimaryDown: () => {
+        this.mixer.resume()
+      },
+      isBlocked: () => this.isWorldBlocked(),
+    })
+
+    window.addEventListener('resize', this.handleResize)
+    window.addEventListener('keydown', this.handleKeyDown)
+
+    this.loop = new Loop((delta, elapsed) => {
+      this.update(delta, elapsed)
+    })
     this.loop.start()
   }
 
-  private buildUI(): GameUI {
-    const lookLine = document.createElement('div')
-    lookLine.id = 'look-line'
-    document.body.appendChild(lookLine)
-    const hint = document.createElement('div')
-    hint.id = 'hint'
-    hint.textContent = 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · N notebook'
-    document.body.appendChild(hint)
-    const panelHost = document.createElement('div')
-    panelHost.id = 'dialogue-host'
-    document.body.appendChild(panelHost)
-    return { lookLine, hint, panelHost }
+  // === Registry ===
+
+  private registerInteractables(
+    lodge: Lodge,
+    room1a: Room1A,
+    verandah: Verandah,
+    yard: Yard,
+  ): void {
+    const add = (id: string, options: RegisterOptions): Interactable => {
+      const entry: Interactable = {
+        id,
+        object: options.object,
+        proxy: options.proxy,
+        description: options.description,
+        examine: options.examine,
+        evidenceId: options.evidenceId,
+        taggable: options.taggable,
+        dialogueId: options.dialogueId,
+        standPoint: options.stand.clone(),
+        range: options.range,
+        storey: options.storey,
+        active: true,
+        npc: options.npc,
+        dynamicStand: options.dynamicStand,
+        isSelectable: options.isSelectable,
+      }
+      this.registry.add(entry)
+      return entry
+    }
+
+    const evidence = (
+      objectId: string,
+      evidenceId: string,
+      proxy: THREE.Mesh,
+      object: THREE.Object3D,
+      stand: [number, number, number],
+      range: number,
+      storey: 0 | 1,
+      taggable = false,
+    ): Interactable => {
+      const def = getEvidence(evidenceId)
+      if (def === undefined) {
+        throw new Error(`Unknown evidence id "${evidenceId}"`)
+      }
+      return add(objectId, {
+        object,
+        proxy,
+        description: def.look,
+        examine: def.examine,
+        evidenceId,
+        taggable,
+        stand: new THREE.Vector3(stand[0], stand[1], stand[2]),
+        range,
+        storey,
+      })
+    }
+
+    const F = FIRST_FLOOR
+
+    // Room 1A: six evidence objects and six look-only props.
+    evidence('1a.needle', 'needle', room1a.hits['1a.needle']!, room1a.props.needle, [3.85, F, 1.7], 1.2, 1)
+    evidence('1a.temple', 'temple', room1a.hits['1a.temple']!, room1a.props.temple, [3.88, F, 1.3], 1.3, 1)
+    evidence('1a.sling', 'sling', room1a.hits['1a.sling']!, room1a.props.sling, [3.85, F, 1.36], 1.2, 1)
+    evidence('1a.frame', 'frame', room1a.hits['1a.frame']!, room1a.props.frame, [5.15, F, 2.35], 1.1, 1)
+    evidence('1a.sill', 'sill', room1a.hits['1a.sill']!, room1a.props.sill, [4.5, F, 0.55], 1.2, 1)
+    evidence('1a.lighter', 'lighter', room1a.hits['1a.lighter']!, room1a.props.lighter, [4.5, F, 1.05], 1.2, 1)
+
+    add('1a.sash', {
+      object: room1a.props.sash,
+      proxy: room1a.hits['1a.sash']!,
+      description: 'The sash window over the bed. Open a hand’s width.',
+      stand: new THREE.Vector3(4.5, F, 0.6),
+      range: 1.5,
+      storey: 1,
+    })
+    add('1a.wardrobe', {
+      object: room1a.props.wardrobe,
+      proxy: room1a.hits['1a.wardrobe']!,
+      description: 'A tall wardrobe against the back wall, doors shut.',
+      stand: new THREE.Vector3(3.72, F, 4.02),
+      range: 1.2,
+      storey: 1,
+    })
+    add('1a.drawer', {
+      object: room1a.props.drawer,
+      proxy: room1a.hits['1a.drawer']!,
+      description: 'A dresser, drawers shut. Dust lies thick on the top.',
+      stand: new THREE.Vector3(5.15, F, 2.85),
+      range: 1.1,
+      storey: 1,
+    })
+    add('1a.magazines', {
+      object: room1a.props.magazines,
+      proxy: room1a.hits['1a.magazines']!,
+      description: 'A stack of magazines on the dresser.',
+      stand: new THREE.Vector3(5.15, F, 3.05),
+      range: 1.1,
+      storey: 1,
+    })
+    add('1a.note', {
+      object: room1a.props.note,
+      proxy: room1a.hits['1a.note']!,
+      description: 'A sheet of paper on the dresser.',
+      stand: new THREE.Vector3(5.15, F, 3.65),
+      range: 1.1,
+      storey: 1,
+    })
+    add('1a.map', {
+      object: room1a.props.map,
+      proxy: room1a.hits['1a.map']!,
+      description: 'A street map pinned over the bed.',
+      stand: new THREE.Vector3(3.88, F, 1.75),
+      range: 2.2,
+      storey: 1,
+    })
+
+    // Lodge ground floor. Look-only scenery keeps its existing look lines.
+    const lodgeProxy = (
+      id: string,
+      size: [number, number, number],
+      position: [number, number, number],
+    ): THREE.Mesh => createHitProxy(id, size, position, 0, lodge.group)
+
+    add('lodge.desk', {
+      object: lodge.props.desk,
+      proxy: lodgeProxy('lodge.desk', [2.34, 1.03, 0.8], [4.5, 0.515, 2.28]),
+      description: 'The reception desk.',
+      stand: new THREE.Vector3(4.4, 0, 1.45),
+      range: 1.0,
+      storey: 0,
+    })
+    add('lodge.phone', {
+      object: lodge.props.phone,
+      proxy: lodgeProxy('lodge.phone', [0.76, 0.55, 0.76], [5.22, 1.325, 2.28]),
+      description: 'The pay phone. The handset smells of stale smoke.',
+      stand: new THREE.Vector3(5.2, 0, 1.45),
+      range: 1.1,
+      storey: 0,
+    })
+    add('lodge.parlour-table', {
+      object: lodge.props.parlourTable,
+      proxy: lodgeProxy('lodge.parlour-table', [0.95, 0.45, 0.84], [-3.4, 0.225, 2.5]),
+      description: 'A table in the parlour.',
+      stand: new THREE.Vector3(-2.15, 0, 1.8),
+      range: 1.2,
+      storey: 0,
+    })
+    add('lodge.tv', {
+      object: lodge.props.television,
+      proxy: lodgeProxy('lodge.tv', [0.95, 0.8, 0.8], [-5.85, 0.71, 2.6]),
+      description: 'An old CRT television.',
+      stand: new THREE.Vector3(-4.9, 0, 2.6),
+      range: 1.1,
+      storey: 0,
+    })
+    add('lodge.lamp', {
+      object: lodge.props.standardLamp,
+      proxy: lodgeProxy('lodge.lamp', [0.65, 1.9, 0.65], [-5.3, 1.0, 4.0]),
+      description: 'A standard lamp.',
+      stand: new THREE.Vector3(-5.4, 0, 3.4),
+      range: 1.1,
+      storey: 0,
+    })
+    add('lodge.commodore', {
+      object: lodge.props.commodore,
+      proxy: lodgeProxy('lodge.commodore', [4.4, 1.35, 1.7], [-3.8, -0.175, -5.2]),
+      description: 'A beige 1993 Holden Commodore, unmarked.',
+      stand: new THREE.Vector3(-3.8, -0.72, -3.45),
+      range: 1.2,
+      storey: 0,
+    })
+    evidence(
+      'lodge.diary',
+      'diary',
+      lodgeProxy('lodge.diary', [0.72, 0.34, 0.62], [-3.4, 0.63, 2.5]),
+      lodge.props.diary,
+      [-2.15, 0, 2.5],
+      1.4,
+      0,
+      true,
+    )
+
+    // Verandah external stairs. Storey 1, so they are selected from the deck.
+    // The proxy covers the top of the inner stair rail, not the treads, so a
+    // click on the flight still picks the walkable treads underneath.
+    add('verandah.stairs', {
+      object: verandah.props.stairs,
+      proxy: createHitProxy('verandah.stairs', [0.7, 1.1, 0.8], [6.85, 3.98, 7.4], 1, verandah.group),
+      description: 'External stairs down to the yard.',
+      stand: new THREE.Vector3(7.32, VERANDAH_DECK, 6.45),
+      range: 1.4,
+      storey: 1,
+    })
+
+    // Yard.
+    const yardProxy = (
+      id: string,
+      size: [number, number, number],
+      position: [number, number, number],
+    ): THREE.Mesh => createHitProxy(id, size, position, 0, yard.group)
+
+    evidence(
+      'yard.hammer',
+      'hammer',
+      yardProxy('yard.hammer', [0.9, 0.9, 0.9], [7.995, 0.15, 13.71]),
+      yard.props.hammer,
+      [7.35, -0.15, 13.7],
+      1.3,
+      0,
+      true,
+    )
+    add('yard.shed', {
+      object: yard.props.shed,
+      proxy: yardProxy('yard.shed', [2.42, 2.2, 2.3], [9.66, 1.0, 12.91]),
+      description: 'A lean-to shed at the foot of the stairs.',
+      stand: new THREE.Vector3(7.45, -0.15, 12.65),
+      range: 1.3,
+      storey: 0,
+    })
+    add('yard.hoist', {
+      object: yard.props.hoist,
+      proxy: yardProxy('yard.hoist', [2.8, 2.1, 2.8], [-1.4, 0.9, 15.4]),
+      description: 'A Hills hoist, arms bare.',
+      stand: new THREE.Vector3(-1.4, -0.15, 13.35),
+      range: 1.2,
+      storey: 0,
+    })
+
+    // NPCs.
+    const reception = ROSIE_STATIONS.reception
+    add('rosie', {
+      object: this.rosie.billboard.root,
+      proxy: this.rosie.hitProxy,
+      description: reception.description,
+      dialogueId: reception.dialogueId,
+      stand: reception.standPoint,
+      range: 1.8,
+      storey: 0,
+      npc: 'rosie',
+    })
+    add('moretti', {
+      object: this.moretti.billboard.root,
+      proxy: this.moretti.hitProxy,
+      description: 'Constable Moretti, your offsider.',
+      stand: new THREE.Vector3(2.2, -0.72, -2.85),
+      range: 1.8,
+      storey: 0,
+      npc: 'moretti',
+      dynamicStand: true,
+      isSelectable: () => !this.moretti.isBusy,
+    })
   }
 
-  private bindEvents(): void {
-    window.addEventListener('resize', () => {
-      this.iso.resize(window.innerWidth / window.innerHeight)
-      this.renderer.setSize(window.innerWidth, window.innerHeight)
-    })
+  // === Picking and input ===
 
-    const el = this.renderer.domElement
-    el.addEventListener('pointerdown', (e) => {
-      this.mixer.resume()
-      this.iso.onPointerDown(e.clientX, e.clientY)
-      this.input.mouseX = e.clientX
-      this.input.mouseY = e.clientY
-    })
-    window.addEventListener('pointermove', (e) => {
-      this.input.mouseX = e.clientX
-      this.input.mouseY = e.clientY
-      this.iso.onPointerMove(e.clientX, e.clientY)
-    })
-    window.addEventListener('pointerup', () => {
-      this.iso.onPointerUp()
-    })
-    el.addEventListener('wheel', (e) => {
-      e.preventDefault()
-      this.iso.onWheel(e.deltaY)
-    })
-    el.addEventListener('click', (_e) => {
-      if (this.runner.isActive || this.notebook.isOpen) return
-      const hit = this.pick(this.stage.hotspots)
-      if (hit !== null) {
-        if (typeof hit.userData.dialogueId === 'string') {
-          const prop = this.stage.props.get(hit.name)
-          const desc = prop?.description ?? (hit.userData.description as string | undefined)
-          if (desc !== undefined) this.ui.lookLine.textContent = desc
-          this.runner.start(ROSIE_RECEPTION)
-          return
-        }
-        const prop = this.stage.props.get(hit.name)
-        if (prop !== undefined && prop.description !== undefined) {
-          this.onPropClicked(prop)
-        }
-        return
-      }
-      this.raycaster.setFromCamera(this.pointerNdc(), this.iso.camera)
-      const point = new THREE.Vector3()
-      const hitGround = this.raycaster.ray.intersectPlane(this.groundPlane, point)
-      if (hitGround !== null) {
-        this.player.moveTo(point.x, point.z)
-      }
-    })
-    window.addEventListener('keydown', (e) => {
-      this.input.keys.add(e.key.toLowerCase())
-      if (e.key === 'Escape') {
-        if (this.runner.isActive) this.runner.cancel()
-        if (this.notebook.isOpen) this.notebook.close()
-      }
-      if (e.key.toLowerCase() === 'n') {
-        this.notebook.toggle()
-      }
-      // The case file header promises "arrows select"; wire them up.
-      if (this.notebook.isOpen && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        e.preventDefault()
-        this.notebook.moveSelection(e.key === 'ArrowUp' ? -1 : 1)
-      }
-    })
-    window.addEventListener('keyup', (e) => {
-      this.input.keys.delete(e.key.toLowerCase())
-    })
+  private setRay(clientX: number, clientY: number): void {
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1
+    const ny = -((clientY - rect.top) / rect.height) * 2 + 1
+    this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.iso.camera)
   }
 
-  private pointerNdc(): THREE.Vector2 {
-    return new THREE.Vector2(
-      (this.input.mouseX / window.innerWidth) * 2 - 1,
-      -(this.input.mouseY / window.innerHeight) * 2 + 1,
+  private pickEntryAt(clientX: number, clientY: number): Interactable | undefined {
+    this.setRay(clientX, clientY)
+    const proxies = this.registry.activeProxies(this.cutaway.currentStorey)
+    if (proxies.length === 0) {
+      return undefined
+    }
+    const hits = this.raycaster.intersectObjects(proxies, false)
+    if (hits.length === 0) {
+      return undefined
+    }
+    return this.registry.fromProxy(hits[0]!.object)
+  }
+
+  private pickFloorAt(clientX: number, clientY: number): THREE.Vector3 | null {
+    this.setRay(clientX, clientY)
+    const ray = this.raycaster.ray
+    const playerY = this.player.position.y
+    const minY = playerY - 2.0
+    const maxY = playerY + 2.0
+    let best: THREE.Vector3 | null = null
+    let bestDistance = Infinity
+
+    // Walk the same floors the collision solver uses, restricted to the band
+    // around Miller's current height, so the upper storey is not picked from
+    // below and the ground floor is not picked above.
+    for (const region of this.floors) {
+      const top = region.box.max.y
+      if (top < minY || top > maxY) {
+        continue
+      }
+      this.tmpPlane.set(new THREE.Vector3(0, 1, 0), -top)
+      const hit = ray.intersectPlane(this.tmpPlane, this.tmpVec)
+      if (hit === null) {
+        continue
+      }
+      const box = region.box
+      if (
+        hit.x < box.min.x - 0.01 ||
+        hit.x > box.max.x + 0.01 ||
+        hit.z < box.min.z - 0.01 ||
+        hit.z > box.max.z + 0.01
+      ) {
+        continue
+      }
+      const distance = hit.distanceToSquared(ray.origin)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = hit.clone()
+      }
+    }
+    return best
+  }
+
+  private handleClick(clientX: number, clientY: number): void {
+    if (this.isWorldBlocked()) {
+      return
+    }
+    const entry = this.pickEntryAt(clientX, clientY)
+    if (entry !== undefined) {
+      this.selectEntry(entry)
+      return
+    }
+    const floorPoint = this.pickFloorAt(clientX, clientY)
+    if (floorPoint === null) {
+      return
+    }
+    this.cancelSelection()
+    this.routeQueue = []
+    this.player.moveTo(floorPoint.x, floorPoint.z)
+    this.interactionState = 'walking'
+    this.updateAction()
+  }
+
+  private handleHover(clientX: number, clientY: number): void {
+    if (this.isWorldBlocked()) {
+      this.setCursor(false)
+      return
+    }
+    const entry = this.pickEntryAt(clientX, clientY)
+    this.setCursor(entry !== undefined)
+  }
+
+  private setCursor(selectable: boolean): void {
+    this.renderer.domElement.style.cursor = selectable ? 'pointer' : 'default'
+  }
+
+  private isWorldBlocked(): boolean {
+    return (
+      this.runner.isActive ||
+      this.notebook.isOpen ||
+      this.examineEntry !== null ||
+      this.interactionState === 'acting'
     )
   }
 
-  private pick(objects: THREE.Object3D[]): THREE.Object3D | null {
-    this.raycaster.setFromCamera(this.pointerNdc(), this.iso.camera)
-    const hits = this.raycaster.intersectObjects(objects, false)
-    return hits.length > 0 ? hits[0]!.object : null
-  }
+  // === Selection and walking ===
 
-  private onPropClicked(prop: StageProp): void {
-    const p = prop.object.position
-    const dx = this.player.position.x - p.x
-    const dz = this.player.position.z - p.z
-    const d = Math.hypot(dx, dz)
-    if (d > 1.6) {
-      this.player.moveTo(p.x + (dx / d) * 1.2, p.z + (dz / d) * 1.2)
+  private updateDynamicStand(entry: Interactable): void {
+    if (entry.npc === 'rosie') {
+      const station = this.rosie.current
+      entry.standPoint.copy(station.standPoint)
+      entry.description = station.description
+      entry.dialogueId = station.dialogueId
+      return
     }
-    this.player.facing = Math.atan2(-dx, -dz)
-    this.player.billboard.facing = this.player.facing
-    this.player.stop()
-
-    this.ui.lookLine.textContent = prop.examine ?? prop.description ?? ''
-    if (prop.evidenceId !== undefined) {
-      this.caseFile.file(prop.evidenceId, prop.id)
-      this.ui.lookLine.textContent += '  [Filed]'
-    }
-    if (prop.dialogueId !== undefined) {
-      const graphs: Record<string, unknown> = { 'rosie.reception': ROSIE_RECEPTION }
-      const graph = graphs[prop.dialogueId]
-      if (graph !== undefined) {
-        this.runner.start(graph as Parameters<DialogueRunner['start']>[0])
+    if (entry.npc === 'moretti' && entry.dynamicStand === true) {
+      const near = this.findClearStandNear(this.moretti.position, 0.95)
+      if (near !== null) {
+        entry.standPoint.copy(near)
+      } else {
+        entry.standPoint.copy(this.moretti.position)
       }
     }
   }
 
-  private update(delta: number, _elapsed: number): void {
+  private findClearStandNear(center: THREE.Vector3, radius: number): THREE.Vector3 | null {
+    for (let i = 0; i < 12; i += 1) {
+      const angle = -Math.PI / 2 + (i * Math.PI * 2) / 12
+      const x = center.x + Math.cos(angle) * radius
+      const z = center.z + Math.sin(angle) * radius
+      const ground = this.solver.groundAt(x, z, center.y)
+      if (ground === undefined || Math.abs(ground.y - center.y) > 0.35) {
+        continue
+      }
+      const point = new THREE.Vector3(x, ground.y, z)
+      if (this.solver.isClear(point, PLAYER.radius)) {
+        return point
+      }
+    }
+    return null
+  }
+
+  private resolveStand(entry: Interactable): THREE.Vector3 | null {
+    const base = entry.standPoint
+    const tryPoint = (x: number, z: number): THREE.Vector3 | null => {
+      const ground = this.solver.groundAt(x, z, base.y)
+      if (ground === undefined || Math.abs(ground.y - base.y) > 0.5) {
+        return null
+      }
+      const point = new THREE.Vector3(x, ground.y, z)
+      if (!this.solver.isClear(point, PLAYER.radius)) {
+        return null
+      }
+      if (distanceToProxy(point, entry.proxy) > entry.range) {
+        return null
+      }
+      return point
+    }
+
+    const direct = tryPoint(base.x, base.z)
+    if (direct !== null) {
+      return direct
+    }
+    // Nearby fallback around a blocked stand point.
+    for (const radius of [0.35, 0.7]) {
+      for (let i = 0; i < 8; i += 1) {
+        const angle = (i * Math.PI * 2) / 8
+        const candidate = tryPoint(base.x + Math.cos(angle) * radius, base.z + Math.sin(angle) * radius)
+        if (candidate !== null) {
+          return candidate
+        }
+      }
+    }
+    return null
+  }
+
+  private inRoom1A(x: number, z: number): boolean {
+    return x > ROOM_1A_X0 - 0.15 && x < ROOM_1A_X1 && z > ROOM_1A_Z0 && z < ROOM_1A_Z1
+  }
+
+  private buildRoute(stand: THREE.Vector3): RoutePoint[] {
+    const points: RoutePoint[] = []
+    const p = this.player.position
+    const standIn1A = stand.y > 2.5 && this.inRoom1A(stand.x, stand.z)
+    const playerIn1A = this.inRoom1A(p.x, p.z) && p.y > 2.5
+
+    if (standIn1A && !playerIn1A && p.y > 2.5) {
+      // Through the hall doorway into 1A.
+      points.push({ x: 1.25, z: 4.12 }, { x: 2.4, z: 4.12 })
+    }
+    if (p.y > 2.5 && stand.x > ROOM_1A_X1 && !standIn1A) {
+      if (!playerIn1A) {
+        // From the first-floor hall: into 1A first, then out the verandah door.
+        points.push({ x: 1.25, z: 4.12 }, { x: 2.4, z: 4.12 })
+      }
+      // Out through the verandah door onto the deck.
+      points.push({ x: 5.75, z: 1.05 }, { x: 6.8, z: 1.05 })
+    }
+    if (stand.y < 0.6 && stand.x < HALL_X0 - 0.1) {
+      // Through the hall opening into the parlour.
+      if (p.y < 0.6 && p.x > HALL_X0 - 0.1) {
+        points.push({ x: -1.2, z: 2.5 }, { x: -2.25, z: 2.5 })
+      }
+    }
+    points.push({ x: stand.x, z: stand.z })
+    return points
+  }
+
+  private selectEntry(entry: Interactable): void {
+    if (!entry.active) {
+      return
+    }
+    this.clearLook()
+    this.player.stop()
+    this.cancelPendingAction()
+    this.selected = entry
+    this.updateDynamicStand(entry)
+    const stand = this.resolveStand(entry)
+    if (stand === null) {
+      this.routeQueue = []
+      this.interactionState = 'blocked'
+      this.updateAction()
+      return
+    }
+    this.routeQueue = this.buildRoute(stand)
+    const first = this.routeQueue.shift()
+    if (first === undefined) {
+      this.interactionState = 'idle'
+      this.updateAction()
+      return
+    }
+    this.player.moveTo(first.x, first.z)
+    this.interactionState = 'walking'
+    this.updateAction()
+  }
+
+  private clearLook(): void {
+    if (this.lookId !== null) {
+      emit('look:exit', { objectId: this.lookId })
+      this.lookId = null
+    }
+  }
+
+  private cancelSelection(): void {
+    this.clearLook()
+    this.selected = null
+    this.routeQueue = []
+    if (this.interactionState !== 'acting') {
+      this.interactionState = 'idle'
+    }
+    this.updateAction()
+  }
+
+  private cancelPendingAction(): void {
+    if (this.examineEntry !== null) {
+      this.examineEntry = null
+      this.examineTimer = 0
+      if (this.interactionState === 'acting') {
+        this.interactionState = 'idle'
+      }
+      this.updateAction()
+    }
+  }
+
+  private enterLook(entry: Interactable): void {
+    if (this.lookId === entry.id) {
+      this.hud.refresh()
+      return
+    }
+    if (this.lookId !== null) {
+      emit('look:exit', { objectId: this.lookId })
+    }
+    this.lookId = entry.id
+    emit('look:enter', { objectId: entry.id })
+  }
+
+  private arriveAtSelected(): void {
+    const entry = this.selected
+    if (entry === null) {
+      this.interactionState = 'idle'
+      this.updateAction()
+      return
+    }
+    const heightDiff = Math.abs(this.player.position.y - entry.standPoint.y)
+    const inRange =
+      heightDiff < 1.0 && distanceToProxy(this.player.position, entry.proxy) <= entry.range
+    if (!inRange) {
+      this.player.stop()
+      this.interactionState = 'blocked'
+      this.updateAction()
+      return
+    }
+    this.player.stop()
+    this.tmpBox.setFromObject(entry.proxy)
+    this.tmpBox.getCenter(this.tmpVec2)
+    const dx = this.tmpVec2.x - this.player.position.x
+    const dz = this.tmpVec2.z - this.player.position.z
+    if (Math.hypot(dx, dz) > 1e-3) {
+      this.player.facing = Math.atan2(dx, dz)
+      this.player.billboard.facing = this.player.facing
+    }
+    this.interactionState = 'inRange'
+    this.enterLook(entry)
+    this.updateAction()
+  }
+
+  // === Actions ===
+
+  private currentActionLabel(): ActionLabel | null {
+    const entry = this.selected
+    if (entry === null || this.interactionState !== 'inRange') {
+      return null
+    }
+    if (this.runner.isActive || this.notebook.isOpen) {
+      return null
+    }
+    if (entry.npc !== undefined) {
+      if (entry.npc === 'moretti' && this.moretti.isBusy) {
+        return null
+      }
+      return 'Talk'
+    }
+    if (entry.evidenceId !== undefined && !this.caseFile.has(entry.evidenceId)) {
+      return 'Examine'
+    }
+    if (entry.taggable === true && entry.evidenceId !== undefined) {
+      const examined = this.caseFile.has(entry.evidenceId)
+      if (examined) {
+        if (this.tagInProgressId === entry.id) {
+          return null
+        }
+        if (this.bagged.has(entry.id)) {
+          return null
+        }
+        if (this.tagInProgressId === null && !this.moretti.isBusy && this.moretti.hasJoined) {
+          return 'Tag'
+        }
+        return 'Look'
+      }
+    }
+    return 'Look'
+  }
+
+  private updateAction(): void {
+    this.controls.setAction(this.currentActionLabel())
+  }
+
+  private runAction(): void {
+    if (this.isWorldBlocked() || this.selected === null || this.interactionState !== 'inRange') {
+      return
+    }
+    const entry = this.selected
+    const label = this.currentActionLabel()
+    if (label === null) {
+      return
+    }
+    switch (label) {
+      case 'Talk':
+        this.startTalk(entry)
+        break
+      case 'Examine':
+        this.startExamine(entry)
+        break
+      case 'Tag':
+        this.startTag(entry)
+        break
+      case 'Look':
+        this.enterLook(entry)
+        this.hud.refresh()
+        break
+    }
+  }
+
+  private startTalk(entry: Interactable): void {
+    let graph: DialogueGraph | undefined = undefined
+    if (entry.npc === 'rosie') {
+      graph = entry.dialogueId === 'rosie.parlour' ? ROSIE_PARLOUR : ROSIE_RECEPTION
+    } else if (entry.npc === 'moretti') {
+      graph = this.gateTracker.allUnlocked ? MORETTI_THEORISE : MORETTI_STANDBY
+    }
+    if (graph === undefined) {
+      return
+    }
+    this.startDialogue(graph)
+  }
+
+  private startDialogue(graph: DialogueGraph): void {
+    if (this.runner.isActive) {
+      return
+    }
+    this.player.stop()
+    this.cancelPendingAction()
+    this.cancelSelection()
+    this.interactionState = 'blocked'
+    this.controls.setWorldHidden(true)
+    this.controls.setAction(null)
+    this.runner.start(graph)
+    this.updateAction()
+  }
+
+  private startExamine(entry: Interactable): void {
+    if (entry.evidenceId === undefined) {
+      return
+    }
+    const def = getEvidence(entry.evidenceId)
+    if (def === undefined || this.caseFile.has(def.id)) {
+      return
+    }
+    this.player.stop()
+    this.interactionState = 'acting'
+    this.examineEntry = entry
+    this.examineTimer = 0.45
+    this.controls.setAction(null)
+    emit('examine:start', { objectId: entry.id })
+  }
+
+  private finishExamine(): void {
+    const entry = this.examineEntry
+    this.examineEntry = null
+    this.examineTimer = 0
+    if (entry === null || entry.evidenceId === undefined) {
+      if (this.interactionState === 'acting') {
+        this.interactionState = 'idle'
+      }
+      return
+    }
+    const def = getEvidence(entry.evidenceId)
+    if (def !== undefined) {
+      // file is idempotent, and the acting state makes a double click impossible.
+      this.caseFile.file(def.id, entry.id)
+      this.hud.showExamine(entry.id, def.examine)
+      emit('examine:complete', { objectId: entry.id })
+    }
+    if (this.interactionState === 'acting') {
+      this.interactionState = this.selected === entry ? 'inRange' : 'idle'
+    }
+    this.flushBagDialogue()
+    this.updateAction()
+  }
+
+  private startTag(entry: Interactable): void {
+    if (
+      entry.taggable !== true ||
+      entry.evidenceId === undefined ||
+      !this.caseFile.has(entry.evidenceId) ||
+      !this.moretti.hasJoined ||
+      this.moretti.isBusy ||
+      this.tagInProgressId !== null ||
+      this.bagged.has(entry.id)
+    ) {
+      return
+    }
+    this.player.stop()
+    this.controls.setAction(null)
+    this.tagInProgressId = entry.id
+    emit('tag:requested', { objectId: entry.id })
+    this.tmpBox.setFromObject(entry.proxy)
+    this.tmpBox.getCenter(this.tmpVec)
+    this.moretti.sendTo(this.tmpVec.clone(), this.player.position.clone(), entry.id)
+    this.updateAction()
+  }
+
+  private handleBagged(objectId: string): void {
+    if (this.bagged.has(objectId)) {
+      return
+    }
+    this.bagged.add(objectId)
+    if (this.tagInProgressId === objectId) {
+      this.tagInProgressId = null
+    }
+    const entry = this.registry.get(objectId)
+    if (entry !== undefined) {
+      entry.active = false
+      entry.object.visible = false
+      entry.proxy.visible = false
+      if (this.selected === entry) {
+        this.cancelSelection()
+      }
+    }
+    emit('tag:bagged', { objectId })
+    const graph = MORETTI_BAG[objectId]
+    if (graph !== undefined) {
+      if (
+        this.runner.isActive ||
+        this.notebook.isOpen ||
+        this.examineEntry !== null ||
+        this.interactionState === 'acting'
+      ) {
+        this.pendingBagDialogue = graph
+      } else {
+        this.startDialogue(graph)
+      }
+    }
+    this.updateAction()
+  }
+
+  private flushBagDialogue(): void {
+    const graph = this.pendingBagDialogue
+    if (graph === null) {
+      return
+    }
+    if (
+      this.runner.isActive ||
+      this.notebook.isOpen ||
+      this.examineEntry !== null ||
+      this.interactionState === 'acting'
+    ) {
+      return
+    }
+    this.pendingBagDialogue = null
+    this.startDialogue(graph)
+  }
+
+  // === Notebook ===
+
+  private toggleNotebook(): void {
+    if (this.notebook.isOpen) {
+      this.closeNotebook()
+      return
+    }
+    this.openNotebook()
+  }
+
+  private openNotebook(): void {
+    if (this.runner.isActive || this.notebook.isOpen) {
+      return
+    }
+    this.player.stop()
+    this.cancelPendingAction()
+    this.cancelSelection()
+    this.interactionState = 'blocked'
+    this.controls.setAction(null)
+    this.notebook.show()
+    this.controls.setNotebookOpen(true)
+  }
+
+  private closeNotebook(): void {
+    if (!this.notebook.isOpen) {
+      return
+    }
+    this.notebook.close()
+    this.controls.setNotebookOpen(false)
+    this.interactionState = 'idle'
+    this.focusCanvas()
+    this.flushBagDialogue()
+    this.updateAction()
+  }
+
+  private focusCanvas(): void {
+    this.renderer.domElement.focus({ preventScroll: true })
+  }
+
+  // === Frame ===
+
+  private update(delta: number, elapsed: number): void {
+    this.frameCount += 1
     this.player.cameraYaw = this.iso.yaw
     this.player.update(delta)
 
-    if (!this.runner.isActive && !this.notebook.isOpen) {
-      const hit = this.pick(this.stage.hotspots)
-      if (hit !== null) {
-        const prop = this.stage.props.get(hit.name)
-        const desc =
-          prop?.description ??
-          (typeof hit.userData.description === 'string' ? hit.userData.description : undefined)
-        this.ui.lookLine.textContent = desc ?? ''
-        this.renderer.domElement.style.cursor = 'pointer'
-      } else {
-        this.ui.lookLine.textContent = ''
-        this.renderer.domElement.style.cursor = 'default'
+    if (this.examineEntry !== null) {
+      this.examineTimer -= delta
+      if (this.examineTimer <= 0) {
+        this.finishExamine()
       }
     }
-    for (const npc of this.npcBillboards) {
-      npc.update(this.iso.yaw)
+
+    // Resolve the selected walk.
+    if (this.interactionState === 'walking') {
+      if (this.selected !== null) {
+        if (!this.player.isMoving) {
+          const reached =
+            Math.hypot(
+              this.player.position.x - this.player.targetX,
+              this.player.position.z - this.player.targetZ,
+            ) < 0.15
+          if (reached && this.routeQueue.length > 0) {
+            const next = this.routeQueue.shift()
+            if (next !== undefined) {
+              this.player.moveTo(next.x, next.z)
+            }
+          } else {
+            this.arriveAtSelected()
+          }
+        }
+      } else if (!this.player.isMoving) {
+        this.interactionState = 'idle'
+        this.updateAction()
+      }
     }
-    // Cutaway: hide camera-facing walls, ceilings, and storey-above geometry
-    this.cutaway.update(this.player.position)
-    const t = this.stage.cameraTarget
+
+    this.checkRosieStation()
+
+    // NPCs keep simulating while the notebook is open, so a tag already sent
+    // to Moretti finishes and its dialogue can wait for the notebook to close.
+    this.moretti.update(delta, this.player.position)
+    this.moretti.billboard.update(this.iso.yaw)
+    this.rosie.update(this.iso.yaw)
+
+    this.gateTracker.update(this.player.position)
+    this.lodge.update(elapsed, delta, this.player.position)
+
     this.iso.setTarget(
-      t.x + this.player.position.x * 0.35,
-      t.y,
-      t.z + this.player.position.z * 0.35,
+      this.player.position.x * 0.35,
+      0,
+      4 + this.player.position.z * 0.35,
     )
+    this.iso.apply()
+
+    this.cutaway.update(this.player.position)
+    // From the default camera the verandah roof would cover Room 1A and the
+    // deck when Miller is upstairs. Show it only from the ground and yard.
+    this.verandahRoof.visible = this.cutaway.currentStorey === 0
+
+    this.updateAction()
     this.render()
   }
 
-  private lodgeToStageDef(lodge: Lodge): StageDef {
-    let x0 = -7.5, x1 = 7.5, z0 = -2, z1 = 11
-
-    // Build walkable bounds from floors
-    for (const floor of lodge.floors) {
-      x0 = Math.min(x0, floor.box.min.x)
-      x1 = Math.max(x1, floor.box.max.x)
-      z0 = Math.min(z0, floor.box.min.z)
-      z1 = Math.max(z1, floor.box.max.z)
+  private checkRosieStation(): void {
+    if (this.rosieMoved) {
+      return
     }
-
-    const props: StageProp[] = [
-          { id: 'desk', object: lodge.props.desk, description: 'The reception desk.', examine: "An empty ledger, a brass bell, a key rack. Room 1A's key is missing." },
-          { id: 'stairs', object: lodge.props.stairs, description: 'The staircase to the first floor.' },
-          { id: 'parlour-table', object: lodge.props.parlourTable, description: 'A table in the parlour.' },
-          { id: 'diary', object: lodge.props.diary, description: 'An open diary.', examine: 'Pages yellowed, entries cramped.', evidenceId: 'diary' },
-          { id: 'tv', object: lodge.props.television, description: 'An old CRT television.' },
-          { id: 'lamp', object: lodge.props.standardLamp, description: 'A standard lamp.' },
-          { id: 'phone', object: lodge.props.phone, description: 'The pay phone. The handset smells of stale smoke.' },
-          { id: 'commodore', object: lodge.props.commodore, description: 'A beige 1993 Holden Commodore, unmarked.' },
-        ]
-
-    return {
-      id: 'lodge',
-      name: 'Lodge',
-      title: 'THE PARADISE LODGE',
-      spawn: { x: lodge.spawn.x, z: lodge.spawn.z, facing: lodge.spawnYaw },
-      floor: { x0, x1, z0, z1, texture: '/textures/carpet-brown.jpg', repeatX: 3, repeatY: 3 },
-      walls: [],
-      props,
-      walkBounds: { x0, x1, z0, z1 },
-      camera: { target: { x: 0, y: 0, z: 4 }, distance: 22 },
+    const p = this.player.position
+    if (
+      p.y >= FIRST_FLOOR - 0.2 &&
+      p.x > ROOM_1A_X0 &&
+      p.x < ROOM_1A_X1 &&
+      p.z > ROOM_1A_Z0 &&
+      p.z < ROOM_1A_Z1
+    ) {
+      this.rosieMoved = true
+      this.rosie.setStation('parlour')
+      const entry = this.registry.get('rosie')
+      if (entry !== undefined) {
+        const station = ROSIE_STATIONS.parlour
+        entry.description = station.description
+        entry.dialogueId = station.dialogueId
+        entry.standPoint.copy(station.standPoint)
+      }
     }
   }
 
   private render(): void {
     this.renderer.render(this.scene, this.iso.camera)
-    ;(window as unknown as { __THREE_GAME_DIAGNOSTICS__?: any }).__THREE_GAME_DIAGNOSTICS__ = {
-      frame: (performance.now() / 16.67) | 0,
+    const gates = [...this.gateTracker.unlocked]
+    const evidence = this.caseFile.listIds()
+    const canvas = this.renderer.domElement
+    ;(window as unknown as { __THREE_GAME_DIAGNOSTICS__?: unknown }).__THREE_GAME_DIAGNOSTICS__ = {
+      frame: this.frameCount,
       elapsed: performance.now(),
-      score: 0,
-      targetScore: 0,
       complete: false,
+      completedSceneId: null,
+      score: gates.length,
+      targetScore: 8,
       player: {
-        position: { x: this.player.position.x, y: this.player.position.y, z: this.player.position.z },
-        speed: 0,
+        position: {
+          x: this.player.position.x,
+          y: this.player.position.y,
+          z: this.player.position.z,
+        },
+        speed: this.player.speed,
+        surface: this.player.surface,
       },
+      storey: this.cutaway.currentStorey,
+      focusedId: this.selected?.id ?? null,
+      interactionState: this.interactionState,
+      inRange: this.interactionState === 'inRange',
+      evidence,
+      filedCount: evidence.length,
+      gates,
+      gateCount: gates.length,
+      targetGateCount: 8,
+      bagged: [...this.bagged],
+      rosieStation: this.rosie.station,
+      morettiState: this.moretti.state,
+      dialogue: {
+        active: this.runner.isActive,
+        graphId: this.runner.graphId ?? null,
+        nodeId: this.runner.current?.id ?? null,
+      },
+      notebookOpen: this.notebook.isOpen,
+      audioUnlocked: this.mixer.isRunning,
       renderer: {
         calls: this.renderer.info.render.calls,
         triangles: this.renderer.info.render.triangles,
@@ -327,10 +1253,10 @@ export class Game {
         textures: this.renderer.info.memory.textures,
       },
       canvas: {
-        clientWidth: this.renderer.domElement.clientWidth,
-        clientHeight: this.renderer.domElement.clientHeight,
-        width: this.renderer.domElement.width,
-        height: this.renderer.domElement.height,
+        clientWidth: canvas.clientWidth,
+        clientHeight: canvas.clientHeight,
+        width: canvas.width,
+        height: canvas.height,
         dpr: window.devicePixelRatio,
       },
     }
@@ -338,10 +1264,38 @@ export class Game {
 
   /** Dev hook: project a world point to screen coords for click testing. */
   debugProject(x: number, y: number, z: number): { x: number; y: number } {
+    this.iso.camera.updateMatrixWorld()
     const v = new THREE.Vector3(x, y, z).project(this.iso.camera)
+    const rect = this.renderer.domElement.getBoundingClientRect()
     return {
-      x: (v.x * 0.5 + 0.5) * window.innerWidth,
-      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+      x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-v.y * 0.5 + 0.5) * rect.height,
     }
+  }
+
+  /** Tear down UI, input and audio. Used on reload in tests. */
+  dispose(): void {
+    if (this.disposed) {
+      return
+    }
+    this.disposed = true
+    this.loop.stop()
+    window.removeEventListener('resize', this.handleResize)
+    window.removeEventListener('keydown', this.handleKeyDown)
+    this.pointer.dispose()
+    for (const off of this.unsubscribes) {
+      off()
+    }
+    this.unsubscribes.length = 0
+    this.gateTracker.dispose()
+    this.panel.dispose()
+    this.notebook.dispose()
+    this.hud.dispose()
+    this.controls.dispose()
+    this.moretti.onBagged = undefined
+    this.mixer.dispose()
+    this.hudRoot.remove()
+    this.renderer.dispose()
+    this.renderer.domElement.remove()
   }
 }

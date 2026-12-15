@@ -1,0 +1,109 @@
+import { Box3, type Object3D, type Vector3 } from 'three'
+
+/**
+ * Plain registry of things Miller can select. It adds no geometry: each entry
+ * points at an existing prop or NPC, an invisible hit proxy, and the data the
+ * interaction flow needs.
+ */
+
+export interface Interactable {
+  readonly id: string
+  /** Visual object, used when a bagged prop must be hidden. */
+  readonly object: Object3D
+  /** The only mesh picked for this entry. */
+  readonly proxy: Object3D
+  description: string
+  examine?: string
+  evidenceId?: string
+  taggable?: boolean
+  /** Dialogue graph id for a talkable NPC, or the current station graph. */
+  dialogueId?: string
+  standPoint: Vector3
+  range: number
+  storey: 0 | 1
+  active: boolean
+  npc?: 'rosie' | 'moretti'
+  /** NPCs need their stand point found near their current position. */
+  dynamicStand?: boolean
+  /** Optional dynamic availability, for an NPC busy with a task. */
+  isSelectable?: () => boolean
+}
+
+export class InteractableRegistry {
+  private readonly entries = new Map<string, Interactable>()
+
+  add(entry: Interactable): void {
+    entry.proxy.userData.interactableId = entry.id
+    this.entries.set(entry.id, entry)
+  }
+
+  get(id: string): Interactable | undefined {
+    return this.entries.get(id)
+  }
+
+  all(): Interactable[] {
+    return [...this.entries.values()]
+  }
+
+  get size(): number {
+    return this.entries.size
+  }
+
+  fromProxy(proxy: Object3D): Interactable | undefined {
+    const id: unknown = proxy.userData?.interactableId
+    return typeof id === 'string' ? this.entries.get(id) : undefined
+  }
+
+  /** True when the object and every parent are visible. */
+  isVisibleChain(object: Object3D): boolean {
+    let current: Object3D | null = object
+    while (current !== null) {
+      if (!current.visible) {
+        return false
+      }
+      current = current.parent
+    }
+    return true
+  }
+
+  /** Proxies that can be picked on the current storey. */
+  activeProxies(storey: number): Object3D[] {
+    const out: Object3D[] = []
+    for (const entry of this.entries.values()) {
+      if (!entry.active) {
+        continue
+      }
+      if (entry.storey !== storey) {
+        continue
+      }
+      if (entry.isSelectable !== undefined && !entry.isSelectable()) {
+        continue
+      }
+      if (!this.isVisibleChain(entry.proxy)) {
+        continue
+      }
+      out.push(entry.proxy)
+    }
+    return out
+  }
+}
+
+const scratchBox = new Box3()
+
+/** World-space bounds of a hit proxy. */
+export function proxyWorldBox(proxy: Object3D, target: Box3 = scratchBox): Box3 {
+  proxy.updateWorldMatrix(true, false)
+  return target.setFromObject(proxy)
+}
+
+/**
+ * Horizontal distance from Miller's feet to the proxy's world bounds.
+ * Range is a floor-plane measurement, so a high windowsill or a long flight of
+ * stairs is judged by the nearest part of the proxy, not its centre.
+ */
+export function distanceToProxy(playerFeet: Vector3, proxy: Object3D): number {
+  const box = proxyWorldBox(proxy, scratchBox)
+  const x = Math.min(Math.max(playerFeet.x, box.min.x), box.max.x)
+  const z = Math.min(Math.max(playerFeet.z, box.min.z), box.max.z)
+  return Math.hypot(playerFeet.x - x, playerFeet.z - z)
+}

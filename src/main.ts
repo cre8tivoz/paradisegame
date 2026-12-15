@@ -4,12 +4,13 @@ import { Billboard } from './sprites/billboard.ts'
 import { Player } from './player/player.ts'
 
 async function boot(): Promise<void> {
-  const [miller, rosie] = await Promise.all([
+  const [miller, rosie, moretti] = await Promise.all([
     Billboard.create('miller', { height: 1.85, scale: 1 }),
     Billboard.create('rosie', { height: 1.75, scale: 1 }),
+    Billboard.create('moretti', { height: 1.82, scale: 1 }),
   ])
   const player = new Player(miller)
-  const game = new Game(player, rosie)
+  const game = new Game(player, rosie, moretti)
   // Dev hook for click-target testing in the browser console.
   ;(window as unknown as { __lodge?: unknown }).__lodge = {
     project: (x: number, y: number, z: number) => game.debugProject(x, y, z),

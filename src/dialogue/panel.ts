@@ -24,7 +24,11 @@ export class DialoguePanel {
 
     this.panel = document.createElement('div')
     this.panel.className = 'dialogue'
+    this.panel.setAttribute('role', 'dialog')
+    this.panel.setAttribute('aria-label', 'Dialogue')
     this.panel.setAttribute('aria-hidden', 'true')
+    this.panel.inert = true
+    this.panel.tabIndex = -1
 
     this.speakerEl = document.createElement('p')
     this.speakerEl.className = 'dialogue-speaker'
@@ -39,6 +43,7 @@ export class DialoguePanel {
     this.hintEl.className = 'dialogue-hint'
 
     this.panel.append(this.speakerEl, this.lineEl, this.choicesEl, this.hintEl)
+    this.panel.addEventListener('click', this.onPanelClick)
     hudRoot.appendChild(this.panel)
 
     runner.onNode = (node) => {
@@ -69,13 +74,16 @@ export class DialoguePanel {
     this.unsubscribes.length = 0
     this.runner.onNode = undefined
     window.removeEventListener('keydown', this.onKeyDown)
+    this.panel.removeEventListener('click', this.onPanelClick)
     this.panel.remove()
   }
 
   private render(node: DialogueNode): void {
+    const wasOpen = this.open
     this.open = true
     this.panel.classList.add('is-open')
     this.panel.setAttribute('aria-hidden', 'false')
+    this.panel.inert = false
     if (document.pointerLockElement !== null) {
       document.exitPointerLock()
     }
@@ -98,22 +106,56 @@ export class DialoguePanel {
         item.appendChild(button)
         this.choicesEl.appendChild(item)
       }
-      this.hintEl.textContent = '1-9 choose · Esc leave'
+      this.hintEl.textContent = isTouch() ? 'Tap a choice' : '1-9 choose · Esc leave'
+      // Move focus to the first choice whenever choices appear.
+      const first = this.choicesEl.querySelector<HTMLButtonElement>('button')
+      if (first !== null) {
+        first.focus({ preventScroll: true })
+      }
       return
+    }
+
+    // Keep focus out of removed choice buttons; the window-level key handler
+    // still receives Space, F and Escape.
+    if (wasOpen && this.panel.contains(document.activeElement)) {
+      this.panel.focus({ preventScroll: true })
     }
 
     if (node.next !== undefined) {
-      this.hintEl.textContent = 'Space or F continue · Esc leave'
+      this.hintEl.textContent = isTouch() ? 'Tap to continue' : 'Space or F continue · Esc leave'
       return
     }
 
-    this.hintEl.textContent = 'Space or F close · Esc leave'
+    this.hintEl.textContent = isTouch() ? 'Tap to close' : 'Space or F close · Esc leave'
+  }
+
+  /** Tapping the panel advances or closes a linear line. Choices use buttons. */
+  private readonly onPanelClick = (event: MouseEvent): void => {
+    if (!this.open) {
+      return
+    }
+    const target = event.target as HTMLElement | null
+    if (target?.closest('button') != null) {
+      return
+    }
+    const node = this.runner.current
+    if (node === undefined) {
+      return
+    }
+    if (node.choices !== undefined && node.choices.length > 0) {
+      return
+    }
+    this.runner.advance()
   }
 
   private hide(): void {
     this.open = false
     this.panel.classList.remove('is-open')
     this.panel.setAttribute('aria-hidden', 'true')
+    this.panel.inert = true
+    if (this.panel.contains(document.activeElement)) {
+      ;(document.activeElement as HTMLElement).blur()
+    }
     this.choicesEl.replaceChildren()
   }
 
@@ -123,6 +165,7 @@ export class DialoguePanel {
     }
     if (event.code === 'Escape') {
       event.preventDefault()
+      event.stopPropagation()
       this.runner.cancel()
       return
     }
@@ -148,6 +191,10 @@ export class DialoguePanel {
       this.runner.advance()
     }
   }
+}
+
+function isTouch(): boolean {
+  return window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0
 }
 
 function choiceIndex(code: string): number | undefined {

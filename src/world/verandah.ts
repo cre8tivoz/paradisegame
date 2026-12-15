@@ -2,6 +2,7 @@ import { Box3, Group, Object3D } from 'three'
 import { EXTERIOR, INTERIOR } from '../materials/palette.ts'
 import type { WalkableRegion } from './collision.ts'
 import { aabb, mat, raked, slab, walk } from './kit.ts'
+import { VERANDAH_DECK, VERANDAH_DOOR } from './layout.ts'
 
 /**
  * The verandah off room 1A, and the external stairs down to the yard.
@@ -34,11 +35,12 @@ export interface Verandah {
     readonly deck: Object3D
     readonly lace: Object3D
     readonly stairs: Object3D
+    readonly roof: Object3D
   }
 }
 
 /** Deck level. Flush with the first floor, so 1A opens straight onto it. */
-const DECK = 3.45
+const DECK = VERANDAH_DECK
 
 /**
  * Hard against 1A's outer wall face, and only 1.7 deep.
@@ -48,7 +50,7 @@ const DECK = 3.45
  * three metre verandah puts room 1A's sash almost entirely in shade. Measured
  * on the bed: 2.3 deep took the beam from 172 down to 98.
  */
-const INNER = 6.37
+const INNER = VERANDAH_DOOR.x + 0.07
 const OUTER = 8.05
 
 /** The side run, along the lodge's +X flank. */
@@ -115,11 +117,10 @@ export function buildVerandah(): Verandah {
 
   /*
    * The threshold of 1A's verandah door, so the walkable set is continuous
-   * through the doorway. World z 0.6 to 1.5 at x = 6.3: that is
-   * VERANDAH_DOOR_X0/X1 in room1a.ts carried through the quarter turn. Move
-   * one, move the other.
+   * through the doorway. VERANDAH_DOOR in layout.ts owns x = 6.3 and
+   * z 0.6 to 1.5; room1a.ts cuts the same hole.
    */
-  walk(floors, 'verandah', 6.2, INNER + 0.05, 0.55, 1.55, DECK)
+  walk(floors, 'verandah', 6.2, INNER + 0.05, VERANDAH_DOOR.z0 - 0.05, VERANDAH_DOOR.z1 + 0.05, DECK)
 
   // Bearer under the deck edge, so it does not read as a floating slab.
   slab(group, timber, OUTER - 0.14, OUTER, DECK - 0.34, DECK - 0.12, SIDE_Z0, SIDE_Z1)
@@ -212,11 +213,18 @@ export function buildVerandah(): Verandah {
    */
   // Negative, so the outer edge is the low one. Positive rotates it up into the
   // parapet and the verandah drains into the building.
-  const sideRoof = raked(group, corrugate, OUTER - INNER + 0.5, 0.14, SIDE_Z1 - SIDE_Z0 + 0.3)
+  //
+  // The two roof sheets sit in their own group so the game can hide them while
+  // Miller is on the first floor: from the default camera the verandah roof
+  // would otherwise cover Room 1A and the deck itself.
+  const roof = new Group()
+  roof.name = 'verandahRoof'
+  group.add(roof)
+  const sideRoof = raked(roof, corrugate, OUTER - INNER + 0.5, 0.14, SIDE_Z1 - SIDE_Z0 + 0.3)
   sideRoof.position.set((INNER + OUTER) / 2, ROOF - FALL / 2, (SIDE_Z0 + SIDE_Z1) / 2)
   sideRoof.rotation.z = -Math.atan2(FALL, OUTER - INNER)
 
-  const returnRoof = raked(group, corrugate, OUTER - RETURN_X0, 0.14, RETURN_Z1 - RETURN_Z0 + 0.3)
+  const returnRoof = raked(roof, corrugate, OUTER - RETURN_X0, 0.14, RETURN_Z1 - RETURN_Z0 + 0.3)
   returnRoof.position.set((RETURN_X0 + OUTER) / 2, ROOF - FALL / 2 - 0.02, (RETURN_Z0 + RETURN_Z1) / 2)
   returnRoof.rotation.x = -Math.atan2(FALL, RETURN_Z1 - RETURN_Z0)
 
@@ -270,15 +278,26 @@ export function buildVerandah(): Verandah {
       deck: group,
       lace,
       stairs,
+      roof,
     },
   }
 }
 
+/** Footprint of the external flight, shared with the interaction registry. */
+export const VERANDAH_STAIRS = {
+  x0: STAIR_X0,
+  x1: STAIR_X1,
+  z0: STAIR_Z0,
+  z1: STAIR_Z0 + TREADS * GOING,
+  topY: DECK,
+  footY: YARD,
+} as const
+
 /** Where the stairs land, so the yard knows where to put the shed. */
 export const STAIR_FOOT = {
-  x: (STAIR_X0 + STAIR_X1) / 2,
-  z: STAIR_Z0 + TREADS * GOING,
-  y: YARD,
+  x: (VERANDAH_STAIRS.x0 + VERANDAH_STAIRS.x1) / 2,
+  z: VERANDAH_STAIRS.z1,
+  y: VERANDAH_STAIRS.footY,
 } as const
 
 /** Yard level, shared with the yard module. */

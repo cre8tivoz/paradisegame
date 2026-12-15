@@ -25,15 +25,17 @@ export class Hud {
     this.describe = describe
 
     this.line = document.createElement('p')
+    this.line.id = 'look-line'
     this.line.className = 'look-line'
+    this.line.setAttribute('aria-live', 'polite')
     root.appendChild(this.line)
 
     this.unsubscribes.push(
       on('look:enter', ({ objectId }) => {
         this.currentLookId = objectId
-        if (this.examineText !== undefined) {
-          return
-        }
+        // A new look entry clears any examine text from the previous object.
+        this.examineText = undefined
+        this.line.classList.remove('is-examine')
         this.showLook(objectId)
       }),
     )
@@ -41,9 +43,8 @@ export class Hud {
     this.unsubscribes.push(
       on('look:exit', () => {
         this.currentLookId = undefined
-        if (this.examineText !== undefined) {
-          return
-        }
+        this.examineText = undefined
+        this.line.classList.remove('is-examine')
         this.line.classList.remove('is-visible')
       }),
     )
@@ -91,6 +92,27 @@ export class Hud {
       return
     }
     this.showLook(this.currentLookId)
+  }
+
+  /** Re-show the current line, e.g. after the Look action is pressed again. */
+  refresh(): void {
+    if (this.examineText !== undefined) {
+      if (!this.suppressed) {
+        this.line.classList.add('is-visible')
+      }
+      return
+    }
+    if (this.currentLookId === undefined) {
+      return
+    }
+    const text = this.describe(this.currentLookId)
+    if (text === undefined) {
+      return
+    }
+    this.line.textContent = text
+    if (!this.suppressed) {
+      this.line.classList.add('is-visible')
+    }
   }
 
   private showLook(objectId: string): void {

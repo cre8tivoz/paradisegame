@@ -42,12 +42,20 @@ body {
 
 /* ── Paradise Lodge HUD ───────────────────────────── */
 
-#look-line {
+.hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.look-line {
   position: absolute;
   left: 50%;
-  bottom: 76px;
+  bottom: 108px;
   transform: translateX(-50%);
   max-width: min(640px, 88vw);
+  margin: 0;
   padding: 10px 16px;
   border: 1px solid rgba(17, 19, 18, 0.28);
   border-radius: 4px;
@@ -63,21 +71,109 @@ body {
   z-index: 5;
 }
 
-#look-line:not(:empty) {
+.look-line.is-visible {
   opacity: 1;
 }
 
-#hint {
+.hint {
   position: absolute;
   left: 50%;
-  bottom: 22px;
+  bottom: 16px;
   transform: translateX(-50%);
-  color: rgba(26, 22, 19, 0.62);
+  width: max-content;
+  max-width: calc(100vw - 180px);
+  margin: 0;
+  color: rgba(26, 22, 19, 0.68);
   font-size: 0.72rem;
   letter-spacing: 0.02em;
   text-align: center;
   pointer-events: none;
   z-index: 5;
+}
+
+.action-button,
+.notebook-button {
+  pointer-events: auto;
+  font: inherit;
+  color: #1a1613;
+  background: rgba(246, 241, 223, 0.95);
+  border: 1px solid rgba(17, 19, 18, 0.36);
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  min-height: 36px;
+  padding: 8px 14px;
+  font-size: 0.86rem;
+}
+
+.action-button {
+  position: absolute;
+  left: 50%;
+  bottom: 54px;
+  transform: translateX(-50%);
+  min-width: 112px;
+  z-index: 6;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.notebook-button {
+  position: absolute;
+  right: calc(18px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 25;
+}
+
+.action-button[hidden],
+.notebook-button[hidden] {
+  display: none;
+}
+
+.button-key,
+.key-hint {
+  font-size: 0.7rem;
+  opacity: 0.6;
+  margin-left: 4px;
+}
+
+button:focus-visible,
+.notebook-item:focus-visible {
+  outline: 2px solid #7a4526;
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  .action-button,
+  .notebook-button {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 10px 16px;
+    font-size: 0.95rem;
+  }
+
+  .dialogue-choices button {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+
+  .key-hint {
+    display: none;
+  }
+
+  .hint {
+    max-width: calc(100vw - 28px);
+    bottom: calc(70px + env(safe-area-inset-bottom));
+    font-size: 0.68rem;
+  }
+
+  .look-line {
+    bottom: calc(118px + env(safe-area-inset-bottom));
+  }
+
+  .notebook-button {
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    right: calc(12px + env(safe-area-inset-right));
+  }
 }
 
 #boot-error {
@@ -96,7 +192,7 @@ body {
 .dialogue {
   position: absolute;
   left: 50%;
-  bottom: 128px;
+  bottom: 160px;
   transform: translateX(-50%);
   width: min(620px, 90vw);
   display: none;
@@ -109,10 +205,12 @@ body {
   color: #1a1613;
   box-shadow: 0 14px 44px rgba(0, 0, 0, 0.3);
   z-index: 10;
+  outline: none;
 }
 
 .dialogue.is-open {
   display: flex;
+  pointer-events: auto;
 }
 
 .dialogue-speaker {
@@ -156,6 +254,10 @@ body {
   background: #e8e0cc;
 }
 
+.dialogue-choices button:focus-visible {
+  background: #e8e0cc;
+}
+
 .dialogue-hint {
   margin: 8px 0 0;
   font-size: 0.68rem;
@@ -181,10 +283,12 @@ body {
   color: #1a1613;
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.38);
   z-index: 20;
+  outline: none;
 }
 
 .notebook.is-open {
   display: flex;
+  pointer-events: auto;
 }
 
 .notebook-header {

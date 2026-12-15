@@ -30,10 +30,18 @@ export class Notebook {
     this.panel.setAttribute('role', 'dialog')
     this.panel.setAttribute('aria-label', 'Case file')
     this.panel.setAttribute('aria-hidden', 'true')
+    this.panel.inert = true
+    this.panel.tabIndex = -1
 
     const header = document.createElement('header')
     header.className = 'notebook-header'
-    header.innerHTML = '<h1>Case file</h1><p>N close &middot; arrows select &middot; Esc close</p>'
+    const title = document.createElement('h1')
+    title.textContent = 'Case file'
+    const hint = document.createElement('p')
+    hint.textContent = isTouch()
+      ? 'Tap Notebook or Close to close'
+      : 'N close · arrows select · Esc close'
+    header.append(title, hint)
 
     this.list = document.createElement('ul')
     this.list.className = 'notebook-list'
@@ -76,11 +84,13 @@ export class Notebook {
     this.open = true
     this.panel.classList.add('is-open')
     this.panel.setAttribute('aria-hidden', 'false')
+    this.panel.inert = false
     // Free the cursor so the list is clickable. N or Esc closes.
     if (document.pointerLockElement !== null) {
       document.exitPointerLock()
     }
     this.refresh()
+    this.focusSelected()
     emit('casefile:open', {})
   }
 
@@ -91,6 +101,10 @@ export class Notebook {
     this.open = false
     this.panel.classList.remove('is-open')
     this.panel.setAttribute('aria-hidden', 'true')
+    this.panel.inert = true
+    if (this.panel.contains(document.activeElement)) {
+      ;(document.activeElement as HTMLElement).blur()
+    }
     emit('casefile:close', {})
   }
 
@@ -103,6 +117,28 @@ export class Notebook {
     const current = entries.findIndex((entry) => entry.id === this.selectedId)
     const next = current < 0 ? 0 : clampIndex(current + delta, entries.length)
     this.select(entries[next].id)
+    this.focusSelected()
+  }
+
+  /** Pick the selected entry again, for Enter on the notebook. */
+  activateSelection(): void {
+    if (!this.open || this.selectedId === undefined) {
+      return
+    }
+    this.select(this.selectedId)
+    this.focusSelected()
+  }
+
+  focusSelected(): void {
+    if (!this.open) {
+      return
+    }
+    const selected = this.list.querySelector<HTMLElement>('.is-selected')
+    if (selected !== null) {
+      selected.focus({ preventScroll: true })
+    } else {
+      this.panel.focus({ preventScroll: true })
+    }
   }
 
   private refresh(): void {
@@ -206,6 +242,10 @@ export class Notebook {
     this.unsubscribes.length = 0
     this.panel.remove()
   }
+}
+
+function isTouch(): boolean {
+  return window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0
 }
 
 function clampIndex(value: number, length: number): number {

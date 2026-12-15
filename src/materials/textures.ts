@@ -12,10 +12,14 @@ import {
  * Sources live in `images/assets/`. Codex generates them; this module loads the
  * resized runtime copies. Seamless tiles use `tiled()`. Document props use
  * `windowed()`. Neon letterforms are WebP with alpha.
+ *
+ * Each caller gets a fresh TextureLoader texture instead of cloning a cached
+ * one. Texture.copy() marks the clone for upload immediately, which spams
+ * "Texture marked for update but no image data found" until the image lands.
  */
 
 const loader = new TextureLoader()
-const cache = new Map<string, Texture>()
+const docCache = new Map<string, Texture>()
 
 export type DocTexture =
   | 'photo-in-frame'
@@ -72,36 +76,31 @@ const DOC_EXT: Readonly<Record<DocTexture, 'jpg'>> = {
   magazines: 'jpg',
 }
 
-function load(path: string): Texture {
-  const existing = cache.get(path)
+function fresh(path: string): Texture {
+  const tex = loader.load(path)
+  tex.colorSpace = SRGBColorSpace
+  tex.anisotropy = 8
+  return tex
+}
+
+/** Document / prop photograph. Shared read-only reference. */
+export function texture(name: DocTexture): Texture {
+  const path = `/textures/${name}.${DOC_EXT[name]}`
+  const existing = docCache.get(path)
   if (existing !== undefined) {
     return existing
   }
-  const loaded = loader.load(path)
-  loaded.colorSpace = SRGBColorSpace
-  loaded.anisotropy = 8
-  cache.set(path, loaded)
+  const loaded = fresh(path)
+  docCache.set(path, loaded)
   return loaded
 }
 
-/** Document / prop photograph. Shared; clone via `windowed` before UV edits. */
-export function texture(name: DocTexture): Texture {
-  return load(`/textures/${name}.${DOC_EXT[name]}`)
-}
-
-/**
- * Seamless material tile. Cloned so each surface can set its own repeat
- * without fighting.
- */
+/** Seamless material tile with its own repeat. */
 export function tiled(name: TileTexture, repeatX: number, repeatY: number): Texture {
-  const tex = load(`/textures/${name}.${TILE_EXT[name]}`).clone()
-  // Do not set needsUpdate before the async image exists — that spams
-  // "Texture marked for update but no image data found" every frame.
+  const tex = fresh(`/textures/${name}.${TILE_EXT[name]}`)
   tex.wrapS = RepeatWrapping
   tex.wrapT = RepeatWrapping
   tex.repeat.set(repeatX, repeatY)
-  tex.anisotropy = 8
-  if (tex.image) tex.needsUpdate = true
   return tex
 }
 
@@ -112,27 +111,25 @@ export function tiled(name: TileTexture, repeatX: number, repeatY: number): Text
  * flicker alternate (same plate until a second frame is authored).
  */
 export function neonPlate(name: NeonTexture = 'neon-sign'): Texture {
-  const tex = load(`/textures/${name}.webp`).clone()
+  const tex = fresh(`/textures/${name}.webp`)
   tex.wrapS = ClampToEdgeWrapping
   tex.wrapT = ClampToEdgeWrapping
   tex.anisotropy = 4
-  if (tex.image) tex.needsUpdate = true
   return tex
 }
 
 /**
  * A texture windowed to one region of its source.
  *
- * Cloned, because `offset` and `repeat` live on the texture and two props
+ * Own texture, because `offset` and `repeat` live on the texture and two props
  * windowing the same source would otherwise fight over them.
  */
 export function windowed(name: DocTexture): Texture {
   const [x0, y0, x1, y1] = WINDOWS[name]
-  const tex = texture(name).clone()
+  const tex = fresh(`/textures/${name}.${DOC_EXT[name]}`)
   tex.wrapS = ClampToEdgeWrapping
   tex.wrapT = ClampToEdgeWrapping
   tex.repeat.set(x1 - x0, y1 - y0)
   tex.offset.set(x0, 1 - y1)
-  if (tex.image) tex.needsUpdate = true
   return tex
 }

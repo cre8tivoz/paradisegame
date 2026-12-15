@@ -91,6 +91,10 @@ export class Billboard {
   /** Shadow disc under the figure, so a sprite reads as standing on the floor. */
   readonly shadow: THREE.Mesh
 
+  private scaleFactor = 1
+  private poseBob = 0
+  private poseCrouch = 0
+
   private constructor(
     _views: SpriteViews,
     front: THREE.MeshBasicMaterial,
@@ -103,9 +107,12 @@ export class Billboard {
     this.root = new THREE.Group()
     this.root.name = 'billboard'
 
+    // Root sits at foot level. The plane is raised by half its height so the
+    // feet rest on y = 0 of the root, not the middle of the sprite.
     const geom = new THREE.PlaneGeometry(1, 1)
     const mesh = new THREE.Mesh(geom, front)
     mesh.name = 'sprite-plane'
+    mesh.position.y = this.height / 2
     mesh.renderOrder = 10
     this.mesh = mesh
     this.root.add(mesh)
@@ -115,7 +122,7 @@ export class Billboard {
       shadowMat,
     )
     shadow.rotation.x = -Math.PI / 2
-    shadow.position.y = -this.height / 2 + 0.02
+    shadow.position.y = 0.02
     shadow.renderOrder = 5
     this.shadow = shadow
     this.root.add(shadow)
@@ -146,10 +153,29 @@ export class Billboard {
       aspect = (img as { width: number; height: number }).width / (img as { width: number; height: number }).height
     }
     const w = this.height * aspect * s
-    const h = this.height * s
-    this.mesh.scale.set(w, h, 1)
+    this.scaleFactor = s
+    this.mesh.scale.set(w, this.height * s, 1)
     this.shadow.scale.set(s, s, s)
-    this.shadow.position.y = -h / 2 + 0.02
+    this.shadow.position.y = 0.02
+    this.applyPlaneHeight()
+  }
+
+  /**
+   * Small procedural pose for walking and crouching. `bob` lifts the plane a
+   * little; `crouch` in 0..1 squashes it from the feet without sinking the
+   * shadow below the floor.
+   */
+  setPose(bob: number, crouch: number): void {
+    this.poseBob = bob
+    this.poseCrouch = THREE.MathUtils.clamp(crouch, 0, 1)
+    this.applyPlaneHeight()
+  }
+
+  private applyPlaneHeight(): void {
+    const h = this.height * this.scaleFactor
+    const squash = 1 - this.poseCrouch * 0.14
+    this.mesh.scale.y = h * squash
+    this.mesh.position.y = (h * squash) / 2 + this.poseBob
   }
 
   setPosition(x: number, y: number, z: number): void {

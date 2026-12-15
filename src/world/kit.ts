@@ -318,6 +318,8 @@ export function elevation(
   z0: number,
   z1: number,
   openings: readonly Opening[],
+  storey: 0 | 1,
+  normal: Vector3,
 ): void {
   const columns = [...new Set([x0, x1, ...openings.flatMap((o) => [o.x0, o.x1])])]
     .filter((x) => x > x0 && x < x1)
@@ -341,12 +343,12 @@ export function elevation(
     let cursor = y0
     for (const band of bands) {
       if (band.y0 > cursor) {
-        wall(parent, solids, material, left, right, cursor, band.y0, z0, z1, new Vector3(0, 0, 1), 0)
+        wall(parent, solids, material, left, right, cursor, band.y0, z0, z1, normal, storey)
       }
       cursor = Math.max(cursor, band.y1)
     }
     if (cursor < y1) {
-      wall(parent, solids, material, left, right, cursor, y1, z0, z1, new Vector3(0, 0, 1), 0)
+      wall(parent, solids, material, left, right, cursor, y1, z0, z1, normal, storey)
     }
   }
 }
