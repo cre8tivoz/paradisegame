@@ -56,6 +56,7 @@ export class MorettiSprite {
   private bagObjectId: string | undefined = undefined
   private bagTimer = 0
   private stalled = 0
+  private approachTime = 0
 
   private readonly step = new Vector3()
   private readonly scratch = new Vector3()
@@ -97,6 +98,7 @@ export class MorettiSprite {
     this.bagObjectId = objectId
     this.bagTimer = 0
     this.stalled = 0
+    this.approachTime = 0
     this.stateValue = 'approaching'
   }
 
@@ -126,6 +128,7 @@ export class MorettiSprite {
 
     if (this.stateValue === 'approaching') {
       this.rejoin(this.route)
+      this.approachTime += delta
       const goal = this.route[0]
       const gap = Math.hypot(this.bagTarget.x - this.position.x, this.bagTarget.z - this.position.z)
       if (goal !== undefined) {
@@ -135,7 +138,12 @@ export class MorettiSprite {
         }
       }
       this.stalled = moved > 1e-4 ? 0 : this.stalled + delta
-      if (this.route.length === 0 || (this.stalled > 1.2 && gap < BAG_RANGE * 3)) {
+      if (
+        this.route.length === 0 ||
+        (this.stalled > 1.2 && gap < BAG_RANGE * 3) ||
+        this.stalled > 2.5 ||
+        this.approachTime > 14
+      ) {
         this.stateValue = 'bagging'
         this.bagTimer = 0
       }
@@ -161,6 +169,12 @@ export class MorettiSprite {
         this.stateValue = 'following'
         this.crumbs.length = 0
         this.hasCrumbed = false
+        const dx = playerFeet.x - this.position.x
+        const dz = playerFeet.z - this.position.z
+        if (Math.hypot(dx, dz) > 1e-4) {
+          this.yaw = Math.atan2(dx, dz)
+          this.billboard.facing = this.yaw
+        }
         if (done !== undefined) {
           this.onBagged?.(done)
         }

@@ -14,6 +14,7 @@ export interface ControlCallbacks {
 }
 
 export class ActionControls {
+  private readonly hudRoot: HTMLElement
   private readonly actionButton: HTMLButtonElement
   private readonly notebookButton: HTMLButtonElement
   private readonly hint: HTMLParagraphElement
@@ -26,6 +27,7 @@ export class ActionControls {
   private notebookOpen = false
 
   constructor(hudRoot: HTMLElement, callbacks: ControlCallbacks) {
+    this.hudRoot = hudRoot
     this.callbacks = callbacks
 
     this.hint = document.createElement('p')
@@ -97,6 +99,7 @@ export class ActionControls {
 
   refreshHint(): void {
     const touch = this.isCoarsePointer
+    this.hudRoot.classList.toggle('is-touch', touch)
     this.hint.textContent = touch
       ? 'Tap floor to move · Tap a thing to look · Drag to orbit · Tap the action button'
       : 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · E act · N notebook'

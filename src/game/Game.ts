@@ -14,6 +14,7 @@ import type { Billboard } from '../sprites/billboard.ts'
 import { EXTERIOR } from '../materials/palette.ts'
 import { PLAYER } from '../core/config.ts'
 import { emit, on } from '../core/events.ts'
+import { SceneManager } from '../core/scene.ts'
 import { CaseFile } from '../case/casefile.ts'
 import { GateTracker } from '../case/gates.ts'
 import { getEvidence } from '../case/evidence.ts'
@@ -38,7 +39,6 @@ import { RosieSprite, ROSIE_STATIONS } from '../npc/rosie-sprite.ts'
 import { MorettiSprite } from '../npc/moretti-sprite.ts'
 import {
   FIRST_FLOOR,
-  HALL_X0,
   ROOM_1A_X0,
   ROOM_1A_X1,
   ROOM_1A_Z0,
@@ -63,6 +63,69 @@ interface RoutePoint {
   readonly x: number
   readonly z: number
 }
+
+type RouteLayer = 'street' | 'ground' | 'upper' | 'yard'
+
+interface RouteNode extends RoutePoint {
+  readonly y: number
+  readonly layer: RouteLayer
+}
+
+/*
+ * Small fixed hub graph for object walks. The nodes are doorways, landings,
+ * stair feet and a few clear floor points where furniture needs a waypoint.
+ * Walking still uses the collision solver; this only chooses the next floor
+ * point. No grid, no navmesh.
+ */
+const ROUTE_NODES: Readonly<Record<string, RouteNode>> = {
+  streetOut: { x: 0, z: -2.0, y: -0.72, layer: 'street' },
+  frontIn: { x: 0, z: 0.8, y: 0, layer: 'ground' },
+  parlourHall: { x: -1.15, z: 2.48, y: 0, layer: 'ground' },
+  parlourDoor: { x: -2.18, z: 2.48, y: 0, layer: 'ground' },
+  parlourNorth: { x: -2.15, z: 3.38, y: 0, layer: 'ground' },
+  parlourGap: { x: -3.5, z: 3.38, y: 0, layer: 'ground' },
+  parlourMid: { x: -3.5, z: 4.6, y: 0, layer: 'ground' },
+  parlourBack: { x: -5.75, z: 4.6, y: 0, layer: 'ground' },
+  parlourWest: { x: -5.75, z: 3.4, y: 0, layer: 'ground' },
+  receptionHall: { x: 1.15, z: 2.48, y: 0, layer: 'ground' },
+  receptionDoor: { x: 2.35, z: 2.48, y: 0, layer: 'ground' },
+  stairFoot: { x: -1.0, z: 4.85, y: 0, layer: 'ground' },
+  stairTop: { x: -1.0, z: 10.05, y: FIRST_FLOOR, layer: 'upper' },
+  landing: { x: 0.4, z: 10.1, y: FIRST_FLOOR, layer: 'upper' },
+  hall1ADoor: { x: 1.2, z: 3.97, y: FIRST_FLOOR, layer: 'upper' },
+  room1ADoor: { x: 2.4, z: 3.97, y: FIRST_FLOOR, layer: 'upper' },
+  roomNorth: { x: 4.5, z: 3.5, y: FIRST_FLOOR, layer: 'upper' },
+  roomSouth: { x: 4.5, z: 1.4, y: FIRST_FLOOR, layer: 'upper' },
+  roomEast: { x: 5.75, z: 1.05, y: FIRST_FLOOR, layer: 'upper' },
+  verandahDoor: { x: 6.85, z: 1.05, y: FIRST_FLOOR, layer: 'upper' },
+  deckTop: { x: 7.325, z: 6.55, y: FIRST_FLOOR, layer: 'upper' },
+  stairsBottom: { x: 7.325, z: 12.45, y: -0.15, layer: 'yard' },
+}
+
+const ROUTE_EDGES: ReadonlyArray<readonly [string, string]> = [
+  ['streetOut', 'frontIn'],
+  ['frontIn', 'parlourHall'],
+  ['frontIn', 'receptionHall'],
+  ['frontIn', 'stairFoot'],
+  ['parlourHall', 'parlourDoor'],
+  ['parlourHall', 'receptionHall'],
+  ['parlourDoor', 'parlourNorth'],
+  ['parlourNorth', 'parlourGap'],
+  ['parlourGap', 'parlourMid'],
+  ['parlourMid', 'parlourBack'],
+  ['parlourBack', 'parlourWest'],
+  ['receptionHall', 'receptionDoor'],
+  ['stairFoot', 'stairTop'],
+  ['stairTop', 'landing'],
+  ['landing', 'hall1ADoor'],
+  ['hall1ADoor', 'room1ADoor'],
+  ['room1ADoor', 'roomNorth'],
+  ['roomNorth', 'roomSouth'],
+  ['roomSouth', 'roomEast'],
+  ['roomEast', 'verandahDoor'],
+  ['verandahDoor', 'deckTop'],
+  ['deckTop', 'stairsBottom'],
+]
 
 interface RegisterOptions {
   readonly object: THREE.Object3D
@@ -93,6 +156,7 @@ export class Game {
   private readonly registry = new InteractableRegistry()
   private readonly caseFile = new CaseFile()
   private readonly gateTracker: GateTracker
+  private readonly sceneManager: SceneManager
   private readonly mixer = new Mixer()
   private readonly runner = new DialogueRunner()
   private readonly notebook: Notebook
@@ -155,8 +219,9 @@ export class Game {
       }
       if (event.code === 'Enter' || event.code === 'NumpadEnter') {
         event.preventDefault()
-        const target = event.target as HTMLElement | null
-        if (target?.closest('.notebook-item') == null) {
+        const target = event.target
+        const onItem = target instanceof HTMLElement && target.closest('.notebook-item') !== null
+        if (!onItem) {
           this.notebook.activateSelection()
         }
       }
@@ -269,6 +334,9 @@ export class Game {
 
     this.caseFile.clear()
     this.gateTracker = new GateTracker(this.caseFile)
+    this.sceneManager = new SceneManager(this.hudRoot, {
+      listIds: () => this.caseFile.listIds(),
+    })
 
     this.unsubscribes.push(
       on('dialogue:end', () => {
@@ -307,6 +375,7 @@ export class Game {
     window.addEventListener('resize', this.handleResize)
     window.addEventListener('keydown', this.handleKeyDown)
 
+    this.sceneManager.start()
     this.loop = new Loop((delta, elapsed) => {
       this.update(delta, elapsed)
     })
@@ -741,35 +810,179 @@ export class Game {
     return null
   }
 
-  private inRoom1A(x: number, z: number): boolean {
-    return x > ROOM_1A_X0 - 0.15 && x < ROOM_1A_X1 && z > ROOM_1A_Z0 && z < ROOM_1A_Z1
+  private routeLayerForPoint(x: number, z: number, y: number): RouteLayer {
+    if (y > FIRST_FLOOR - 0.75) {
+      return 'upper'
+    }
+    if (z < -0.38 && y < 0.35) {
+      return 'street'
+    }
+    if (y < -0.05) {
+      return 'yard'
+    }
+    void x
+    return 'ground'
+  }
+
+  private onExternalStairs(x: number, y: number, z: number): boolean {
+    return x > 6.65 && x < 8.0 && z > 7.1 && z < 12.1 && y > -0.1 && y < FIRST_FLOOR - 0.05
+  }
+
+  private onMainStairs(x: number, y: number, z: number): boolean {
+    return x > -1.75 && x < -0.2 && z > 5.1 && z < 10.0 && y > 0.1 && y < FIRST_FLOOR - 0.05
+  }
+
+  private straightReachable(
+    fromX: number,
+    fromZ: number,
+    fromY: number,
+    toX: number,
+    toZ: number,
+    toY: number,
+  ): boolean {
+    const dx = toX - fromX
+    const dz = toZ - fromZ
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.1))
+    let y = fromY
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps
+      const x = fromX + dx * t
+      const z = fromZ + dz * t
+      const ground = this.solver.groundAt(x, z, y)
+      if (ground === undefined) {
+        return false
+      }
+      this.tmpVec.set(x, ground.y, z)
+      if (!this.solver.isClear(this.tmpVec, PLAYER.radius)) {
+        return false
+      }
+      y = ground.y
+    }
+    return Math.abs(y - toY) <= 0.3
+  }
+
+  private findStartNode(p: THREE.Vector3): string | null {
+    if (this.onExternalStairs(p.x, p.y, p.z)) {
+      return p.y < 1.65 ? 'stairsBottom' : 'deckTop'
+    }
+    if (this.onMainStairs(p.x, p.y, p.z)) {
+      return p.y < FIRST_FLOOR / 2 ? 'stairFoot' : 'stairTop'
+    }
+    const layer = this.routeLayerForPoint(p.x, p.z, p.y)
+    const candidates = Object.entries(ROUTE_NODES)
+      .filter(([, node]) => node.layer === layer)
+      .sort(
+        ([, a], [, b]) =>
+          Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z),
+      )
+    for (const [id, node] of candidates) {
+      if (this.straightReachable(p.x, p.z, p.y, node.x, node.z, node.y)) {
+        return id
+      }
+    }
+    for (const [id, node] of Object.entries(ROUTE_NODES)) {
+      if (this.straightReachable(p.x, p.z, p.y, node.x, node.z, node.y)) {
+        return id
+      }
+    }
+    return candidates[0]?.[0] ?? null
+  }
+
+  private findTargetNode(stand: THREE.Vector3): string | null {
+    if (this.onExternalStairs(stand.x, stand.y, stand.z)) {
+      return stand.y < 1.65 ? 'stairsBottom' : 'deckTop'
+    }
+    if (this.onMainStairs(stand.x, stand.y, stand.z)) {
+      return stand.y < FIRST_FLOOR / 2 ? 'stairFoot' : 'stairTop'
+    }
+    const layer = this.routeLayerForPoint(stand.x, stand.z, stand.y)
+    let best: string | null = null
+    let bestDistance = Infinity
+    for (const [id, node] of Object.entries(ROUTE_NODES)) {
+      if (node.layer !== layer) {
+        continue
+      }
+      const distance = Math.hypot(node.x - stand.x, node.z - stand.z)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = id
+      }
+    }
+    return best
+  }
+
+  private routeNodePath(fromId: string, toId: string): string[] {
+    if (fromId === toId) {
+      return [fromId]
+    }
+    const previous = new Map<string, string | null>([[fromId, null]])
+    const queue: string[] = [fromId]
+    while (queue.length > 0) {
+      const id = queue.shift()!
+      for (const [a, b] of ROUTE_EDGES) {
+        const next = a === id ? b : b === id ? a : null
+        if (next === null || previous.has(next)) {
+          continue
+        }
+        previous.set(next, id)
+        if (next === toId) {
+          const path: string[] = [toId]
+          let cursor: string | null = id
+          while (cursor !== null) {
+            path.push(cursor)
+            cursor = previous.get(cursor) ?? null
+          }
+          path.reverse()
+          return path
+        }
+        queue.push(next)
+      }
+    }
+    return []
   }
 
   private buildRoute(stand: THREE.Vector3): RoutePoint[] {
-    const points: RoutePoint[] = []
     const p = this.player.position
-    const standIn1A = stand.y > 2.5 && this.inRoom1A(stand.x, stand.z)
-    const playerIn1A = this.inRoom1A(p.x, p.z) && p.y > 2.5
+    const raw: Array<RoutePoint & { y: number }> = []
+    const startId = this.findStartNode(p)
+    const targetId = this.findTargetNode(stand)
+    if (startId !== null && targetId !== null) {
+      for (const id of this.routeNodePath(startId, targetId)) {
+        const node = ROUTE_NODES[id]
+        if (node !== undefined) {
+          raw.push({ x: node.x, z: node.z, y: node.y })
+        }
+      }
+    }
+    raw.push({ x: stand.x, z: stand.z, y: stand.y })
 
-    if (standIn1A && !playerIn1A && p.y > 2.5) {
-      // Through the hall doorway into 1A.
-      points.push({ x: 1.25, z: 4.12 }, { x: 2.4, z: 4.12 })
-    }
-    if (p.y > 2.5 && stand.x > ROOM_1A_X1 && !standIn1A) {
-      if (!playerIn1A) {
-        // From the first-floor hall: into 1A first, then out the verandah door.
-        points.push({ x: 1.25, z: 4.12 }, { x: 2.4, z: 4.12 })
+    // Drop hub points that a straight walk can skip, while keeping the real
+    // elevation target so a route never walks under the upper floor for free.
+    const points: RoutePoint[] = []
+    let fromX = p.x
+    let fromZ = p.z
+    let fromY = p.y
+    while (raw.length > 0) {
+      let chosen = -1
+      for (let i = raw.length - 1; i >= 0; i -= 1) {
+        const point = raw[i]!
+        if (this.straightReachable(fromX, fromZ, fromY, point.x, point.z, point.y)) {
+          chosen = i
+          break
+        }
       }
-      // Out through the verandah door onto the deck.
-      points.push({ x: 5.75, z: 1.05 }, { x: 6.8, z: 1.05 })
-    }
-    if (stand.y < 0.6 && stand.x < HALL_X0 - 0.1) {
-      // Through the hall opening into the parlour.
-      if (p.y < 0.6 && p.x > HALL_X0 - 0.1) {
-        points.push({ x: -1.2, z: 2.5 }, { x: -2.25, z: 2.5 })
+      if (chosen === -1) {
+        // The final stand can sit in a furniture pocket that is in range but
+        // not walkable. Let the walker step toward it and stop in range.
+        chosen = 0
       }
+      const next = raw[chosen]!
+      raw.splice(0, chosen + 1)
+      points.push({ x: next.x, z: next.z })
+      fromX = next.x
+      fromZ = next.z
+      fromY = next.y
     }
-    points.push({ x: stand.x, z: stand.z })
     return points
   }
 
@@ -1160,6 +1373,10 @@ export class Game {
     // NPCs keep simulating while the notebook is open, so a tag already sent
     // to Moretti finishes and its dialogue can wait for the notebook to close.
     this.moretti.update(delta, this.player.position)
+    const morettiEntry = this.registry.get('moretti')
+    if (morettiEntry !== undefined) {
+      morettiEntry.storey = this.moretti.position.y >= FIRST_FLOOR - 0.2 ? 1 : 0
+    }
     this.moretti.billboard.update(this.iso.yaw)
     this.rosie.update(this.iso.yaw)
 
@@ -1214,8 +1431,8 @@ export class Game {
     ;(window as unknown as { __THREE_GAME_DIAGNOSTICS__?: unknown }).__THREE_GAME_DIAGNOSTICS__ = {
       frame: this.frameCount,
       elapsed: performance.now(),
-      complete: false,
-      completedSceneId: null,
+      complete: this.sceneManager.isComplete,
+      completedSceneId: this.sceneManager.isComplete ? this.sceneManager.currentId : null,
       score: gates.length,
       targetScore: 8,
       player: {
@@ -1292,6 +1509,7 @@ export class Game {
     this.notebook.dispose()
     this.hud.dispose()
     this.controls.dispose()
+    this.sceneManager.dispose()
     this.moretti.onBagged = undefined
     this.mixer.dispose()
     this.hudRoot.remove()

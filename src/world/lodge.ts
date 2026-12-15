@@ -596,10 +596,12 @@ export function buildLodge(): Lodge {
   const armchair = new Group()
   armchair.name = 'armchair'
   group.add(armchair)
+  // The last chair sits back near the wall so Miller can pass between the
+  // table and the chair to reach the television and standard lamp.
   for (const [cx, cz, turn] of [
     [-4.6, 1.6, 0.5],
     [-4.5, 3.6, -0.4],
-    [-2.5, 3.9, -1.5],
+    [-2.5, 4.36, -1.5],
   ] as const) {
     const chair = new Group()
     chair.position.set(cx, GROUND, cz)

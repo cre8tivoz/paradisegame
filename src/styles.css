@@ -142,6 +142,16 @@ button:focus-visible,
   outline-offset: 2px;
 }
 
+.dialogue:focus-visible,
+.notebook:focus-visible {
+  outline: 2px solid #7a4526;
+  outline-offset: 3px;
+}
+
+.is-touch .key-hint {
+  display: none;
+}
+
 @media (pointer: coarse), (max-width: 760px) {
   .action-button,
   .notebook-button {
@@ -154,10 +164,6 @@ button:focus-visible,
   .dialogue-choices button {
     min-height: 44px;
     padding: 10px 12px;
-  }
-
-  .key-hint {
-    display: none;
   }
 
   .hint {

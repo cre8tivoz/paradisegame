@@ -76,6 +76,9 @@ async function clickToMove(
 }
 
 test('renders a nonblank interactive game canvas', async ({ page }, testInfo) => {
+  // Software rendering in CI can take more than 30 seconds for the click,
+  // the full-page screenshot and the attachment.
+  test.setTimeout(120_000);
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   page.on('console', (message) => {
@@ -103,12 +106,15 @@ test('renders a nonblank interactive game canvas', async ({ page }, testInfo) =>
   await clickToMove(page, before.x, 0, before.z + 2.5);
 
   await expect
-    .poll(async () => {
-      const pos = await page.evaluate(
-        () => window.__THREE_GAME_DIAGNOSTICS__?.player.position ?? { x: 0, y: 0, z: 0 },
-      );
-      return Math.hypot(pos.x - before.x, pos.z - before.z);
-    })
+    .poll(
+      async () => {
+        const pos = await page.evaluate(
+          () => window.__THREE_GAME_DIAGNOSTICS__?.player.position ?? { x: 0, y: 0, z: 0 },
+        );
+        return Math.hypot(pos.x - before.x, pos.z - before.z);
+      },
+      { timeout: 30_000 },
+    )
     .toBeGreaterThan(0.3);
 
   const screenshot = await page.screenshot({ fullPage: true });
