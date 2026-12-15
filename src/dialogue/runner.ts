@@ -2,6 +2,8 @@ import { emit } from '../core/events.ts'
 import { getNode } from './graph.ts'
 import type { DialogueGraph, DialogueNode } from './graph.ts'
 
+export type DialogueEndReason = 'advance' | 'cancel'
+
 /**
  * Walks a dialogue graph. Emits the vocabulary in CLAUDE.md. Does not know
  * about the DOM. The panel listens via `onNode` and the bus.
@@ -9,6 +11,7 @@ import type { DialogueGraph, DialogueNode } from './graph.ts'
 export class DialogueRunner {
   private graph: DialogueGraph | undefined = undefined
   private node: DialogueNode | undefined = undefined
+  private endedBy: DialogueEndReason | undefined = undefined
 
   /** Fired whenever the active node changes, including the first. */
   onNode: ((node: DialogueNode | undefined) => void) | undefined = undefined
@@ -23,6 +26,11 @@ export class DialogueRunner {
 
   get graphId(): string | undefined {
     return this.graph?.id
+  }
+
+  /** Why the last conversation ended. Used to tell a real finish from Esc. */
+  get lastEndReason(): DialogueEndReason | undefined {
+    return this.endedBy
   }
 
   /**
@@ -41,6 +49,7 @@ export class DialogueRunner {
     }
     this.graph = graph
     this.node = node
+    this.endedBy = undefined
     emit('dialogue:start', { nodeId: node.id, speaker: node.speaker })
     this.onNode?.(node)
   }
@@ -56,7 +65,7 @@ export class DialogueRunner {
       return
     }
     if (node.next === undefined) {
-      this.end()
+      this.end('advance')
       return
     }
     this.goTo(graph, node.next)
@@ -85,6 +94,7 @@ export class DialogueRunner {
     const nodeId = this.node.id
     this.graph = undefined
     this.node = undefined
+    this.endedBy = 'cancel'
     this.onNode?.(undefined)
     emit('dialogue:end', { nodeId })
   }
@@ -93,14 +103,14 @@ export class DialogueRunner {
     const next = getNode(graph, nodeId)
     if (next === undefined) {
       console.warn(`Dialogue "${graph.id}" missing node "${nodeId}"`)
-      this.end()
+      this.end('advance')
       return
     }
     this.node = next
     this.onNode?.(next)
   }
 
-  private end(): void {
+  private end(reason: DialogueEndReason): void {
     const node = this.node
     if (node === undefined) {
       this.graph = undefined
@@ -109,6 +119,7 @@ export class DialogueRunner {
     const nodeId = node.id
     this.graph = undefined
     this.node = undefined
+    this.endedBy = reason
     this.onNode?.(undefined)
     emit('dialogue:end', { nodeId })
   }

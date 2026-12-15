@@ -25,7 +25,11 @@ import type { DialogueGraph } from '../dialogue/graph.ts'
 import { ROSIE_RECEPTION } from '../dialogue/graphs/rosie-reception.ts'
 import { ROSIE_PARLOUR } from '../dialogue/graphs/rosie-parlour.ts'
 import { MORETTI_BAG } from '../dialogue/graphs/moretti-bag.ts'
-import { MORETTI_STANDBY, MORETTI_THEORISE } from '../dialogue/graphs/moretti-exit.ts'
+import {
+  MORETTI_STANDBY,
+  MORETTI_THEORISE,
+  THEORISE_LAST_NODE,
+} from '../dialogue/graphs/moretti-exit.ts'
 import { Mixer } from '../audio/mixer.ts'
 import { Hud } from '../ui/hud.ts'
 import { ActionControls, type ActionLabel } from '../ui/controls.ts'
@@ -184,6 +188,8 @@ export class Game {
   private tagInProgressId: string | null = null
   private readonly bagged = new Set<string>()
   private pendingBagDialogue: DialogueGraph | null = null
+  private activeDialogueGraph: DialogueGraph | null = null
+  private sceneEnded = false
   private rosieMoved = false
   private frameCount = 0
   private disposed = false
@@ -195,6 +201,9 @@ export class Game {
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.ctrlKey || event.metaKey || event.altKey) {
+      return
+    }
+    if (this.sceneEnded) {
       return
     }
     // DialoguePanel owns keys while a conversation is open.
@@ -339,16 +348,8 @@ export class Game {
     })
 
     this.unsubscribes.push(
-      on('dialogue:end', () => {
-        this.controls.setWorldHidden(false)
-        if (this.notebook.isOpen) {
-          this.interactionState = 'blocked'
-        } else {
-          this.interactionState = 'idle'
-        }
-        this.focusCanvas()
-        this.flushBagDialogue()
-        this.updateAction()
+      on('dialogue:end', ({ nodeId }) => {
+        this.handleDialogueEnd(nodeId)
       }),
     )
 
@@ -732,6 +733,7 @@ export class Game {
 
   private isWorldBlocked(): boolean {
     return (
+      this.sceneEnded ||
       this.runner.isActive ||
       this.notebook.isOpen ||
       this.examineEntry !== null ||
@@ -1088,7 +1090,7 @@ export class Game {
 
   private currentActionLabel(): ActionLabel | null {
     const entry = this.selected
-    if (entry === null || this.interactionState !== 'inRange') {
+    if (entry === null || this.interactionState !== 'inRange' || this.sceneEnded) {
       return null
     }
     if (this.runner.isActive || this.notebook.isOpen) {
@@ -1174,8 +1176,53 @@ export class Game {
     this.interactionState = 'blocked'
     this.controls.setWorldHidden(true)
     this.controls.setAction(null)
+    this.activeDialogueGraph = graph
     this.runner.start(graph)
+    if (!this.runner.isActive) {
+      this.activeDialogueGraph = null
+      this.controls.setWorldHidden(false)
+    }
     this.updateAction()
+  }
+
+  private handleDialogueEnd(nodeId: string): void {
+    const ended = this.activeDialogueGraph
+    this.activeDialogueGraph = null
+    if (
+      ended?.id === MORETTI_THEORISE.id &&
+      nodeId === THEORISE_LAST_NODE &&
+      this.runner.lastEndReason === 'advance'
+    ) {
+      this.completeScene()
+      return
+    }
+    this.controls.setWorldHidden(false)
+    if (this.notebook.isOpen) {
+      this.interactionState = 'blocked'
+    } else {
+      this.interactionState = 'idle'
+    }
+    this.focusCanvas()
+    this.flushBagDialogue()
+    this.updateAction()
+  }
+
+  private completeScene(): void {
+    if (this.sceneEnded) {
+      return
+    }
+    this.sceneEnded = true
+    this.player.stop()
+    this.cancelPendingAction()
+    this.cancelSelection()
+    this.routeQueue = []
+    this.pendingBagDialogue = null
+    this.interactionState = 'blocked'
+    this.controls.setAction(null)
+    this.controls.setWorldHidden(true)
+    this.setCursor(false)
+    this.updateAction()
+    emit('scene:complete', { id: 'scene1' })
   }
 
   private startExamine(entry: Interactable): void {
@@ -1302,7 +1349,7 @@ export class Game {
   }
 
   private openNotebook(): void {
-    if (this.runner.isActive || this.notebook.isOpen) {
+    if (this.sceneEnded || this.runner.isActive || this.notebook.isOpen) {
       return
     }
     this.player.stop()
