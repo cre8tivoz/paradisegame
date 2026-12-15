@@ -59,16 +59,32 @@ async function clickToMove(
     ({ x, y, z }) => {
       const canvas = document.querySelector('#game-canvas');
       const win = window as WindowWithLodge;
-      if (!canvas || !win.__lodge) return;
+      if (!canvas || !win.__lodge) {
+        throw new Error('clickToMove: game is not ready');
+      }
       const p = win.__lodge.project(x, y, z);
       canvas.dispatchEvent(
-        new PointerEvent('pointerdown', { clientX: p.x, clientY: p.y, bubbles: true }),
+        new PointerEvent('pointerdown', {
+          clientX: p.x,
+          clientY: p.y,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          button: 0,
+          buttons: 1,
+          bubbles: true,
+        }),
       );
       window.dispatchEvent(
-        new PointerEvent('pointerup', { clientX: p.x, clientY: p.y, bubbles: true }),
-      );
-      canvas.dispatchEvent(
-        new MouseEvent('click', { clientX: p.x, clientY: p.y, bubbles: true }),
+        new PointerEvent('pointerup', {
+          clientX: p.x,
+          clientY: p.y,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          button: 0,
+          bubbles: true,
+        }),
       );
     },
     { x, y, z },
@@ -76,9 +92,10 @@ async function clickToMove(
 }
 
 test('renders a nonblank interactive game canvas', async ({ page }, testInfo) => {
-  // Software rendering in CI can take more than 30 seconds for the click,
-  // the full-page screenshot and the attachment.
-  test.setTimeout(120_000);
+  // Software rendering in CI takes about 35 seconds for the click, the
+  // full-page screenshot and the attachment. The movement poll below still
+  // fails in 30 seconds if the click does nothing.
+  test.setTimeout(90_000);
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   page.on('console', (message) => {
