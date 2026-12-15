@@ -100,6 +100,47 @@ const ASHTRAY_LOOK = 'A glass ashtray on the reception desk.'
 const STAIRS_LOOK = 'External stairs down to the yard.'
 const MORETTI_LOOK = 'Constable Moretti, your offsider.'
 
+const SCENERY_LOOK = {
+  'lodge.commodore': 'A beige 1993 Holden Commodore, unmarked.',
+  'lodge.desk': 'The reception desk.',
+  'lodge.phone': 'The pay phone. The handset smells of stale smoke.',
+  'lodge.parlour-table': 'A table in the parlour.',
+  'lodge.tv': 'An old CRT television.',
+  'lodge.lamp': 'A standard lamp.',
+} as const
+
+const FOLEY_IDS = [
+  '1a.sash',
+  '1a.sill',
+  '1a.wardrobe',
+  '1a.drawer',
+  '1a.magazines',
+  '1a.note',
+  '1a.map',
+  '1a.frame',
+  '1a.lighter',
+  'lodge.diary',
+  'lodge.ashtray',
+] as const
+
+const LOOK_ONLY_IDS = [
+  '1a.sash',
+  '1a.wardrobe',
+  '1a.drawer',
+  '1a.magazines',
+  '1a.note',
+  '1a.map',
+  'lodge.desk',
+  'lodge.ashtray',
+  'lodge.phone',
+  'lodge.parlour-table',
+  'lodge.tv',
+  'lodge.lamp',
+  'lodge.commodore',
+  'yard.shed',
+  'yard.hoist',
+] as const
+
 const SAVE_KEY = 'paradise-lodge.save'
 const EXPECTED_SAVE = {
   version: 1,
@@ -412,8 +453,66 @@ async function expectAllGates(page: Page) {
   expect(gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary', 'hammer'])
 }
 
+async function installEventLog(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const url = '/src/core/events.ts'
+    const events = (await import(/* @vite-ignore */ url)) as {
+      on: (name: string, handler: (payload: any) => void) => () => void
+    }
+    const win = window as WindowWithExtras & { __events?: Array<{ name: string; payload: any }> }
+    const log: Array<{ name: string; payload: any }> = []
+    win.__events = log
+    const names = [
+      'look:enter',
+      'look:exit',
+      'examine:start',
+      'examine:complete',
+      'tag:requested',
+      'tag:bagged',
+      'evidence:filed',
+      'dialogue:start',
+      'dialogue:choice',
+      'dialogue:end',
+      'gate:unlocked',
+      'scene:complete',
+    ] as const
+    for (const name of names) {
+      events.on(name, (payload: any) => log.push({ name, payload }))
+    }
+  })
+}
+
+async function eventPayloads(page: Page, name: string): Promise<any[]> {
+  return page.evaluate((name) => {
+    const win = window as WindowWithExtras & { __events?: Array<{ name: string; payload: any }> }
+    return (win.__events ?? []).filter((entry) => entry.name === name).map((entry) => entry.payload)
+  }, name)
+}
+
+async function expectLookOnlyScenery(
+  page: Page,
+  id: string,
+  look: string,
+  expected: { evidence: readonly string[]; gates: readonly string[]; bagged: readonly string[] },
+) {
+  await clickTarget(page, id)
+  await expectLookLine(page, look)
+  await expectActionLabel(page, 'Look')
+  expect((await eventPayloads(page, 'look:enter')).filter((payload) => payload.objectId === id)).toEqual([
+    { objectId: id },
+  ])
+  await pressKey(page, 'e')
+  const d = await getDiagnostics(page)
+  expect(d.focusedId).toBe(id)
+  expect(d.evidence).toEqual([...expected.evidence])
+  expect(d.gates).toEqual([...expected.gates])
+  expect(d.bagged).toEqual([...expected.bagged])
+  await expectLookLine(page, look)
+  expect((await eventPayloads(page, 'look:enter')).filter((payload) => payload.objectId === id)).toHaveLength(1)
+}
+
 test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop-chrome', 'Desktop Chrome is the full real-input Scene 1 run')
+  test.skip(testInfo.project.name === 'mobile-safari', 'Mobile Safari does not run the desktop real-input Scene 1 walkthrough')
   test.setTimeout(240_000)
 
   const errors: string[] = []
@@ -436,6 +535,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   await expect(page.locator('#game-canvas')).toBeVisible()
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
   await stopAndPrepare(page)
+  await installEventLog(page)
 
   expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBeNull()
   const initial = await getDiagnostics(page)
@@ -453,8 +553,48 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   await expect(page.locator('#notebook-button')).toBeVisible()
   await expect(page.locator('.scene-fade')).not.toHaveClass(/is-out/)
 
+  // Every Phase 3 look-only object is registered with a plain look line and
+  // has no evidence, examine text, or tag flag. Foley object names exist too.
+  const registryAudit = await page.evaluate(({ foleyIds, lookOnlyIds, sceneryLook }) => {
+    const g = (window as WindowWithExtras).__GAME__
+    const wrongScenery = Object.entries(sceneryLook as Record<string, string>)
+      .filter(([id, description]) => g.registry.get(id)?.description !== description)
+      .map(([id]) => id)
+    return {
+      missingFoley: (foleyIds as string[]).filter((id) => g.registry.get(id) === undefined),
+      badLookOnly: (lookOnlyIds as string[]).filter((id) => {
+        const entry = g.registry.get(id)
+        return (
+          entry === undefined ||
+          typeof entry.description !== 'string' ||
+          entry.description.trim().length === 0 ||
+          entry.evidenceId !== undefined ||
+          entry.examine !== undefined ||
+          entry.taggable === true
+        )
+      }),
+      wrongScenery,
+    }
+  }, {
+    foleyIds: [...FOLEY_IDS],
+    lookOnlyIds: [...LOOK_ONLY_IDS],
+    sceneryLook: { ...SCENERY_LOOK, 'lodge.ashtray': ASHTRAY_LOOK },
+  })
+  expect(registryAudit.missingFoley).toEqual([])
+  expect(registryAudit.badLookOnly).toEqual([])
+  expect(registryAudit.wrongScenery).toEqual([])
+
+  // Look-only street scenery: files nothing and opens no gate.
+  await expectLookOnlyScenery(page, 'lodge.commodore', SCENERY_LOOK['lodge.commodore'], {
+    evidence: [],
+    gates: [],
+    bagged: [],
+  })
+  let walk = await floorClick(page, 0, -2)
+  expectArrived(walk, 0, -2)
+
   // Step 0: enter the hall and open gate entry.
-  let walk = await floorClick(page, 0, 3)
+  walk = await floorClick(page, 0, 3)
   expectArrived(walk, 0, 3)
   expect(Math.abs(walk.y)).toBeLessThan(0.2)
   let d = await getDiagnostics(page)
@@ -464,7 +604,8 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   expect(d.storey).toBe(0)
   expect(d.completedSceneId).toBeNull()
 
-  // Step 1: Rosie at reception. Space and F advance; 1 picks the only choice.
+  // Step 1: Rosie at reception starts rosie.reception. It closes cleanly with
+  // Esc, F, and Space.
   await clickTarget(page, 'rosie')
   expect(d = await getDiagnostics(page)).toMatchObject({
     focusedId: 'rosie',
@@ -479,12 +620,43 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   await expect(page.locator('.dialogue-line')).toHaveText(
     "I found her, Detective. She was one of my long termers. Come find me when you're done.",
   )
+  await pressKey(page, 'Escape')
+  await expectDialogueClosed(page)
+  expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.runner.lastEndReason)).toBe('cancel')
+  d = await getDiagnostics(page)
+  expect(d.interactionState).toBe('idle')
+  expect(d.evidence).toEqual([])
+  expect(d.gates).toEqual(['entry'])
+  expect(d.rosieStation).toBe('reception')
+
+  await clickTarget(page, 'rosie')
+  await expectActionLabel(page, 'Talk')
+  await pressKey(page, 'e')
+  await expectDialogueOpen(page, 'rosie.reception', 'found')
   await pressKey(page, '1')
   await expectDialogueNode(page, 'what')
   await expect(page.locator('.dialogue-line')).toHaveText(
     "She's upstairs. 1A. I haven't touched anything.",
   )
   await pressKey(page, 'f')
+  await expectDialogueNode(page, 'parlour')
+  await pressKey(page, 'f')
+  await expectDialogueNode(page, 'done')
+  await pressKey(page, 'f')
+  await expectDialogueClosed(page)
+  expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.runner.lastEndReason)).toBe('advance')
+  d = await getDiagnostics(page)
+  expect(d.evidence).toEqual([])
+  expect(d.gates).toEqual(['entry'])
+  expect(d.rosieStation).toBe('reception')
+
+  await clickTarget(page, 'rosie')
+  await expectActionLabel(page, 'Talk')
+  await pressKey(page, 'e')
+  await expectDialogueOpen(page, 'rosie.reception', 'found')
+  await pressKey(page, '1')
+  await expectDialogueNode(page, 'what')
+  await pressKey(page, 'Space')
   await expectDialogueNode(page, 'parlour')
   await pressKey(page, 'Space')
   await expectDialogueNode(page, 'done')
@@ -495,20 +667,12 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   expect(d.gates).toEqual(['entry'])
   expect(d.rosieStation).toBe('reception')
 
-  // Receiving desk ashtray is look-only: it files nothing and opens no gate.
-  await clickTarget(page, 'lodge.ashtray')
-  expect(d = await getDiagnostics(page)).toMatchObject({
-    focusedId: 'lodge.ashtray',
-    interactionState: 'inRange',
-  })
-  await expectLookLine(page, ASHTRAY_LOOK)
-  await expectActionLabel(page, 'Look')
-  await pressKey(page, 'e')
-  d = await getDiagnostics(page)
-  expect(d.evidence).toEqual([])
-  expect(d.gates).toEqual(['entry'])
-  expect(d.bagged).toEqual([])
-  await expectLookLine(page, ASHTRAY_LOOK)
+  // Look-only reception scenery: ashtray, desk, and phone file nothing and
+  // open no gate.
+  const entryState = { evidence: [], gates: ['entry'], bagged: [] }
+  await expectLookOnlyScenery(page, 'lodge.ashtray', ASHTRAY_LOOK, entryState)
+  await expectLookOnlyScenery(page, 'lodge.desk', SCENERY_LOOK['lodge.desk'], entryState)
+  await expectLookOnlyScenery(page, 'lodge.phone', SCENERY_LOOK['lodge.phone'], entryState)
 
   // Walk back to the hall, up the main stairs and into Room 1A.
   walk = await floorClick(page, 0, 3)
@@ -530,6 +694,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   expect(d.storey).toBe(1)
   expect(d.player.position.y).toBeGreaterThan(3.2)
   expect(d.rosieStation).toBe('parlour')
+  expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.rosieMoved)).toBe(true)
 
   // Step 3: Room 1A clues in catalogue order. Each clue files once.
   const expectedGatesByIndex = [
@@ -546,6 +711,9 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
     await expectLookLine(page, clue.look)
     await expectActionLabel(page, 'Examine')
     await expect(page.locator('#notebook-button')).toBeVisible()
+    expect(
+      (await eventPayloads(page, 'look:enter')).filter((payload) => payload.objectId === clue.objectId),
+    ).toEqual([{ objectId: clue.objectId }])
 
     await pressKey(page, 'e')
     d = await getDiagnostics(page)
@@ -567,6 +735,9 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
     expect(d.complete).toBe(false)
     await expectLookLine(page, clue.examine, true)
     await expectActionLabel(page, 'Look')
+    expect(
+      (await eventPayloads(page, 'look:enter')).filter((payload) => payload.objectId === clue.objectId),
+    ).toHaveLength(1)
   }
   await expectPrimaryGates(page)
 
@@ -583,6 +754,9 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   await clickTarget(page, 'verandah.stairs')
   await expectLookLine(page, STAIRS_LOOK)
   await expectActionLabel(page, 'Look')
+  expect(
+    (await eventPayloads(page, 'look:enter')).filter((payload) => payload.objectId === 'verandah.stairs'),
+  ).toEqual([{ objectId: 'verandah.stairs' }])
   d = await getDiagnostics(page)
   expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs'])
   expect(d.gateCount).toBe(5)
@@ -590,6 +764,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   d = await getDiagnostics(page)
   expect(d.evidence).toHaveLength(6)
   expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs'])
+  expect((await eventPayloads(page, 'look:enter')).filter((payload) => payload.objectId === 'verandah.stairs')).toHaveLength(1)
 
   // Back through Room 1A, down the main stairs and into the parlour.
   for (const [x, z] of [
@@ -613,7 +788,16 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   expect(Math.abs(d.player.position.y)).toBeLessThan(0.2)
   expect(d.rosieStation).toBe('parlour')
 
-  // Step 5: Rosie in the parlour starts on bang. Esc after bang still counts.
+  // Look-only parlour scenery files nothing and opens no gate.
+  const parlourSceneryState = {
+    evidence: CATALOGUE.slice(0, 6),
+    gates: ['entry', 'body', 'room', 'lighter', 'stairs'],
+    bagged: [],
+  }
+  await expectLookOnlyScenery(page, 'lodge.parlour-table', SCENERY_LOOK['lodge.parlour-table'], parlourSceneryState)
+
+  // Step 5: Rosie in the parlour starts rosie.parlour on bang. Esc after bang
+  // still counts. Both graphs also close cleanly with F and Space.
   await clickTarget(page, 'rosie')
   expect(d = await getDiagnostics(page)).toMatchObject({
     focusedId: 'rosie',
@@ -638,7 +822,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   expect(d.interactionState).toBe('idle')
   expect((await page.evaluate(() => (window as WindowWithExtras).__GAME__.runner.lastEndReason))).toBe('cancel')
 
-  // Reopen parlour dialogue and close cleanly with F after choosing leave.
+  // Reopen parlour dialogue and close cleanly with Space after choosing leave.
   await clickTarget(page, 'rosie')
   await expectActionLabel(page, 'Talk')
   await pressKey(page, 'e')
@@ -650,9 +834,31 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   await expect(page.locator('.dialogue-choices button')).toHaveCount(4)
   await pressKey(page, '4')
   await expectDialogueNode(page, 'leave')
+  await pressKey(page, 'Space')
+  await expectDialogueClosed(page)
+  await expect(page.locator('.dialogue-choices button')).toHaveCount(0)
+  d = await getDiagnostics(page)
+  expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie'])
+  expect(d.interactionState).toBe('idle')
+
+  // Reopen parlour dialogue and close cleanly with F after choosing leave.
+  await clickTarget(page, 'rosie')
+  await expectActionLabel(page, 'Talk')
+  await pressKey(page, 'e')
+  await expectDialogueOpen(page, 'rosie.parlour', 'bang')
+  await pressKey(page, 'f')
+  await expectDialogueNode(page, 'street')
+  await pressKey(page, 'f')
+  await expectDialogueNode(page, 'ask')
+  await expect(page.locator('.dialogue-choices button')).toHaveCount(4)
+  await pressKey(page, '4')
+  await expectDialogueNode(page, 'leave')
   await pressKey(page, 'f')
   await expectDialogueClosed(page)
   await expect(page.locator('.dialogue-choices button')).toHaveCount(0)
+  d = await getDiagnostics(page)
+  expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie'])
+  expect(d.interactionState).toBe('idle')
 
   // Step 6: diary. Examine first; Tag appears only after examine.
   await clickTarget(page, 'lodge.diary')
@@ -671,6 +877,15 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   await expectLookLine(page, EVIDENCE[6].examine, true)
   await expectActionLabel(page, 'Tag')
   expect(await page.evaluate(() => typeof (window as WindowWithExtras).__GAME__.moretti.sendTo)).toBe('function')
+  const diaryBeforeTag = await page.evaluate(() => {
+    const entry = (window as WindowWithExtras).__GAME__.registry.get('lodge.diary')
+    return {
+      active: entry.active as boolean,
+      objectVisible: entry.object.visible as boolean,
+      proxyVisible: entry.proxy.visible as boolean,
+    }
+  })
+  expect(diaryBeforeTag).toEqual({ active: true, objectVisible: true, proxyVisible: true })
 
   // Spy on sendTo to prove a second E during the tag does not send twice.
   await page.evaluate(() => {
@@ -692,12 +907,31 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   await pressKey(page, 'e')
   expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.__tagSendCount)).toBe(1)
 
+  // The bag event waits for Moretti's motion. Nothing is bagged yet mid-walk.
+  await tick(page, 4)
+  d = await getDiagnostics(page)
+  expect(d.bagged).toEqual([])
+  expect(d.gates).toHaveLength(6)
+  expect(d.dialogue.active).toBe(false)
+  expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.tagInProgressId)).toBe('lodge.diary')
+  expect(await eventPayloads(page, 'tag:requested')).toEqual([{ objectId: 'lodge.diary' }])
+  expect(await eventPayloads(page, 'tag:bagged')).toEqual([])
+  expect(await page.evaluate(() => {
+    const entry = (window as WindowWithExtras).__GAME__.registry.get('lodge.diary')
+    return {
+      active: entry.active as boolean,
+      objectVisible: entry.object.visible as boolean,
+      proxyVisible: entry.proxy.visible as boolean,
+    }
+  })).toEqual({ active: true, objectVisible: true, proxyVisible: true })
+
   result = await stepUntil(page, 'baggedDialogue', 'lodge.diary')
   expect(result.ok, `bag diary: ${JSON.stringify(result)}`).toBe(true)
   d = await getDiagnostics(page)
   expect(d.bagged).toEqual(['lodge.diary'])
   expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary'])
   expect(d.gateCount).toBe(7)
+  expect(await eventPayloads(page, 'tag:bagged')).toEqual([{ objectId: 'lodge.diary' }])
   expect(d.evidence).toEqual([...CATALOGUE.slice(0, 7)])
   expect(d.complete).toBe(false)
   expect(d.dialogue).toEqual({ active: true, graphId: 'moretti.bag.diary', nodeId: 'bagged' })
@@ -794,6 +1028,14 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   expect(d.complete).toBe(false)
   await expectLookLine(page, EVIDENCE[7].examine, true)
   await expectActionLabel(page, 'Tag')
+  expect(await page.evaluate(() => {
+    const entry = (window as WindowWithExtras).__GAME__.registry.get('yard.hammer')
+    return {
+      active: entry.active as boolean,
+      objectVisible: entry.object.visible as boolean,
+      proxyVisible: entry.proxy.visible as boolean,
+    }
+  })).toEqual({ active: true, objectVisible: true, proxyVisible: true })
 
   await pressKey(page, 'e')
   expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.__tagSendCount)).toBe(2)
@@ -802,10 +1044,35 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   await pressKey(page, 'e')
   expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.__tagSendCount)).toBe(2)
 
+  // The hammer bag also waits for Moretti's motion.
+  await tick(page, 4)
+  d = await getDiagnostics(page)
+  expect(d.bagged).toEqual(['lodge.diary'])
+  expect(d.gates).toHaveLength(7)
+  expect(d.dialogue.active).toBe(false)
+  expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.tagInProgressId)).toBe('yard.hammer')
+  expect(await eventPayloads(page, 'tag:requested')).toEqual([
+    { objectId: 'lodge.diary' },
+    { objectId: 'yard.hammer' },
+  ])
+  expect(await eventPayloads(page, 'tag:bagged')).toEqual([{ objectId: 'lodge.diary' }])
+  expect(await page.evaluate(() => {
+    const entry = (window as WindowWithExtras).__GAME__.registry.get('yard.hammer')
+    return {
+      active: entry.active as boolean,
+      objectVisible: entry.object.visible as boolean,
+      proxyVisible: entry.proxy.visible as boolean,
+    }
+  })).toEqual({ active: true, objectVisible: true, proxyVisible: true })
+
   result = await stepUntil(page, 'baggedDialogue', 'yard.hammer')
   expect(result.ok, `bag hammer: ${JSON.stringify(result)}`).toBe(true)
   d = await getDiagnostics(page)
   expect(d.bagged).toEqual(['lodge.diary', 'yard.hammer'])
+  expect(await eventPayloads(page, 'tag:bagged')).toEqual([
+    { objectId: 'lodge.diary' },
+    { objectId: 'yard.hammer' },
+  ])
   await expectAllGates(page)
   expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary', 'hammer'])
   expect(d.gateCount).toBe(8)
@@ -985,6 +1252,63 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   expect(JSON.parse(writes[0]!)).toEqual(EXPECTED_SAVE)
   expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBe(EXPECTED_SAVE_JSON)
 
+  // Event wiring: one exact event per filed clue, examine, tag, gate and ending.
+  expect(await eventPayloads(page, 'scene:complete')).toEqual([{ id: 'scene1' }])
+  expect(await eventPayloads(page, 'gate:unlocked')).toEqual([
+    { gateId: 'entry' },
+    { gateId: 'body' },
+    { gateId: 'room' },
+    { gateId: 'lighter' },
+    { gateId: 'stairs' },
+    { gateId: 'rosie' },
+    { gateId: 'diary' },
+    { gateId: 'hammer' },
+  ])
+  expect(await eventPayloads(page, 'evidence:filed')).toEqual(
+    EVIDENCE.map((entry) => ({ evidenceId: entry.id, sourceObject: entry.objectId })),
+  )
+  expect(await eventPayloads(page, 'examine:start')).toEqual(
+    EVIDENCE.map((entry) => ({ objectId: entry.objectId })),
+  )
+  expect(await eventPayloads(page, 'examine:complete')).toEqual(
+    EVIDENCE.map((entry) => ({ objectId: entry.objectId })),
+  )
+  expect(await eventPayloads(page, 'tag:requested')).toEqual([
+    { objectId: 'lodge.diary' },
+    { objectId: 'yard.hammer' },
+  ])
+  expect(await eventPayloads(page, 'tag:bagged')).toEqual([
+    { objectId: 'lodge.diary' },
+    { objectId: 'yard.hammer' },
+  ])
+  const dialogueStarts = await eventPayloads(page, 'dialogue:start')
+  expect(dialogueStarts.filter((payload) => payload.nodeId === 'found')).toHaveLength(3)
+  expect(dialogueStarts.filter((payload) => payload.nodeId === 'bang')).toEqual([
+    { nodeId: 'bang', speaker: 'Rosie' },
+    { nodeId: 'bang', speaker: 'Rosie' },
+    { nodeId: 'bang', speaker: 'Rosie' },
+  ])
+  expect(dialogueStarts.filter((payload) => payload.nodeId === 'wait')).toEqual([
+    { nodeId: 'wait', speaker: 'Moretti' },
+  ])
+  expect(dialogueStarts.filter((payload) => payload.nodeId === 'bagged')).toHaveLength(2)
+  expect(dialogueStarts.filter((payload) => payload.nodeId === 'ready')).toHaveLength(3)
+  const dialogueEnds = await eventPayloads(page, 'dialogue:end')
+  expect(dialogueEnds.at(-1)).toEqual({ nodeId: 'sir' })
+  const lookExits = await eventPayloads(page, 'look:exit')
+  for (const id of [
+    'lodge.commodore',
+    'lodge.ashtray',
+    'lodge.desk',
+    'lodge.phone',
+    'lodge.parlour-table',
+    'verandah.stairs',
+    'lodge.diary',
+    'yard.hammer',
+  ]) {
+    expect(lookExits).toContainEqual({ objectId: id })
+  }
+
   d = await getDiagnostics(page)
   expect(d.complete).toBe(true)
   expect(d.completedSceneId).toBe('scene1')
@@ -1049,34 +1373,14 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   expect(finalFade!.pointerEvents).toBe('auto')
   expect(finalFade!.isOut).toBe(true)
 
-  // Input lock: keys, real pointer click, and direct canvas pointer events do nothing.
+  // Input lock: real keys and real mouse clicks over the ending screen do
+  // nothing. The black screen holds; no title card or Scene 2 starts.
   const beforeLock = (await getDiagnostics(page)).player.position
   for (const key of ['n', 'e', 'Escape', 'Space']) {
     await pressKey(page, key)
   }
   await page.mouse.click(640, 360)
-  await tick(page, 2)
-  await page.evaluate(() => {
-    const win = window as WindowWithExtras
-    const g = win.__GAME__
-    const canvas = document.querySelector('#game-canvas')
-    if (!(canvas instanceof HTMLCanvasElement) || !win.__lodge) return
-    const p = win.__lodge.project(g.player.position.x, g.player.position.y, g.player.position.z + 0.4)
-    const clientX = Math.min(Math.max(p.x, 2), window.innerWidth - 2)
-    const clientY = Math.min(Math.max(p.y, 2), window.innerHeight - 2)
-    const init = {
-      clientX,
-      clientY,
-      pointerId: 7,
-      pointerType: 'mouse',
-      isPrimary: true,
-      button: 0,
-      buttons: 1,
-      bubbles: true,
-    }
-    canvas.dispatchEvent(new PointerEvent('pointerdown', init))
-    window.dispatchEvent(new PointerEvent('pointerup', { ...init, buttons: 0 }))
-  })
+  await page.mouse.click(320, 480)
   await tick(page, 3)
 
   d = await getDiagnostics(page)
@@ -1095,6 +1399,33 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   await expect(page.locator('#action-button')).toBeHidden()
   expect(await page.evaluate(() => (window as WindowWithExtras).__saveWrites ?? [])).toEqual([EXPECTED_SAVE_JSON])
   expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBe(EXPECTED_SAVE_JSON)
+  expect(await page.locator('.title-card').count()).toBe(0)
+  expect(await page.evaluate(() => {
+    const g = (window as WindowWithExtras).__GAME__
+    const el = document.querySelector('.scene-fade')
+    if (!(el instanceof HTMLElement)) return null
+    const style = getComputedStyle(el)
+    return {
+      opacity: Number(style.opacity),
+      isOut: el.classList.contains('is-out'),
+      currentId: g.sceneManager.currentId,
+      titleCards: document.querySelectorAll('.title-card').length,
+    }
+  })).toMatchObject({ isOut: true, currentId: 'scene1', titleCards: 0 })
+  const heldFade = await page.evaluate(() => {
+    const el = document.querySelector('.scene-fade')
+    if (!(el instanceof HTMLElement)) return null
+    const style = getComputedStyle(el)
+    return {
+      opacity: Number(style.opacity),
+      visibility: style.visibility,
+      pointerEvents: style.pointerEvents,
+    }
+  })
+  expect(heldFade).not.toBeNull()
+  expect(heldFade!.opacity).toBeGreaterThan(0.95)
+  expect(heldFade!.visibility).toBe('visible')
+  expect(heldFade!.pointerEvents).toBe('auto')
 
   // Reload keeps the save and boots Scene 1 fresh, ready for replay.
   await page.reload()
@@ -1146,5 +1477,220 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   expect(d.gateCount).toBe(1)
   expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBe(EXPECTED_SAVE_JSON)
 
+  expect(errors).toEqual([])
+})
+
+async function playScene1ToEnding(page: Page): Promise<void> {
+  // Assumes the app is booted at the start of Scene 1 with the loop prepared.
+  let walk = await floorClick(page, 0, 3)
+  expectArrived(walk, 0, 3)
+
+  await clickTarget(page, 'rosie')
+  await pressKey(page, 'e')
+  await expectDialogueOpen(page, 'rosie.reception', 'found')
+  await pressKey(page, '1')
+  await pressKey(page, 'Space')
+  await pressKey(page, 'Space')
+  await pressKey(page, 'Space')
+  await expectDialogueClosed(page)
+
+  for (const [x, z] of [
+    [0, 3],
+    [-1, 4.8],
+    [-1, 7.5],
+    [-1, 10],
+    [0.4, 10],
+    [1.2, 3.97],
+    [4.5, 3.5],
+  ] as const) {
+    walk = await floorClick(page, x, z)
+    expectArrived(walk, x, z)
+  }
+  // Exercise a different Room 1A clue order: the gates must not lock the room.
+  const clues = [...EVIDENCE.slice(0, 6)].reverse()
+  for (const clue of clues) {
+    await clickTarget(page, clue.objectId)
+    await pressKey(page, 'e')
+    const examine = await stepUntil(page, 'examineDone')
+    expect(examine.ok, `examine ${clue.id}: ${JSON.stringify(examine)}`).toBe(true)
+  }
+  for (const [x, z] of [
+    [5.75, 1.05],
+    [6.85, 1.05],
+    [7.325, 6.55],
+  ] as const) {
+    walk = await floorClick(page, x, z)
+    expectArrived(walk, x, z)
+  }
+  await clickTarget(page, 'verandah.stairs')
+  await pressKey(page, 'e')
+
+  for (const [x, z] of [
+    [6.85, 1.05],
+    [5.75, 1.05],
+    [4.5, 1.4],
+    [4.5, 3.5],
+    [2.4, 3.97],
+    [1.2, 3.97],
+    [0.4, 10],
+    [-1, 10],
+    [-1, 7.5],
+    [-1, 4.8],
+    [0, 3],
+  ] as const) {
+    walk = await floorClick(page, x, z)
+    expectArrived(walk, x, z)
+  }
+
+  await clickTarget(page, 'rosie')
+  await pressKey(page, 'e')
+  await expectDialogueOpen(page, 'rosie.parlour', 'bang')
+  await pressKey(page, 'Space')
+  await expectDialogueNode(page, 'street')
+  await pressKey(page, 'Space')
+  await expectDialogueNode(page, 'ask')
+  await pressKey(page, '4')
+  await expectDialogueNode(page, 'leave')
+  await pressKey(page, 'Space')
+  await expectDialogueClosed(page)
+
+  await clickTarget(page, 'lodge.diary')
+  await pressKey(page, 'e')
+  let result = await stepUntil(page, 'examineDone')
+  expect(result.ok, `examine diary: ${JSON.stringify(result)}`).toBe(true)
+  await pressKey(page, 'e')
+  result = await stepUntil(page, 'baggedDialogue', 'lodge.diary')
+  expect(result.ok, `bag diary: ${JSON.stringify(result)}`).toBe(true)
+  await pressKey(page, 'Space')
+  await expectDialogueClosed(page)
+
+  for (const [x, z] of [
+    [-1.15, 2.48],
+    [-1, 4.8],
+    [-1, 7.5],
+    [-1, 10],
+    [0.4, 10],
+    [1.2, 3.97],
+    [4.5, 3.5],
+    [4.5, 1.4],
+    [5.75, 1.05],
+    [6.85, 1.05],
+    [7.325, 6.55],
+  ] as const) {
+    walk = await floorClick(page, x, z)
+    expectArrived(walk, x, z)
+  }
+  for (const [x, z] of [
+    [7.325, 8.2],
+    [7.325, 9.9],
+    [7.325, 11.6],
+    [7.325, 12.45],
+  ] as const) {
+    walk = await floorClick(page, x, z)
+    expectArrived(walk, x, z)
+  }
+
+  await clickTarget(page, 'yard.hammer')
+  await pressKey(page, 'e')
+  result = await stepUntil(page, 'examineDone')
+  expect(result.ok, `examine hammer: ${JSON.stringify(result)}`).toBe(true)
+  await pressKey(page, 'e')
+  result = await stepUntil(page, 'baggedDialogue', 'yard.hammer')
+  expect(result.ok, `bag hammer: ${JSON.stringify(result)}`).toBe(true)
+  await pressKey(page, 'Space')
+  await expectDialogueClosed(page)
+
+  await clickTarget(page, 'moretti')
+  await pressKey(page, 'e')
+  await expectDialogueOpen(page, 'moretti.theorise', 'ready')
+  await pressKey(page, '1')
+  await expectDialogueNode(page, 'cause')
+  for (let i = 1; i < THEORISE_CHAIN.length; i += 1) {
+    await pressKey(page, 'Space')
+    await expectDialogueNode(page, THEORISE_CHAIN[i]!)
+  }
+  await expect(page.locator('.dialogue-line')).toHaveText('Sir.')
+  await pressKey(page, 'Space')
+}
+
+test('Scene 1: blocked storage still finishes the scene', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile-safari', 'Mobile Safari does not run the desktop real-input Scene 1 walkthrough')
+  test.setTimeout(240_000)
+
+  const errors: string[] = []
+  page.on('pageerror', (err) => {
+    errors.push(`pageerror: ${err.message}`)
+  })
+  page.on('console', (msg) => {
+    if (msg.type() !== 'error') return
+    const text = msg.text()
+    if (text.includes('favicon.ico')) return
+    errors.push(`console: ${text}`)
+  })
+
+  await page.goto('/')
+  await expect(page.locator('#game-canvas')).toBeVisible()
+  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
+  await stopAndPrepare(page)
+  expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBeNull()
+
+  // Make every save write fail. The scene must still finish and fade out.
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function setItem(key: string, value: string) {
+      if (key === 'paradise-lodge.save') {
+        throw new DOMException('Storage blocked', 'QuotaExceededError')
+      }
+      return original.call(this, key, value)
+    }
+  })
+
+  await playScene1ToEnding(page)
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.scene-fade')
+    if (!(el instanceof HTMLElement)) return false
+    const style = getComputedStyle(el)
+    return (
+      el.classList.contains('is-out') &&
+      Number(style.opacity) > 0.95 &&
+      style.visibility === 'visible' &&
+      style.pointerEvents === 'auto'
+    )
+  }, null, { timeout: 5_000 })
+
+  const d = await getDiagnostics(page)
+  expect(d.complete).toBe(true)
+  expect(d.completedSceneId).toBe('scene1')
+  expect(d.score).toBe(8)
+  expect(d.gateCount).toBe(8)
+  expect(d.filedCount).toBe(8)
+  expect(d.evidence).toEqual([...CATALOGUE])
+  expect([...d.gates].sort()).toEqual([
+    'body',
+    'diary',
+    'entry',
+    'hammer',
+    'lighter',
+    'room',
+    'rosie',
+    'stairs',
+  ])
+  expect(d.bagged).toEqual(['lodge.diary', 'yard.hammer'])
+  expect(await page.evaluate(() => {
+    const g = (window as WindowWithExtras).__GAME__
+    return {
+      currentId: g.sceneManager.currentId,
+      isComplete: g.sceneManager.isComplete,
+      stored: g.sceneManager.stored ?? null,
+      sceneEnded: g.sceneEnded,
+    }
+  })).toEqual({
+    currentId: 'scene1',
+    isComplete: true,
+    stored: null,
+    sceneEnded: true,
+  })
+  expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBeNull()
+  expect(await page.locator('.title-card').count()).toBe(0)
   expect(errors).toEqual([])
 })
