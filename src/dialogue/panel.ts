@@ -84,7 +84,7 @@ export class DialoguePanel {
     this.panel.classList.add('is-open')
     this.panel.setAttribute('aria-hidden', 'false')
     this.panel.inert = false
-    if (document.pointerLockElement !== null) {
+    if (document.pointerLockElement != null && typeof document.exitPointerLock === 'function') {
       document.exitPointerLock()
     }
 

@@ -86,7 +86,7 @@ export class Notebook {
     this.panel.setAttribute('aria-hidden', 'false')
     this.panel.inert = false
     // Free the cursor so the list is clickable. N or Esc closes.
-    if (document.pointerLockElement !== null) {
+    if (document.pointerLockElement != null && typeof document.exitPointerLock === 'function') {
       document.exitPointerLock()
     }
     this.refresh()

@@ -26,6 +26,7 @@ const REDUCED: Timing = { fadeIn: 0.2, hold: 1.2, fadeOut: 0.2 }
 export class TitleCard {
   private readonly el: HTMLDivElement
   private readonly mm: gsap.MatchMedia
+  private timeline: gsap.core.Timeline | undefined = undefined
   private disposed = false
 
   constructor(parent: HTMLElement) {
@@ -39,12 +40,23 @@ export class TitleCard {
     this.mm.add('(prefers-reduced-motion: no-preference)', () => this.play(NORMAL))
   }
 
+  /** Skip or settle the card for screenshots and deterministic tests. */
+  skip(): void {
+    this.dispose()
+  }
+
+  settle(): void {
+    this.dispose()
+  }
+
   /** Clean up the timeline and remove the card if the game tears down early. */
   dispose(): void {
     if (this.disposed) {
       return
     }
     this.disposed = true
+    this.timeline?.kill()
+    this.timeline = undefined
     this.mm.revert()
     this.el.remove()
   }
@@ -58,6 +70,7 @@ export class TitleCard {
         })
       },
     })
+    this.timeline = timeline
     timeline
       .fromTo(
         this.el,
@@ -68,6 +81,9 @@ export class TitleCard {
       .to(this.el, { autoAlpha: 0, duration: timing.fadeOut, ease: 'power2.out' })
     return () => {
       timeline.kill()
+      if (this.timeline === timeline) {
+        this.timeline = undefined
+      }
     }
   }
 }

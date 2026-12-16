@@ -291,7 +291,10 @@ export class Game {
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.35))
     this.scene.add(new THREE.HemisphereLight(0xfff4e0, 0x6e6255, 0.5))
 
-    this.iso = new IsoCamera(window.innerWidth / window.innerHeight, { distance: 22 })
+    const aspect = window.innerWidth / window.innerHeight
+    // Pull back on narrow portrait screens so the whole room stays clickable.
+    const distance = Math.min(27, 22 * Math.max(1, 0.72 / aspect))
+    this.iso = new IsoCamera(aspect, { distance })
     this.iso.setTarget(0, 0, 4)
     this.iso.apply()
 
@@ -1463,10 +1466,11 @@ export class Game {
     this.gateTracker.update(this.player.position)
     this.lodge.update(elapsed, delta, this.player.position)
 
+    const narrow = window.innerWidth < window.innerHeight
     this.iso.setTarget(
       this.player.position.x * 0.35,
       0,
-      4 + this.player.position.z * 0.35,
+      4 + this.player.position.z * (narrow ? 0.2 : 0.35),
     )
     this.iso.apply()
 
@@ -1580,6 +1584,16 @@ export class Game {
         dpr: window.devicePixelRatio,
       },
     }
+  }
+
+  /** Test hook: skip the opening title card immediately. */
+  skipTitleCard(): void {
+    this.titleCard.skip()
+  }
+
+  /** Test hook: settle the opening title card immediately. */
+  settleTitleCard(): void {
+    this.titleCard.settle()
   }
 
   /** Dev hook: project a world point to screen coords for click testing. */

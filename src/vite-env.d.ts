@@ -36,6 +36,9 @@ interface ThreeGameTestHooks {
   setReducedMotion(enabled: boolean): void;
   /** Hide debug UI (lil-gui) before capturing. */
   hideDebugUi(hidden: boolean): void;
+  /** Title-card hooks available in Phase 4; the hooks above arrive in Phase 5. */
+  skipTitleCard?(): void;
+  settleTitleCard?(): void;
 }
 
 interface Window {

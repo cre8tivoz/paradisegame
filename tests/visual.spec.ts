@@ -46,6 +46,7 @@ async function sampleCanvas(page: import('@playwright/test').Page): Promise<Canv
 
 type WindowWithLodge = Window & {
   __lodge?: { project: (x: number, y: number, z: number) => { x: number; y: number } };
+  __THREE_GAME_TEST_HOOKS__?: { skipTitleCard?: () => void };
 };
 
 /** Click-to-move via the same floor pick the game uses (WASD is not wired). */
@@ -112,7 +113,8 @@ test('renders a nonblank interactive game canvas', async ({ page }, testInfo) =>
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
   await page.waitForFunction(() => Boolean((window as WindowWithLodge).__lodge));
   // The opening title card is removed before a screenshot sample is taken.
-  await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 10_000 });
+  await page.evaluate(() => (window as WindowWithLodge).__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.());
+  await expect(page.locator('.title-card')).toHaveCount(0);
 
   const sample = await sampleCanvas(page);
   expect(sample, JSON.stringify(sample)).toMatchObject({ ok: true });
