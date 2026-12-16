@@ -14,7 +14,6 @@ type Win = Window & {
 }
 
 const CLOCK_START = new Date('2026-01-01T00:00:00Z')
-const CLOCK_PAUSE = new Date('2026-01-01T00:01:00Z')
 
 async function skipTitleCard(page: Page): Promise<void> {
   await page.evaluate(() => (window as Win).__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.())
@@ -50,7 +49,10 @@ async function bootClock(page: Page, reducedMotion: 'reduce' | 'no-preference'):
     win.__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.()
     document.querySelectorAll('.title-card').forEach((el) => el.remove())
   })
-  await page.clock.pauseAt(CLOCK_PAUSE)
+  // Pause just ahead of the current fake time; a large jump would distort
+  // the first GSAP ticker delta after the clock resumes for the probe.
+  const now = await page.evaluate(() => Date.now())
+  await page.clock.pauseAt(new Date(now + 250))
 }
 
 function getRect(page: Page, selector: string) {
@@ -181,15 +183,16 @@ test('audio unlocks once, follows zones, emits footsteps, plays foley, no discov
   const zones = await page.evaluate(async () => {
     const win = window as Win
     const g = win.__GAME__
-    const steps: Array<{ x: number; y: number; z: number; zone: string; updates: number }> = []
-    const samples: Array<[number, number, number, string]> = [
-      [0, -0.72, -2, 'street'],
-      [0, 0, 3, 'lodge'],
-      [4.5, 3.45, 2, 'room1a'],
-      [8, -0.15, 13, 'yard'],
+    const steps: Array<{ label: string; x: number; y: number; z: number; zone: string; updates: number }> = []
+    const samples: Array<[number, number, number, string, string]> = [
+      [0, -0.72, -2, 'street', 'street'],
+      [0, 0, 3, 'lodge', 'lodge'],
+      [4.5, 3.45, 2, 'room1a', 'room1a'],
+      [8, -0.15, 13, 'yard', 'yard'],
+      [6.85, 3.45, 1.05, 'yard', 'verandah'],
     ]
     let elapsed = g.__testElapsed as number
-    for (const [x, y, z, expected] of samples) {
+    for (const [x, y, z, expected, label] of samples) {
       g.player.spawn(x, y, z, 0)
       const beforeCount = g.__audioUpdateArgs.length as number
       elapsed += 0.05
@@ -198,7 +201,7 @@ test('audio unlocks once, follows zones, emits footsteps, plays foley, no discov
       const last = g.__audioUpdateArgs[g.__audioUpdateArgs.length - 1]
       const position = g.player.position
       const zone = g.audio.ambience.current as string
-      steps.push({ x: last.x, y: last.y, z: last.z, zone, updates })
+      steps.push({ label, x: last.x, y: last.y, z: last.z, zone, updates })
       if (zone !== expected) throw new Error(`zone ${zone} != ${expected} at ${x},${y},${z}`)
       if (updates !== 1) throw new Error(`audio.update ran ${updates} times in one frame`)
       if (Math.hypot(last.x - position.x, last.y - position.y, last.z - position.z) > 1e-6) {
@@ -208,7 +211,13 @@ test('audio unlocks once, follows zones, emits footsteps, plays foley, no discov
     g.__testElapsed = elapsed
     return steps
   })
-  expect(zones.map((step) => step.zone)).toEqual(['street', 'lodge', 'room1a', 'yard'])
+  expect(zones.map((step) => [step.label, step.zone])).toEqual([
+    ['street', 'street'],
+    ['lodge', 'lodge'],
+    ['room1a', 'room1a'],
+    ['yard', 'yard'],
+    ['verandah', 'yard'],
+  ])
   expect(zones.every((step) => step.updates === 1)).toBe(true)
 
   // Footsteps use the walking distance, the floor surface and the current speed.
@@ -222,30 +231,47 @@ test('audio unlocks once, follows zones, emits footsteps, plays foley, no discov
       let elapsed = g.__testElapsed as number
       elapsed += 0.05
       g.update(0.05, elapsed)
+      // Drop any teleport displacement and start from rest with a clean stride.
+      g.footstepDistance = 0
+      g.lastFootX = g.player.position.x
+      g.lastFootZ = g.player.position.z
       log.footsteps.length = 0
-      g.player.moveTo(x1, z1)
-      for (let i = 0; i < 200 && g.player.isMoving; i += 1) {
+      for (let i = 0; i < 6; i += 1) {
         elapsed += 0.05
         g.update(0.05, elapsed)
       }
+      const stationary = log.footsteps.length as number
+      log.footsteps.length = 0
+      g.player.moveTo(x1, z1)
+      let frames = 0
+      for (let i = 0; i < 200 && g.player.isMoving; i += 1) {
+        elapsed += 0.05
+        g.update(0.05, elapsed)
+        frames += 1
+      }
       g.__testElapsed = elapsed
-      return log.footsteps.map((step: any) => ({ ...step }))
+      return { stationary, frames, events: log.footsteps.map((step: any) => ({ ...step })) }
     }
-    const floorboard = runWalk(4.5, 3.45, 1.5, 4.5, 2.8)
+    // 0.4m is shorter than one 0.78m walk stride. 1.75m is two strides.
+    const short = runWalk(4.5, 3.45, 1.5, 4.5, 1.9)
+    const floorboard = runWalk(4.5, 3.45, 1.5, 4.5, 3.25)
     const bitumen = runWalk(3, -0.72, -2.8, 3, -1.6)
-    return { floorboard, bitumen }
+    return { short, floorboard, bitumen }
   })
-  expect(footsteps.floorboard.length, JSON.stringify(footsteps)).toBeGreaterThan(0)
-  expect(footsteps.bitumen.length, JSON.stringify(footsteps)).toBeGreaterThan(0)
-  for (const step of footsteps.floorboard) {
+  expect(footsteps.short.stationary).toBe(0)
+  expect(footsteps.short.events, JSON.stringify(footsteps)).toEqual([])
+  expect(footsteps.floorboard.stationary).toBe(0)
+  expect(footsteps.floorboard.events.length, JSON.stringify(footsteps)).toBe(2)
+  expect(footsteps.bitumen.events.length, JSON.stringify(footsteps)).toBe(1)
+  for (const step of footsteps.floorboard.events) {
     expect(step.surface).toBe('floorboard')
     expect(Math.abs(step.y - 3.45)).toBeLessThan(0.05)
-    expect(step.speed).toBeGreaterThan(0.5)
+    expect(step.speed).toBeGreaterThan(1.8)
   }
-  for (const step of footsteps.bitumen) {
+  for (const step of footsteps.bitumen.events) {
     expect(step.surface).toBe('bitumen')
     expect(Math.abs(step.y + 0.72)).toBeLessThan(0.05)
-    expect(step.speed).toBeGreaterThan(0.5)
+    expect(step.speed).toBeGreaterThan(1.8)
   }
 
   // Foley listeners fire for examine, bagging, and notebook open/close.
@@ -545,22 +571,26 @@ test('reduced motion removes translation and scaling, and shortens title + endin
   await page.clock.runFor(250)
   expect(await titleState()).toBeNull()
 
-  // Hooks skip/settle a title card cleanly.
+  // Game hooks skip and settle the active title card cleanly.
   const hookResult = await page.evaluate(async () => {
     const win = window as Win
+    const g = win.__GAME__
     const host = document.querySelector('#polish-title-host') as HTMLElement
     const url = '/src/ui/title-card.ts'
     const mod = (await import(/* @vite-ignore */ url)) as {
       TitleCard: new (parent: HTMLElement) => { skip(): void; settle(): void }
     }
-    const a = new mod.TitleCard(host)
+    g.titleCard = new mod.TitleCard(host)
+    const beforeSettle = document.querySelectorAll('#polish-title-host .title-card').length
     win.__THREE_GAME_TEST_HOOKS__?.settleTitleCard?.()
-    const countBefore = document.querySelectorAll('#polish-title-host .title-card').length
-    a.skip()
-    const countAfter = document.querySelectorAll('#polish-title-host .title-card').length
-    return { countBefore, countAfter }
+    const afterSettle = document.querySelectorAll('#polish-title-host .title-card').length
+    g.titleCard = new mod.TitleCard(host)
+    const beforeSkip = document.querySelectorAll('#polish-title-host .title-card').length
+    win.__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.()
+    const afterSkip = document.querySelectorAll('#polish-title-host .title-card').length
+    return { beforeSettle, afterSettle, beforeSkip, afterSkip }
   })
-  expect(hookResult.countAfter).toBe(0)
+  expect(hookResult).toEqual({ beforeSettle: 1, afterSettle: 0, beforeSkip: 1, afterSkip: 0 })
 
   // Reduced ending fade: 0.15s autoAlpha, input blocked as soon as it starts.
   await page.evaluate(() => {
@@ -620,22 +650,40 @@ test('normal title card is 0.4s in, 2.2s hold, 0.6s out with autoAlpha', async (
         pointerEvents: style.pointerEvents,
       }
     })
-  expect((await titleState())?.pointerEvents).toBe('none')
-  await page.clock.runFor(100)
+  expect(await titleState()).toEqual({ opacity: 0, visibility: 'hidden', pointerEvents: 'none' })
+  // power2.out is cubic: at 160/400 the opacity is about 0.78.
+  await page.clock.runFor(160)
   const early = await titleState()
   expect(early).not.toBeNull()
-  expect(early!.opacity).toBeGreaterThan(0.1)
-  expect(early!.opacity).toBeLessThan(0.95)
+  expect(early!.opacity).toBeGreaterThan(0.72)
+  expect(early!.opacity).toBeLessThan(0.88)
   expect(early!.visibility).toBe('visible')
-  await page.clock.runFor(400)
+  expect(
+    await page.evaluate(() => document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2)?.id ?? ''),
+  ).toBe('game-canvas')
+  // At the 0.4s fade midpoint the cubic opacity is 0.875.
+  await page.clock.runFor(40)
+  const fadeMid = await titleState()
+  expect(fadeMid).not.toBeNull()
+  expect(fadeMid!.opacity).toBeGreaterThan(0.82)
+  expect(fadeMid!.opacity).toBeLessThan(0.93)
+  await page.clock.runFor(260)
   const afterIn = await titleState()
   expect(afterIn).not.toBeNull()
   expect(afterIn!.opacity).toBeGreaterThan(0.95)
-  await page.clock.runFor(2000)
+  // Hold runs to 0.4 + 2.2 = 2.6s.
+  await page.clock.runFor(2080)
   const inHold = await titleState()
   expect(inHold).not.toBeNull()
   expect(inHold!.opacity).toBeGreaterThan(0.95)
-  await page.clock.runFor(1000)
+  // 300ms into the 0.6s fade out the remaining alpha is 0.125.
+  await page.clock.runFor(360)
+  const fadeOutMid = await titleState()
+  expect(fadeOutMid).not.toBeNull()
+  expect(fadeOutMid!.opacity).toBeGreaterThan(0.05)
+  expect(fadeOutMid!.opacity).toBeLessThan(0.3)
+  expect(fadeOutMid!.visibility).toBe('visible')
+  await page.clock.runFor(350)
   expect(await titleState()).toBeNull()
 })
 
@@ -667,12 +715,21 @@ test('normal ending fade is 0.6s, blocks input, and saves completion', async ({ 
     current: 'scene1',
     completed: ['scene1'],
   })
-  await page.clock.runFor(160)
+  // power2.out is cubic: at 200/600 the opacity is 0.704.
+  await page.clock.runFor(200)
   const mid = await fadeState()
   expect(mid.visibility).toBe('visible')
-  expect(mid.opacity).toBeGreaterThan(0.15)
-  expect(mid.opacity).toBeLessThan(0.99)
-  await page.clock.runFor(520)
+  expect(mid.opacity).toBeGreaterThan(0.62)
+  expect(mid.opacity).toBeLessThan(0.78)
+  // At 480/600 the opacity is 0.992.
+  await page.clock.runFor(280)
+  const late = await fadeState()
+  expect(late.opacity).toBeGreaterThan(0.95)
+  expect(late.opacity).toBeLessThan(0.999)
+  await page.clock.runFor(80)
+  const nearlyDone = await fadeState()
+  expect(nearlyDone.opacity).toBeGreaterThan(0.99)
+  await page.clock.runFor(200)
   const done = await fadeState()
   expect(done.visibility).toBe('visible')
   expect(done.opacity).toBeCloseTo(1, 1)
@@ -782,4 +839,30 @@ test('narrow 320px and desktop layouts keep overlays inside the viewport without
 
   await page.setViewportSize({ width: 1280, height: 720 })
   await checkLayout('1280x720 closed')
+  await page.evaluate(async () => {
+    const win = window as Win
+    const g = win.__GAME__
+    const url = '/src/dialogue/graphs/rosie-reception.ts'
+    const mod = (await import(/* @vite-ignore */ url)) as any
+    g.startDialogue(mod.ROSIE_RECEPTION)
+  })
+  const desktopDialogue = await page.evaluate(() => {
+    const rect = document.querySelector('.dialogue')!.getBoundingClientRect()
+    const hint = document.querySelector('#hint')!.getBoundingClientRect()
+    return {
+      dialogue: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+      hint: { left: hint.left, top: hint.top, right: hint.right, bottom: hint.bottom },
+      actionHidden: (document.querySelector('#action-button') as HTMLButtonElement).hidden,
+      notebookHidden: (document.querySelector('#notebook-button') as HTMLButtonElement).hidden,
+      viewportW: window.innerWidth,
+      viewportH: window.innerHeight,
+    }
+  })
+  expect(desktopDialogue.dialogue.left).toBeGreaterThanOrEqual(0)
+  expect(desktopDialogue.dialogue.top).toBeGreaterThanOrEqual(0)
+  expect(desktopDialogue.dialogue.right).toBeLessThanOrEqual(desktopDialogue.viewportW + 0.5)
+  expect(desktopDialogue.dialogue.bottom).toBeLessThanOrEqual(desktopDialogue.viewportH + 0.5)
+  expect(overlaps(desktopDialogue.dialogue, desktopDialogue.hint), '1280x720 dialogue/hint overlap').toBe(false)
+  expect(desktopDialogue.actionHidden).toBe(true)
+  expect(desktopDialogue.notebookHidden).toBe(true)
 })
