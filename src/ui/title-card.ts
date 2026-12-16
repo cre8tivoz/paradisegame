@@ -1,3 +1,5 @@
+import { gsap } from 'gsap'
+
 /**
  * Title card one. ASSETS.md: two only, same typeface, white on black.
  *
@@ -7,12 +9,24 @@
  * ```
  *
  * Fades in from black, holds, fades out. The world renders underneath the whole
- * time; the card is an overlay, not a cutscene. BRIEF.md's cold open is walk,
- * look, listen, so the player is already moving when the text clears.
+ * time; the card is an overlay, not a cutscene. Its CSS ignores pointer events,
+ * so it never blocks input. GSAP handles the timeline, with a short
+ * opacity-only version when the player asks for reduced motion.
  */
+
+interface Timing {
+  readonly fadeIn: number
+  readonly hold: number
+  readonly fadeOut: number
+}
+
+const NORMAL: Timing = { fadeIn: 0.4, hold: 2.2, fadeOut: 0.6 }
+const REDUCED: Timing = { fadeIn: 0.2, hold: 1.2, fadeOut: 0.2 }
 
 export class TitleCard {
   private readonly el: HTMLDivElement
+  private readonly mm: gsap.MatchMedia
+  private disposed = false
 
   constructor(parent: HTMLElement) {
     this.el = document.createElement('div')
@@ -20,16 +34,40 @@ export class TitleCard {
     this.el.innerHTML = '<span>ST KILDA</span><span>26 FEBRUARY 1994</span>'
     parent.appendChild(this.el)
 
-    requestAnimationFrame(() => {
-      this.el.classList.add('is-visible')
+    this.mm = gsap.matchMedia()
+    this.mm.add('(prefers-reduced-motion: reduce)', () => this.play(REDUCED))
+    this.mm.add('(prefers-reduced-motion: no-preference)', () => this.play(NORMAL))
+  }
+
+  /** Clean up the timeline and remove the card if the game tears down early. */
+  dispose(): void {
+    if (this.disposed) {
+      return
+    }
+    this.disposed = true
+    this.mm.revert()
+    this.el.remove()
+  }
+
+  private play(timing: Timing): () => void {
+    const timeline = gsap.timeline({
+      onComplete: () => {
+        this.el.remove()
+        queueMicrotask(() => {
+          this.dispose()
+        })
+      },
     })
-
-    window.setTimeout(() => {
-      this.el.classList.remove('is-visible')
-    }, 4000)
-
-    window.setTimeout(() => {
-      this.el.remove()
-    }, 5800)
+    timeline
+      .fromTo(
+        this.el,
+        { autoAlpha: 0 },
+        { autoAlpha: 1, duration: timing.fadeIn, ease: 'power2.out' },
+      )
+      .to(this.el, { autoAlpha: 1, duration: timing.hold, ease: 'none' })
+      .to(this.el, { autoAlpha: 0, duration: timing.fadeOut, ease: 'power2.out' })
+    return () => {
+      timeline.kill()
+    }
   }
 }

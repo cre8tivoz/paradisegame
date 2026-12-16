@@ -534,6 +534,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
   await page.reload()
   await expect(page.locator('#game-canvas')).toBeVisible()
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
+  await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 10_000 })
   await stopAndPrepare(page)
   await installEventLog(page)
 
@@ -1174,6 +1175,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
       const rect = panel.getBoundingClientRect()
       return {
         opacity: Number(style.opacity),
+        readable: Number(style.opacity) > 0.9,
         visibility: style.visibility,
         displayVisible: style.display !== 'none' && style.display !== '',
         inViewport:
@@ -1185,7 +1187,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }, 
           rect.right <= window.innerWidth,
       }
     })
-  }).toMatchObject({ visibility: 'visible', displayVisible: true, inViewport: true })
+  }).toMatchObject({ visibility: 'visible', displayVisible: true, inViewport: true, readable: true })
   const sirReadability = await page.evaluate(() => {
     const panel = document.querySelector('.dialogue.is-open')
     if (!(panel instanceof HTMLElement)) return 0
@@ -1631,6 +1633,7 @@ test('Scene 1: blocked storage still finishes the scene', async ({ page }, testI
   await page.goto('/')
   await expect(page.locator('#game-canvas')).toBeVisible()
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
+  await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 10_000 })
   await stopAndPrepare(page)
   expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBeNull()
 

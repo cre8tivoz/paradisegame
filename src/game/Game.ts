@@ -30,8 +30,9 @@ import {
   MORETTI_THEORISE,
   THEORISE_LAST_NODE,
 } from '../dialogue/graphs/moretti-exit.ts'
-import { Mixer } from '../audio/mixer.ts'
+import { Audio } from '../audio/audio.ts'
 import { Hud } from '../ui/hud.ts'
+import { TitleCard } from '../ui/title-card.ts'
 import { ActionControls, type ActionLabel } from '../ui/controls.ts'
 import { PointerControl } from './pointer.ts'
 import {
@@ -161,7 +162,8 @@ export class Game {
   private readonly caseFile = new CaseFile()
   private readonly gateTracker: GateTracker
   private readonly sceneManager: SceneManager
-  private readonly mixer = new Mixer()
+  private readonly audio = new Audio()
+  private readonly titleCard: TitleCard
   private readonly runner = new DialogueRunner()
   private readonly notebook: Notebook
   private readonly panel: DialoguePanel
@@ -193,6 +195,14 @@ export class Game {
   private rosieMoved = false
   private frameCount = 0
   private disposed = false
+  private audioGestureSeen = false
+  private lastFootX = 0
+  private lastFootZ = 0
+  private footstepDistance = 0
+
+  private readonly handleAudioGesture = (): void => {
+    this.unlockAudio()
+  }
 
   private readonly handleResize = (): void => {
     this.iso.resize(window.innerWidth / window.innerHeight)
@@ -320,6 +330,8 @@ export class Game {
     this.player = player
     this.player.setSolver(this.solver)
     this.player.spawn(lodge.spawn.x, lodge.spawn.y, lodge.spawn.z, lodge.spawnYaw)
+    this.lastFootX = this.player.position.x
+    this.lastFootZ = this.player.position.z
     this.scene.add(this.player.root)
 
     // === UI ===
@@ -346,6 +358,7 @@ export class Game {
     this.sceneManager = new SceneManager(this.hudRoot, {
       listIds: () => this.caseFile.listIds(),
     })
+    this.titleCard = new TitleCard(document.body)
 
     this.unsubscribes.push(
       on('dialogue:end', ({ nodeId }) => {
@@ -368,19 +381,29 @@ export class Game {
         this.setCursor(false)
       },
       onPrimaryDown: () => {
-        this.mixer.resume()
+        this.unlockAudio()
       },
       isBlocked: () => this.isWorldBlocked(),
     })
 
     window.addEventListener('resize', this.handleResize)
     window.addEventListener('keydown', this.handleKeyDown)
+    window.addEventListener('pointerdown', this.handleAudioGesture, { capture: true, passive: true })
+    window.addEventListener('keydown', this.handleAudioGesture, { capture: true })
 
     this.sceneManager.start()
     this.loop = new Loop((delta, elapsed) => {
       this.update(delta, elapsed)
     })
     this.loop.start()
+  }
+
+  private unlockAudio(): void {
+    if (this.audioGestureSeen) {
+      return
+    }
+    this.audioGestureSeen = true
+    this.audio.unlock()
   }
 
   // === Registry ===
@@ -1391,6 +1414,8 @@ export class Game {
     this.frameCount += 1
     this.player.cameraYaw = this.iso.yaw
     this.player.update(delta)
+    this.updateFootsteps()
+    this.audio.update(this.player.position)
 
     if (this.examineEntry !== null) {
       this.examineTimer -= delta
@@ -1452,6 +1477,29 @@ export class Game {
 
     this.updateAction()
     this.render()
+  }
+
+  private updateFootsteps(): void {
+    const p = this.player.position
+    const moved = Math.hypot(p.x - this.lastFootX, p.z - this.lastFootZ)
+    this.lastFootX = p.x
+    this.lastFootZ = p.z
+    if (moved <= 1e-5 || this.player.speed < 0.1) {
+      return
+    }
+    this.footstepDistance += moved
+    const stride =
+      this.player.speed > PLAYER.walkSpeed * 1.3
+        ? PLAYER.runStrideLength
+        : PLAYER.strideLength
+    while (this.footstepDistance >= stride) {
+      this.footstepDistance -= stride
+      emit('player:footstep', {
+        position: p.clone(),
+        surface: this.player.surface,
+        speed: this.player.speed,
+      })
+    }
   }
 
   private checkRosieStation(): void {
@@ -1517,7 +1565,7 @@ export class Game {
         nodeId: this.runner.current?.id ?? null,
       },
       notebookOpen: this.notebook.isOpen,
-      audioUnlocked: this.mixer.isRunning,
+      audioUnlocked: this.audio.mixer.isRunning,
       renderer: {
         calls: this.renderer.info.render.calls,
         triangles: this.renderer.info.render.triangles,
@@ -1554,6 +1602,8 @@ export class Game {
     this.loop.stop()
     window.removeEventListener('resize', this.handleResize)
     window.removeEventListener('keydown', this.handleKeyDown)
+    window.removeEventListener('pointerdown', this.handleAudioGesture, true)
+    window.removeEventListener('keydown', this.handleAudioGesture, true)
     this.pointer.dispose()
     for (const off of this.unsubscribes) {
       off()
@@ -1565,8 +1615,9 @@ export class Game {
     this.hud.dispose()
     this.controls.dispose()
     this.sceneManager.dispose()
+    this.titleCard.dispose()
     this.moretti.onBagged = undefined
-    this.mixer.dispose()
+    this.audio.dispose()
     this.hudRoot.remove()
     this.renderer.dispose()
     this.renderer.domElement.remove()

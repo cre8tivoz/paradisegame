@@ -111,6 +111,8 @@ test('renders a nonblank interactive game canvas', async ({ page }, testInfo) =>
   await expect(page.locator('#game-canvas')).toBeVisible();
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
   await page.waitForFunction(() => Boolean((window as WindowWithLodge).__lodge));
+  // The opening title card is removed before a screenshot sample is taken.
+  await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 10_000 });
 
   const sample = await sampleCanvas(page);
   expect(sample, JSON.stringify(sample)).toMatchObject({ ok: true });
