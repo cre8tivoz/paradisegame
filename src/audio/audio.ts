@@ -47,6 +47,11 @@ export class Audio {
     this.ambience.start()
   }
 
+  /** True once the browser audio context is running after a real gesture. */
+  get unlocked(): boolean {
+    return this.mixer.isRunning
+  }
+
   update(playerFeet: Vector3): void {
     this.ambience.start()
     this.ambience.update(playerFeet)

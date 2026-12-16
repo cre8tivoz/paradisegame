@@ -271,6 +271,12 @@ button:focus-visible,
   z-index: 99;
 }
 
+.debug-ui-hidden .lil-gui,
+.debug-ui-hidden [data-debug-ui],
+.debug-ui-hidden #debug-ui {
+  display: none !important;
+}
+
 /* ── Ported dialogue panel (original .dialogue styles) ── */
 
 .dialogue {

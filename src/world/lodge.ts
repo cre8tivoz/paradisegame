@@ -89,6 +89,8 @@ export interface Lodge {
   }
   /** One tube in the sign is crook. Called once a frame with elapsed and delta seconds. */
   update(elapsed: number, delta: number, playerPos: Vector3): void
+  /** Offset the neon flicker clock for deterministic seeded captures. */
+  setFlickerPhase(phase: number): void
 }
 
 // --- Plan ---
@@ -760,6 +762,7 @@ export function buildLodge(): Lodge {
   let tapeLiftT = 0
   let tapeLifting = false
   let tapeLifted = false
+  let flickerPhase = 0
   const TAPE_LIFT_SPEED = 1.2
 
   return {
@@ -789,7 +792,8 @@ export function buildLodge(): Lodge {
       uniforms,
     },
     update(elapsed: number, delta: number, playerPos: Vector3): void {
-      const beat = Math.sin(elapsed * 11.3) + Math.sin(elapsed * 4.1)
+      const t = elapsed + flickerPhase
+      const beat = Math.sin(t * 11.3) + Math.sin(t * 4.1)
       const failing = beat < -1.72
       neonMat.map = failing ? neonTexB : neonTexA
       neonMat.opacity = failing ? 0.35 : 1
@@ -816,6 +820,9 @@ export function buildLodge(): Lodge {
           }
         }
       }
+    },
+    setFlickerPhase(phase: number): void {
+      flickerPhase = phase
     },
   }
 }

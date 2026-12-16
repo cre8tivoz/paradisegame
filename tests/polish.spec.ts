@@ -4,6 +4,11 @@ type Win = Window & {
   __GAME__?: any
   __THREE_GAME_DIAGNOSTICS__?: any
   __THREE_GAME_TEST_HOOKS__?: {
+    seed?: (value: number) => void
+    setState?: (name: string) => void
+    setPausedForScreenshot?: (paused: boolean) => void
+    setReducedMotion?: (enabled: boolean) => void
+    hideDebugUi?: (hidden: boolean) => void
     skipTitleCard?: () => void
     settleTitleCard?: () => void
   }
@@ -865,4 +870,316 @@ test('narrow 320px and desktop layouts keep overlays inside the viewport without
   expect(overlaps(desktopDialogue.dialogue, desktopDialogue.hint), '1280x720 dialogue/hint overlap').toBe(false)
   expect(desktopDialogue.actionHidden).toBe(true)
   expect(desktopDialogue.notebookHidden).toBe(true)
+})
+
+test('live diagnostics and deterministic test hooks', async ({ page }) => {
+  test.setTimeout(90_000)
+  await boot(page)
+  await stopGame(page)
+
+  const hookTypes = await page.evaluate(() => {
+    const hooks = (window as Win).__THREE_GAME_TEST_HOOKS__
+    if (!hooks) return null
+    return Object.fromEntries(Object.entries(hooks).map(([key, value]) => [key, typeof value]))
+  })
+  expect(hookTypes).toEqual({
+    seed: 'function',
+    setState: 'function',
+    setPausedForScreenshot: 'function',
+    setReducedMotion: 'function',
+    hideDebugUi: 'function',
+    skipTitleCard: 'function',
+    settleTitleCard: 'function',
+  })
+
+  const initial = await page.evaluate(() => (window as Win).__THREE_GAME_DIAGNOSTICS__)
+  expect(initial).toMatchObject({
+    complete: false,
+    completedSceneId: null,
+    score: 0,
+    targetScore: 8,
+    storey: 0,
+    focusedId: null,
+    inRange: false,
+    interactionState: 'idle',
+    evidence: [],
+    filedCount: 0,
+    gates: [],
+    gateCount: 0,
+    targetGateCount: 8,
+    bagged: [],
+    rosieStation: 'reception',
+    morettiState: 'waiting',
+    dialogue: { active: false, graphId: null, nodeId: null },
+    notebookOpen: false,
+    audioUnlocked: false,
+  })
+  expect(typeof initial.frame).toBe('number')
+  expect(typeof initial.elapsed).toBe('number')
+  expect(initial.player.position.y).toBeLessThan(-0.5)
+  expect(initial.player.surface).toBe('bitumen')
+  expect(initial.renderer.geometries).toBeGreaterThan(0)
+  expect(initial.renderer.textures).toBeGreaterThan(0)
+  expect(initial.canvas.width).toBeGreaterThan(0)
+  expect(initial.canvas.clientWidth).toBeGreaterThan(0)
+  expect(initial.canvas.dpr).toBeGreaterThan(0)
+
+  // frame and elapsed follow the simulation, not wall-clock time.
+  const stepped = await page.evaluate(() => {
+    const win = window as Win
+    const g = win.__GAME__
+    let elapsed = g.__testElapsed as number
+    for (let i = 0; i < 3; i += 1) {
+      elapsed += 0.05
+      g.update(0.05, elapsed)
+    }
+    g.__testElapsed = elapsed
+    return {
+      frame: win.__THREE_GAME_DIAGNOSTICS__!.frame,
+      elapsed: win.__THREE_GAME_DIAGNOSTICS__!.elapsed,
+      expected: elapsed,
+    }
+  })
+  expect(stepped.frame).toBe(initial.frame + 3)
+  expect(stepped.elapsed).toBeCloseTo(stepped.expected, 6)
+
+  // score/targetScore are live gate aliases, not constants.
+  const gated = await page.evaluate(() => {
+    const win = window as Win
+    const g = win.__GAME__
+    g.player.spawn(0, 0, 3, 0)
+    let elapsed = g.__testElapsed as number
+    elapsed += 0.05
+    g.update(0.05, elapsed)
+    g.__testElapsed = elapsed
+    const d = win.__THREE_GAME_DIAGNOSTICS__!
+    return {
+      gates: d.gates,
+      score: d.score,
+      gateCount: d.gateCount,
+      targetScore: d.targetScore,
+      targetGateCount: d.targetGateCount,
+      total: g.gateTracker.total as number,
+    }
+  })
+  expect(gated.gates).toEqual(['entry'])
+  expect(gated.score).toBe(1)
+  expect(gated.gateCount).toBe(1)
+  expect(gated.total).toBe(8)
+  expect(gated.targetScore).toBe(gated.total)
+  expect(gated.targetGateCount).toBe(gated.total)
+
+  // seed() resets seeded visual randomness (neon flicker phase).
+  const seeded = await page.evaluate(() => {
+    const win = window as Win
+    const g = win.__GAME__
+    const hooks = win.__THREE_GAME_TEST_HOOKS__
+    let neonMat: any = null
+    g.lodge.props.neon.traverse((obj: any) => {
+      if (neonMat === null && obj.isMesh && obj.material?.isMeshBasicMaterial) {
+        neonMat = obj.material
+      }
+    })
+    if (neonMat === null) return null
+    const sample = () => {
+      const out: number[] = []
+      for (let i = 0; i < 40; i += 1) {
+        g.lodge.update(i * 0.13, 0, g.player.position)
+        out.push(Number(neonMat.opacity.toFixed(3)))
+      }
+      return out
+    }
+    hooks?.seed?.(12345)
+    const a = sample()
+    hooks?.seed?.(999)
+    const b = sample()
+    hooks?.seed?.(12345)
+    const c = sample()
+    return { a, b, c }
+  })
+  expect(seeded).not.toBeNull()
+  expect(seeded!.c).toEqual(seeded!.a)
+  expect(seeded!.b).not.toEqual(seeded!.a)
+
+  // setReducedMotion(true) freezes ambient lodge motion (neon and tape).
+  const ambient = await page.evaluate(() => {
+    const win = window as Win
+    const g = win.__GAME__
+    const hooks = win.__THREE_GAME_TEST_HOOKS__
+    const raw = g.lodge.update
+    let calls = 0
+    g.lodge.update = (...args: any[]) => {
+      calls += 1
+      return raw.apply(g.lodge, args)
+    }
+    let elapsed = g.__testElapsed as number
+    hooks?.setReducedMotion?.(true)
+    for (let i = 0; i < 3; i += 1) {
+      elapsed += 0.05
+      g.update(0.05, elapsed)
+    }
+    const frozen = calls as number
+    hooks?.setReducedMotion?.(false)
+    elapsed += 0.05
+    g.update(0.05, elapsed)
+    g.__testElapsed = elapsed
+    g.lodge.update = raw
+    return { frozen, thawed: calls as number }
+  })
+  expect(ambient.frozen).toBe(0)
+  expect(ambient.thawed).toBe(1)
+
+  // setPausedForScreenshot freezes simulation but keeps rendering the frame.
+  const paused = await page.evaluate(() => {
+    const win = window as Win
+    const g = win.__GAME__
+    const hooks = win.__THREE_GAME_TEST_HOOKS__
+    const rawRender = g.renderer.render
+    let renders = 0
+    g.renderer.render = () => {
+      renders += 1
+    }
+    const before = win.__THREE_GAME_DIAGNOSTICS__!
+    hooks?.setPausedForScreenshot?.(true)
+    const rendersAfterPause = renders as number
+    let elapsed = g.__testElapsed as number
+    g.player.moveTo(0, 0)
+    for (let i = 0; i < 3; i += 1) {
+      elapsed += 0.05
+      g.update(0.05, elapsed)
+    }
+    const during = win.__THREE_GAME_DIAGNOSTICS__!
+    const rendersDuring = renders as number
+    const duringSnapshot = {
+      frame: during.frame,
+      elapsed: during.elapsed,
+      position: during.player.position,
+    }
+    hooks?.setPausedForScreenshot?.(false)
+    elapsed += 0.05
+    g.update(0.05, elapsed)
+    g.__testElapsed = elapsed
+    const after = win.__THREE_GAME_DIAGNOSTICS__!
+    g.renderer.render = rawRender
+    g.player.stop()
+    return {
+      beforeFrame: before.frame,
+      beforeElapsed: before.elapsed,
+      beforePosition: before.player.position,
+      rendersAfterPause,
+      rendersDuring,
+      duringSnapshot,
+      afterFrame: after.frame,
+      afterElapsed: after.elapsed,
+    }
+  })
+  expect(paused.rendersAfterPause).toBeGreaterThanOrEqual(1)
+  expect(paused.rendersDuring).toBeGreaterThanOrEqual(4)
+  expect(paused.duringSnapshot.frame).toBe(paused.beforeFrame)
+  expect(paused.duringSnapshot.elapsed).toBeCloseTo(paused.beforeElapsed, 6)
+  expect(paused.duringSnapshot.position).toEqual(paused.beforePosition)
+  expect(paused.afterFrame).toBe(paused.beforeFrame + 1)
+  expect(paused.afterElapsed).toBeGreaterThan(paused.beforeElapsed)
+
+  // hideDebugUi hides and restores debug UI nodes.
+  const debugUi = await page.evaluate(() => {
+    const win = window as Win
+    const hooks = win.__THREE_GAME_TEST_HOOKS__
+    const el = document.createElement('div')
+    el.className = 'lil-gui'
+    el.style.display = 'block'
+    el.textContent = 'debug'
+    document.body.appendChild(el)
+    hooks?.hideDebugUi?.(true)
+    const hidden = {
+      display: getComputedStyle(el).display,
+      classOnHtml: document.documentElement.classList.contains('debug-ui-hidden'),
+    }
+    hooks?.hideDebugUi?.(false)
+    const shown = {
+      display: getComputedStyle(el).display,
+      classOnHtml: document.documentElement.classList.contains('debug-ui-hidden'),
+    }
+    el.remove()
+    return { hidden, shown }
+  })
+  expect(debugUi).toEqual({
+    hidden: { display: 'none', classOnHtml: true },
+    shown: { display: 'block', classOnHtml: false },
+  })
+
+  // audioUnlocked reflects the real running audio context.
+  await page.mouse.click(8, 8)
+  await expect
+    .poll(() => page.evaluate(() => (window as Win).__GAME__.audio.mixer.isRunning as boolean))
+    .toBe(true)
+  const audioUnlocked = await page.evaluate(() => {
+    const win = window as Win
+    const g = win.__GAME__
+    let elapsed = g.__testElapsed as number
+    elapsed += 0.05
+    g.update(0.05, elapsed)
+    g.__testElapsed = elapsed
+    return win.__THREE_GAME_DIAGNOSTICS__!.audioUnlocked
+  })
+  expect(audioUnlocked).toBe(true)
+
+  // setState('complete') and setState('active-play') are deterministic baselines.
+  const states = await page.evaluate(() => {
+    const win = window as Win
+    const g = win.__GAME__
+    const hooks = win.__THREE_GAME_TEST_HOOKS__
+    const read = () => {
+      const fade = document.querySelector('.scene-fade') as HTMLElement
+      const style = getComputedStyle(fade)
+      const d = win.__THREE_GAME_DIAGNOSTICS__!
+      return {
+        complete: d.complete,
+        completedSceneId: d.completedSceneId,
+        interactionState: d.interactionState,
+        notebookOpen: d.notebookOpen,
+        dialogueActive: d.dialogue.active,
+        fadeOut: fade.classList.contains('is-out'),
+        fadeOpacity: Number(style.opacity),
+        fadeVisibility: style.visibility,
+        fadePointerEvents: style.pointerEvents,
+        sceneEnded: g.sceneEnded as boolean,
+        titleCards: document.querySelectorAll('.title-card').length,
+        notebookVisible: !(document.querySelector('#notebook-button') as HTMLButtonElement).hidden,
+      }
+    }
+    hooks?.setState?.('complete')
+    const complete = read()
+    hooks?.setState?.('active-play')
+    const active = read()
+    return { complete, active }
+  })
+  expect(states.complete).toMatchObject({
+    complete: true,
+    completedSceneId: 'scene1',
+    interactionState: 'blocked',
+    notebookOpen: false,
+    dialogueActive: false,
+    fadeOut: true,
+    fadeVisibility: 'visible',
+    fadePointerEvents: 'auto',
+    sceneEnded: true,
+    titleCards: 0,
+    notebookVisible: false,
+  })
+  expect(states.complete.fadeOpacity).toBeGreaterThan(0.99)
+  expect(states.active).toMatchObject({
+    complete: false,
+    completedSceneId: null,
+    interactionState: 'idle',
+    notebookOpen: false,
+    dialogueActive: false,
+    fadeOut: false,
+    fadeVisibility: 'hidden',
+    fadePointerEvents: 'none',
+    sceneEnded: false,
+    titleCards: 0,
+    notebookVisible: true,
+  })
+  expect(states.active.fadeOpacity).toBeLessThan(0.01)
 })

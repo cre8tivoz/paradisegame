@@ -46,50 +46,52 @@ async function sampleCanvas(page: import('@playwright/test').Page): Promise<Canv
 
 type WindowWithLodge = Window & {
   __lodge?: { project: (x: number, y: number, z: number) => { x: number; y: number } };
+  __GAME__?: any;
   __THREE_GAME_TEST_HOOKS__?: { skipTitleCard?: () => void };
 };
 
-/** Click-to-move via the same floor pick the game uses (WASD is not wired). */
-async function clickToMove(
+/** Project a floor target and find a clear canvas pixel the game picks as floor. */
+async function findFloorClick(
   page: import('@playwright/test').Page,
   x: number,
   y: number,
   z: number,
-): Promise<void> {
-  await page.evaluate(
+): Promise<{ x: number; y: number }> {
+  const point = await page.evaluate(
     ({ x, y, z }) => {
-      const canvas = document.querySelector('#game-canvas');
       const win = window as WindowWithLodge;
-      if (!canvas || !win.__lodge) {
-        throw new Error('clickToMove: game is not ready');
+      const g = win.__GAME__;
+      if (!g || !win.__lodge) {
+        throw new Error('findFloorClick: game is not ready');
       }
-      const p = win.__lodge.project(x, y, z);
-      canvas.dispatchEvent(
-        new PointerEvent('pointerdown', {
-          clientX: p.x,
-          clientY: p.y,
-          pointerId: 1,
-          pointerType: 'mouse',
-          isPrimary: true,
-          button: 0,
-          buttons: 1,
-          bubbles: true,
-        }),
-      );
-      window.dispatchEvent(
-        new PointerEvent('pointerup', {
-          clientX: p.x,
-          clientY: p.y,
-          pointerId: 1,
-          pointerType: 'mouse',
-          isPrimary: true,
-          button: 0,
-          bubbles: true,
-        }),
-      );
+      const base = win.__lodge.project(x, y, z);
+      const offsets: Array<[number, number]> = [[0, 0]];
+      for (let r = 3; r <= 90; r += 3) {
+        for (let i = 0; i < 16; i += 1) {
+          const angle = (i * Math.PI * 2) / 16;
+          offsets.push([Math.cos(angle) * r, Math.sin(angle) * r]);
+        }
+      }
+      for (const [ox, oy] of offsets) {
+        const cx = Math.round(base.x + ox);
+        const cy = Math.round(base.y + oy);
+        if (cx < 1 || cy < 1 || cx > window.innerWidth - 1 || cy > window.innerHeight - 1) continue;
+        if (document.elementFromPoint(cx, cy)?.id !== 'game-canvas') continue;
+        if (g.pickEntryAt(cx, cy) !== undefined) continue;
+        const floor = g.pickFloorAt(cx, cy);
+        if (floor === null) continue;
+        if (Math.abs(floor.y - y) > 0.1) continue;
+        if (Math.hypot(floor.x - x, floor.z - z) > 1.0) continue;
+        return { ok: true as const, x: cx, y: cy };
+      }
+      return { ok: false as const, screenX: base.x, screenY: base.y };
     },
     { x, y, z },
   );
+  if (!point.ok) {
+    throw new Error(`findFloorClick: no clear floor pixel near ${x},${y},${z} (screen ${point.screenX},${point.screenY})`);
+  }
+  return { x: point.x, y: point.y };
 }
 
 test('renders a nonblank interactive game canvas', async ({ page }, testInfo) => {
@@ -124,7 +126,13 @@ test('renders a nonblank interactive game canvas', async ({ page }, testInfo) =>
   );
 
   // Walk toward lodge interior (increasing z) — same path cutaway tests use.
-  await clickToMove(page, before.x, 0, before.z + 2.5);
+  const clickPoint = await findFloorClick(page, before.x, before.y, before.z + 2.5);
+  const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+  if (coarse) {
+    await page.touchscreen.tap(clickPoint.x, clickPoint.y);
+  } else {
+    await page.mouse.click(clickPoint.x, clickPoint.y);
+  }
 
   await expect
     .poll(

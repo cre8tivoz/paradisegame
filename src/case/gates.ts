@@ -172,6 +172,11 @@ export class GateTracker {
     return this.baggedIds.has(objectId)
   }
 
+  /** Total number of gates in the scene. */
+  get total(): number {
+    return SCENE1_GATES.length
+  }
+
   get allUnlocked(): boolean {
     return SCENE1_GATES.every((gate) => this.unlockedIds.has(gate.id))
   }

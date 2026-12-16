@@ -15,11 +15,8 @@ async function boot(): Promise<void> {
   ;(window as unknown as { __lodge?: unknown }).__lodge = {
     project: (x: number, y: number, z: number) => game.debugProject(x, y, z),
   }
-  // Phase 4 title-card hook; Phase 5 fills the full deterministic hook set.
-  ;(window as unknown as { __THREE_GAME_TEST_HOOKS__?: unknown }).__THREE_GAME_TEST_HOOKS__ = {
-    skipTitleCard: () => game.skipTitleCard(),
-    settleTitleCard: () => game.settleTitleCard(),
-  }
+  // Full deterministic hook set for templates, baselines and focus tests.
+  game.installTestHooks()
   // Expose for Playwright test inspection
   ;(window as unknown as { __GAME__?: any }).__GAME__ = game
   ;(window as unknown as { __GAME_SCENE__?: any }).__GAME_SCENE__ = game['scene']

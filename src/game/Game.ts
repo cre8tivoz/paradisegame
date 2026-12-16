@@ -53,6 +53,7 @@ import {
 import type { Yard } from '../world/yard.ts'
 import type { Room1A } from '../world/room1a.ts'
 import type { Verandah } from '../world/verandah.ts'
+import { createSeededRandom } from '../utils/random.ts'
 
 /**
  * Paradise Lodge — Scene 1.
@@ -199,6 +200,10 @@ export class Game {
   private lastFootX = 0
   private lastFootZ = 0
   private footstepDistance = 0
+  private elapsedTime = 0
+  private pausedForScreenshot = false
+  private ambientMotionFrozen = false
+  private rng: () => number = createSeededRandom(1)
 
   private readonly handleAudioGesture = (): void => {
     this.unlockAudio()
@@ -1414,7 +1419,12 @@ export class Game {
   // === Frame ===
 
   private update(delta: number, elapsed: number): void {
+    if (this.pausedForScreenshot) {
+      this.render()
+      return
+    }
     this.frameCount += 1
+    this.elapsedTime = elapsed
     this.player.cameraYaw = this.iso.yaw
     this.player.update(delta)
     this.updateFootsteps()
@@ -1464,7 +1474,9 @@ export class Game {
     this.rosie.update(this.iso.yaw)
 
     this.gateTracker.update(this.player.position)
-    this.lodge.update(elapsed, delta, this.player.position)
+    if (!this.ambientMotionFrozen) {
+      this.lodge.update(elapsed, delta, this.player.position)
+    }
 
     const narrow = window.innerWidth < window.innerHeight
     this.iso.setTarget(
@@ -1532,16 +1544,21 @@ export class Game {
 
   private render(): void {
     this.renderer.render(this.scene, this.iso.camera)
+    this.publishDiagnostics()
+  }
+
+  private publishDiagnostics(): void {
     const gates = [...this.gateTracker.unlocked]
     const evidence = this.caseFile.listIds()
     const canvas = this.renderer.domElement
-    ;(window as unknown as { __THREE_GAME_DIAGNOSTICS__?: unknown }).__THREE_GAME_DIAGNOSTICS__ = {
+    const targetGates = this.gateTracker.total
+    window.__THREE_GAME_DIAGNOSTICS__ = {
       frame: this.frameCount,
-      elapsed: performance.now(),
+      elapsed: this.elapsedTime,
       complete: this.sceneManager.isComplete,
       completedSceneId: this.sceneManager.isComplete ? this.sceneManager.currentId : null,
       score: gates.length,
-      targetScore: 8,
+      targetScore: targetGates,
       player: {
         position: {
           x: this.player.position.x,
@@ -1559,7 +1576,7 @@ export class Game {
       filedCount: evidence.length,
       gates,
       gateCount: gates.length,
-      targetGateCount: 8,
+      targetGateCount: targetGates,
       bagged: [...this.bagged],
       rosieStation: this.rosie.station,
       morettiState: this.moretti.state,
@@ -1569,7 +1586,7 @@ export class Game {
         nodeId: this.runner.current?.id ?? null,
       },
       notebookOpen: this.notebook.isOpen,
-      audioUnlocked: this.audio.mixer.isRunning,
+      audioUnlocked: this.audio.unlocked,
       renderer: {
         calls: this.renderer.info.render.calls,
         triangles: this.renderer.info.render.triangles,
@@ -1594,6 +1611,106 @@ export class Game {
   /** Test hook: settle the opening title card immediately. */
   settleTitleCard(): void {
     this.titleCard.settle()
+  }
+
+  /** Re-seed deterministic visual randomness. */
+  seed(value: number): void {
+    this.rng = createSeededRandom(value)
+    this.lodge.setFlickerPhase(this.rng() * 10)
+  }
+
+  /** Put the game into a deterministic state for a baseline capture. */
+  setState(name: string): void {
+    if (name !== 'active-play' && name !== 'complete') {
+      return
+    }
+    this.pendingBagDialogue = null
+    this.titleCard.skip()
+    this.player.stop()
+    this.cancelPendingAction()
+    this.cancelSelection()
+    this.routeQueue = []
+    if (this.notebook.isOpen) {
+      this.closeNotebook()
+    }
+    if (this.runner.isActive) {
+      this.runner.cancel()
+    }
+    if (name === 'complete') {
+      this.completeScene()
+      this.sceneManager.settleFade()
+      this.publishDiagnostics()
+      return
+    }
+    const spawn = this.lodge.spawn
+    this.player.spawn(spawn.x, spawn.y, spawn.z, this.lodge.spawnYaw)
+    this.lastFootX = this.player.position.x
+    this.lastFootZ = this.player.position.z
+    this.footstepDistance = 0
+    this.sceneEnded = false
+    this.sceneManager.resetBaseline()
+    this.interactionState = 'idle'
+    this.controls.setWorldHidden(false)
+    this.controls.setNotebookOpen(false)
+    this.updateAction()
+    this.publishDiagnostics()
+  }
+
+  /** Freeze simulation updates while the loop keeps rendering the current frame. */
+  setPausedForScreenshot(paused: boolean): void {
+    this.pausedForScreenshot = paused
+    if (paused) {
+      this.render()
+    }
+  }
+
+  /** Freeze ambient and idle visual motion for a stable capture. */
+  setReducedMotion(enabled: boolean): void {
+    this.ambientMotionFrozen = enabled
+  }
+
+  /** Hide any debug UI (for example lil-gui) before a capture. */
+  hideDebugUi(hidden: boolean): void {
+    document.documentElement.classList.toggle('debug-ui-hidden', hidden)
+    const nodes = document.querySelectorAll<HTMLElement>('.lil-gui, [data-debug-ui], #debug-ui')
+    for (const node of nodes) {
+      if (hidden) {
+        if (node.dataset.debugUiPreviousDisplay === undefined) {
+          node.dataset.debugUiPreviousDisplay = node.style.display
+        }
+        node.style.display = 'none'
+      } else {
+        node.style.display = node.dataset.debugUiPreviousDisplay ?? ''
+        delete node.dataset.debugUiPreviousDisplay
+      }
+    }
+  }
+
+  /** Install the deterministic hook set used by templates and baselines. */
+  installTestHooks(): void {
+    window.__THREE_GAME_TEST_HOOKS__ = {
+      seed: (value) => {
+        this.seed(value)
+      },
+      setState: (name) => {
+        this.setState(name)
+      },
+      setPausedForScreenshot: (paused) => {
+        this.setPausedForScreenshot(paused)
+      },
+      setReducedMotion: (enabled) => {
+        this.setReducedMotion(enabled)
+      },
+      hideDebugUi: (hidden) => {
+        this.hideDebugUi(hidden)
+      },
+      skipTitleCard: () => {
+        this.skipTitleCard()
+      },
+      settleTitleCard: () => {
+        this.settleTitleCard()
+      },
+    }
   }
 
   /** Dev hook: project a world point to screen coords for click testing. */
@@ -1632,6 +1749,7 @@ export class Game {
     this.titleCard.dispose()
     this.moretti.onBagged = undefined
     this.audio.dispose()
+    document.documentElement.classList.remove('debug-ui-hidden')
     this.hudRoot.remove()
     this.renderer.dispose()
     this.renderer.domElement.remove()

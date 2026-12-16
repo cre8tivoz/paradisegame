@@ -27,14 +27,30 @@ async function getWallVisibility(page: import('@playwright/test').Page) {
   return page.evaluate(() => {
     const walls: any[] = []
     const win = window as WindowWithExtras
-    if (!win.__GAME__) return { total: 0, visible: 0, hidden: 0 }
+    if (!win.__GAME__) return { total: 0, visible: 0, hidden: 0, visibleIds: [] as string[], hiddenIds: [] as string[] }
     win.__GAME__.scene.traverse((obj: any) => {
       if (obj.isMesh && obj.userData?.kind === 'wall') {
         walls.push(obj)
       }
     })
     const visible = walls.filter(w => w.visible)
-    return { total: walls.length, visible: visible.length, hidden: walls.length - visible.length }
+    const hidden = walls.filter(w => !w.visible)
+    return {
+      total: walls.length,
+      visible: visible.length,
+      hidden: hidden.length,
+      visibleIds: visible.map(w => w.uuid as string).sort(),
+      hiddenIds: hidden.map(w => w.uuid as string).sort(),
+    }
+  })
+}
+
+async function getDiagnostics(page: import('@playwright/test').Page) {
+  return page.evaluate(() => {
+    const win = window as WindowWithExtras
+    const diag = win.__THREE_GAME_DIAGNOSTICS__
+    if (!diag) throw new Error('diagnostics not ready')
+    return diag
   })
 }
 
@@ -255,6 +271,16 @@ test.describe('Cutaway system', () => {
     expect(state.floors.storey0?.total ?? 0).toBeGreaterThan(0)
     expect(state.floors.storey0?.visible ?? 0).toBeGreaterThan(0)
     expect(state.floors.storey1?.visible ?? 0).toBe(0)
+    expect((await getDiagnostics(page)).storey).toBe(0)
+
+    // First-floor floors, walls and props are all culled from the street view.
+    const room1a = await getRoom1AVisibility(page)
+    expect(room1a.floor?.total ?? 0).toBeGreaterThan(0)
+    expect(room1a.floor?.visible ?? 0).toBe(0)
+    expect(room1a.wall?.total ?? 0).toBeGreaterThan(0)
+    expect(room1a.wall?.visible ?? 0).toBe(0)
+    expect(room1a.prop?.total ?? 0).toBeGreaterThan(0)
+    expect(room1a.prop?.visible ?? 0).toBe(0)
   })
 
   test('ground floor visible, ceilings hidden after walking inside', async ({ page }) => {
@@ -264,6 +290,8 @@ test.describe('Cutaway system', () => {
     expect(walk.z).toBeGreaterThan(2.5)
     expect(Math.abs(walk.y)).toBeLessThan(0.2)
 
+    await expect.poll(async () => (await getDiagnostics(page)).storey).toBe(0)
+    await expect.poll(async () => (await getDiagnostics(page)).player.position.y).toBeLessThan(0.2)
     const state = await getStoreyState(page)
     expect(state.storey).toBe(0)
     expect(Math.abs(state.playerY)).toBeLessThan(0.2)
@@ -288,7 +316,7 @@ test.describe('Cutaway system', () => {
     expect(walls.hidden).toBeGreaterThan(0)
   })
 
-  test('different walls culled at different azimuths', async ({ page }) => {
+  test('different walls culled at different azimuths and drag does not move Miller', async ({ page }) => {
     test.setTimeout(60_000)
     const walk = await walkTo(page, 0, 3)
     expectArrived(walk, 0, 3)
@@ -297,15 +325,76 @@ test.describe('Cutaway system', () => {
     const viewport = page.viewportSize()
     expect(viewport).not.toBeNull()
     const dragX = Math.min(300, (viewport?.width ?? 0) * 0.35)
+    const before = await page.evaluate(() => {
+      const win = window as WindowWithExtras
+      const g = win.__GAME__
+      return {
+        x: g.player.position.x as number,
+        y: g.player.position.y as number,
+        z: g.player.position.z as number,
+        selected: (g.selected?.id ?? null) as string | null,
+        state: g.interactionState as string,
+        camera: g.iso.camera.position.toArray() as number[],
+        lookId: (g.lookId ?? null) as string | null,
+        evidence: [...g.caseFile.listIds()] as string[],
+        gates: [...g.gateTracker.unlocked] as string[],
+      }
+    })
     const walls1 = await getWallVisibility(page)
     await dragCamera(page, -dragX, 0)
     const walls2 = await getWallVisibility(page)
+    const afterFirstDrag = await page.evaluate(() => {
+      const g = (window as WindowWithExtras).__GAME__
+      return {
+        x: g.player.position.x as number,
+        y: g.player.position.y as number,
+        z: g.player.position.z as number,
+        selected: (g.selected?.id ?? null) as string | null,
+        state: g.interactionState as string,
+        camera: g.iso.camera.position.toArray() as number[],
+      }
+    })
     await dragCamera(page, dragX * 2, 0)
     const walls3 = await getWallVisibility(page)
-    const counts = [walls1.hidden, walls2.hidden, walls3.hidden]
+    const after = await page.evaluate(() => {
+      const win = window as WindowWithExtras
+      const g = win.__GAME__
+      return {
+        x: g.player.position.x as number,
+        y: g.player.position.y as number,
+        z: g.player.position.z as number,
+        selected: (g.selected?.id ?? null) as string | null,
+        state: g.interactionState as string,
+        camera: g.iso.camera.position.toArray() as number[],
+        lookId: (g.lookId ?? null) as string | null,
+        evidence: [...g.caseFile.listIds()] as string[],
+        gates: [...g.gateTracker.unlocked] as string[],
+        diag: win.__THREE_GAME_DIAGNOSTICS__,
+      }
+    })
+
     expect(walls1.total).toBeGreaterThan(0)
     expect(walls1.visible).toBeGreaterThan(0)
-    expect(new Set(counts).size).toBeGreaterThan(1)
+    expect(afterFirstDrag.camera).not.toEqual(before.camera)
+    expect(after.camera).not.toEqual(before.camera)
+    expect(new Set([walls1.hiddenIds.join(','), walls2.hiddenIds.join(','), walls3.hiddenIds.join(',')]).size).toBeGreaterThan(1)
+    expect(walls2.hiddenIds).not.toEqual(walls1.hiddenIds)
+    expect(walls3.hiddenIds).not.toEqual(walls2.hiddenIds)
+
+    // The same drags must not move Miller, select anything, or fire actions.
+    for (const point of [afterFirstDrag, after]) {
+      expect(point.x).toBeCloseTo(before.x, 5)
+      expect(point.y).toBeCloseTo(before.y, 5)
+      expect(point.z).toBeCloseTo(before.z, 5)
+      expect(point.state).toBe('idle')
+    }
+    expect(after.selected).toBeNull()
+    expect(after.lookId).toBeNull()
+    expect(after.evidence).toEqual(before.evidence)
+    expect(after.gates).toEqual(before.gates)
+    expect(after.diag.focusedId).toBeNull()
+    expect(after.diag.inRange).toBe(false)
+    expect(after.diag.interactionState).toBe('idle')
   })
 
   test('first floor - no ceiling above Miller, upper floor and Room 1A shown', async ({ page }) => {
@@ -336,6 +425,14 @@ test.describe('Cutaway system', () => {
     expectArrived(walk, 4.5, 3.5)
     expect(walk.x).toBeGreaterThan(1.75)
     expect(walk.z).toBeGreaterThan(3.0)
+
+    await expect.poll(async () => (await getDiagnostics(page)).storey).toBe(1)
+    await expect.poll(async () => (await getDiagnostics(page)).player.position.y).toBeGreaterThan(3.2)
+    const diagnosed = await getDiagnostics(page)
+    expect(diagnosed.storey).toBe(1)
+    expect(Math.abs(diagnosed.player.position.y - 3.45)).toBeLessThan(0.2)
+    expect(diagnosed.player.position.x).toBeCloseTo(walk.x, 5)
+    expect(diagnosed.player.position.z).toBeCloseTo(walk.z, 5)
 
     const state = await getStoreyState(page)
     expect(state.storey).toBe(1)

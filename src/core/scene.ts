@@ -97,6 +97,25 @@ export class SceneManager {
     }
   }
 
+  /** Test hook: snap the ending fade to solid black and hold it. */
+  settleFade(): void {
+    this.fadeMatchMedia?.revert()
+    this.fadeMatchMedia = undefined
+    gsap.killTweensOf(this.fade)
+    this.fade.classList.add('is-out')
+    gsap.set(this.fade, { autoAlpha: 1 })
+  }
+
+  /** Test hook: return the scene and fade to an active-play baseline. */
+  resetBaseline(): void {
+    this.fadeMatchMedia?.revert()
+    this.fadeMatchMedia = undefined
+    gsap.killTweensOf(this.fade)
+    this.completed = false
+    this.fade.classList.remove('is-out')
+    gsap.set(this.fade, { autoAlpha: 0 })
+  }
+
   dispose(): void {
     this.unsub()
     this.fadeMatchMedia?.revert()
