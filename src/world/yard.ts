@@ -79,7 +79,7 @@ export function buildYard(): Yard {
     [3.6, 14.1, 0.46],
     [5.2, 19.4, 0.5],
     [9.8, 17.2, 0.44],
-    [11.4, 12.6, 0.4],
+    [11.5, 15.2, 0.4],
     [-8.2, 6.5, 0.42],
     [10.9, 4.2, 0.36],
   ]
@@ -109,15 +109,17 @@ export function buildYard(): Yard {
   palingRun(WEST, -6.75, GATE_Z, GATE_Z + 0.06)
 
   // === Shed ===
-  // Five feet from the bottom of the stairs, per BRIEF.md.
+  // Five feet from the bottom of the stairs, per BRIEF.md. The stairs now run
+  // out sideways from the back of the deck and land beside the shed's east
+  // side, so the shed sits just north of the flight.
 
   const shed = new Group()
   shed.name = 'shed'
   group.add(shed)
 
-  const shedX0 = STAIR_FOOT.x + 0.95
-  const shedX1 = shedX0 + 2.6
-  const shedZ0 = STAIR_FOOT.z - 0.4
+  const shedX1 = STAIR_FOOT.x - 0.37
+  const shedX0 = shedX1 - 2.6
+  const shedZ0 = STAIR_FOOT.z + 0.95
   const shedZ1 = shedZ0 + 2.5
   const shedFront = GRASS + 2.15
   const shedBack = GRASS + 2.45
@@ -133,9 +135,9 @@ export function buildYard(): Yard {
     (shedFront + shedBack) / 2 + 0.06,
     (shedZ0 + shedZ1) / 2,
   )
-  shedRoof.rotation.z = Math.atan2(shedBack - shedFront, shedX1 - shedX0)
+  shedRoof.rotation.z = -Math.atan2(shedBack - shedFront, shedX1 - shedX0)
   // Door, shut, on the face looking at the stairs.
-  slab(shed, timber, shedX0 - 0.03, shedX0, GRASS, GRASS + 1.95, shedZ0 + 0.55, shedZ0 + 1.6)
+  slab(shed, timber, shedX1, shedX1 + 0.03, GRASS, GRASS + 1.95, shedZ0 + 0.55, shedZ0 + 1.6)
 
   /*
    * The hammer. Leaning against the shed, near the corner closest to the foot
@@ -146,8 +148,8 @@ export function buildYard(): Yard {
    */
   const hammer = new Group()
   hammer.name = 'hammer'
-  hammer.position.set(shedX0 - 0.28, GRASS, shedZ0 + 2.05)
-  hammer.rotation.z = 0.34
+  hammer.position.set(shedX1 + 0.28, GRASS, shedZ0 + 0.5)
+  hammer.rotation.z = -0.34
   slab(hammer, timber, -0.025, 0.025, 0, 0.36, -0.025, 0.025)
   slab(hammer, galv, -0.045, 0.045, 0.36, 0.45, -0.09, 0.09)
   group.add(hammer)

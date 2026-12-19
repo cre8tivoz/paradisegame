@@ -4,7 +4,7 @@ import { IsoCamera } from '../systems/iso-camera.ts'
 import { Cutaway } from '../systems/cutaway.ts'
 import { buildLodge, type Lodge } from '../world/lodge.ts'
 import { buildRoom1A } from '../world/room1a.ts'
-import { buildVerandah } from '../world/verandah.ts'
+import { buildVerandah, STAIR_FOOT } from '../world/verandah.ts'
 import { buildYard } from '../world/yard.ts'
 import { createHitProxy } from '../world/hitProxy.ts'
 import { BoxCollisionSolver } from '../world/collision.ts'
@@ -106,7 +106,7 @@ const ROUTE_NODES: Readonly<Record<string, RouteNode>> = {
   roomEast: { x: 5.75, z: 1.05, y: FIRST_FLOOR, layer: 'upper' },
   verandahDoor: { x: 6.85, z: 1.05, y: FIRST_FLOOR, layer: 'upper' },
   deckTop: { x: 7.325, z: 6.55, y: FIRST_FLOOR, layer: 'upper' },
-  stairsBottom: { x: 7.325, z: 12.45, y: -0.15, layer: 'yard' },
+  stairsBottom: { x: STAIR_FOOT.x + 0.58, z: STAIR_FOOT.z, y: -0.15, layer: 'yard' },
 }
 
 const ROUTE_EDGES: ReadonlyArray<readonly [string, string]> = [
@@ -616,13 +616,14 @@ export class Game {
     )
 
     // Verandah external stairs. Storey 1, so they are selected from the deck.
-    // The proxy covers the top of the inner stair rail, not the treads, so a
-    // click on the flight still picks the walkable treads underneath.
+    // The proxy sits over the middle of the flight, within reach of a stand
+    // at the deck opening, so a click there clocks the stairs without blocking
+    // the walkable treads.
     add('verandah.stairs', {
       object: verandah.props.stairs,
-      proxy: createHitProxy('verandah.stairs', [0.7, 1.1, 0.8], [6.85, 3.98, 7.4], 1, verandah.group),
+      proxy: createHitProxy('verandah.stairs', [1.2, 1.6, 1.0], [9.4, 2.6, 6.6], 1, verandah.group),
       description: 'External stairs down to the yard.',
-      stand: new THREE.Vector3(7.32, VERANDAH_DECK, 6.45),
+      stand: new THREE.Vector3(7.75, VERANDAH_DECK, 6.6),
       range: 1.4,
       storey: 1,
     })
@@ -637,18 +638,18 @@ export class Game {
     evidence(
       'yard.hammer',
       'hammer',
-      yardProxy('yard.hammer', [0.9, 0.9, 0.9], [7.995, 0.15, 13.71]),
+      yardProxy('yard.hammer', [0.9, 0.9, 0.9], [11.08, 0.15, 8.05]),
       yard.props.hammer,
-      [7.35, -0.15, 13.7],
+      [11.75, -0.15, 8.05],
       1.3,
       0,
       true,
     )
     add('yard.shed', {
       object: yard.props.shed,
-      proxy: yardProxy('yard.shed', [2.42, 2.2, 2.3], [9.66, 1.0, 12.91]),
+      proxy: yardProxy('yard.shed', [2.42, 2.2, 2.3], [9.585, 1.0, 8.8]),
       description: 'A lean-to shed at the foot of the stairs.',
-      stand: new THREE.Vector3(7.45, -0.15, 12.65),
+      stand: new THREE.Vector3(11.75, -0.15, 9.2),
       range: 1.3,
       storey: 0,
     })
@@ -888,7 +889,14 @@ export class Game {
   }
 
   private onExternalStairs(x: number, y: number, z: number): boolean {
-    return x > 6.65 && x < 8.0 && z > 7.1 && z < 12.1 && y > -0.1 && y < FIRST_FLOOR - 0.05
+    return (
+      x > 8.0 &&
+      x < 11.25 &&
+      z > 5.95 &&
+      z < 7.25 &&
+      y > -0.1 &&
+      y < FIRST_FLOOR - 0.05
+    )
   }
 
   private onMainStairs(x: number, y: number, z: number): boolean {
@@ -1504,7 +1512,10 @@ export class Game {
     const px = this.player.position.x
     const py = this.player.position.y
     const pz = this.player.position.z
-    const tx = Math.min(9, Math.max(-4, px))
+    // Narrow portrait screens hold the pivot closer to the house, so the hall
+    // stays on screen while Miller is out in the yard beside the stairs.
+    const narrow = window.innerWidth / window.innerHeight < 0.8
+    const tx = Math.min(narrow ? 7 : 9, Math.max(-4, px))
     const tz = pz < -12 ? pz + 16 : Math.min(16, Math.max(4, pz))
     this.iso.setTarget(tx, py * 0.5, tz)
     this.iso.apply()

@@ -82,7 +82,10 @@ export class Mixer {
     if (this.ctx.state === 'running') {
       return
     }
-    void this.ctx.resume()
+    // Headless WebKit and some locked-down browsers reject resume() when no
+    // audio device exists; a failed unlock must stay silent, not surface as an
+    // unhandled rejection.
+    void this.ctx.resume().catch(() => {})
   }
 
   bus(name: BusName): GainNode {

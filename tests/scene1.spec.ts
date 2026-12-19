@@ -264,6 +264,7 @@ async function clickTarget(page: Page, id: string) {
     if (!entry.active || !g.registry.isVisibleChain(entry.proxy)) {
       return { ok: false as const, reason: 'entry-inactive-or-hidden' }
     }
+    entry.proxy.updateWorldMatrix(true, false)
     g.tmpBox.setFromObject(entry.proxy)
     const wx = (g.tmpBox.min.x + g.tmpBox.max.x) / 2
     const wy = (g.tmpBox.min.y + g.tmpBox.max.y) / 2
@@ -1018,9 +1019,10 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   }
   expect((await getDiagnostics(page)).storey).toBe(1)
   for (const [x, z] of [
-    // The front camera hides the top of the outside stairs behind the deck;
-    // the lower flight and yard are visible, and a click there routes down.
-    [6.8, 13.0],
+    // The outside stairs now run sideways out from the back of the deck and
+    // land beside the shed, so they are visible from the deck. Click the yard
+    // beside the foot.
+    [11.75, 13.6],
   ] as const) {
     walk = await floorClick(page, x, z)
     expectArrived(walk, x, z)
@@ -1603,9 +1605,10 @@ async function playScene1ToEnding(page: Page): Promise<void> {
     expectArrived(walk, x, z)
   }
   for (const [x, z] of [
-    // The front camera hides the top of the outside stairs behind the deck;
-    // the lower flight and yard are visible, and a click there routes down.
-    [6.8, 13.0],
+    // The outside stairs now run sideways out from the back of the deck and
+    // land beside the shed, so they are visible from the deck. Click the yard
+    // beside the foot.
+    [11.75, 13.6],
   ] as const) {
     walk = await floorClick(page, x, z)
     expectArrived(walk, x, z)

@@ -19,8 +19,14 @@ import { VERANDAH_DECK, VERANDAH_DOOR } from './layout.ts'
  *
  * The lodge's +X side, hard against room 1A's verandah wall at x = 6.3. The
  * deck is at first-floor level, so it is flush with 1A's floor and you walk
- * straight out. The stairs run off the back end, past the rear of the building,
- * and land beside the shed.
+ * straight out. At the back end the outer balustrade opens and the flight runs
+ * straight out sideways down to the yard, landing beside the shed.
+ *
+ * The sideways drop is what keeps the whole flight in view from the deck at
+ * the default front-left camera: a flight running off the back of the deck
+ * (or behind a deck-level landing) is hidden by the deck edge, the landing
+ * and the east wall, while this run stands clear in the open yard strip on
+ * screen-left.
  *
  * **The 3pm sun comes from this side, through this verandah, into 1A.** The
  * roof and the lace both stand between the sun and the sash, and neither may
@@ -87,15 +93,17 @@ const FALL = 0.12
 const YARD = -0.15
 
 /**
- * Nineteen risers down to the yard, eighteen of them treads. Same fencing as
- * the main stair: RISE under `PLAYER.stepUp`, over half of `PLAYER.stepDown`.
+ * Fourteen risers down to the yard, thirteen of them treads. RISE stays under
+ * `PLAYER.stepUp` (0.28) and GOING is tight enough that the sideways run from
+ * the deck edge stops well inside the east fence at x = 12.54.
  */
-const TREADS = 18
-const RISE = (DECK - YARD) / 19
-const GOING = 0.27
-const STAIR_X0 = 6.7
-const STAIR_X1 = 7.95
-const STAIR_Z0 = SIDE_Z1
+const TREADS = 13
+const RISE = (DECK - YARD) / (TREADS + 1)
+const GOING = 0.24
+const STAIR_X0 = OUTER
+const STAIR_X1 = STAIR_X0 + TREADS * GOING
+const STAIR_Z0 = 6.0
+const STAIR_Z1 = SIDE_Z1
 
 export function buildVerandah(): Verandah {
   const group = new Group()
@@ -187,14 +195,13 @@ export function buildVerandah(): Verandah {
     solids.push(aabb(x0 - 0.02, x1 + 0.02, DECK, DECK + RAIL, z0 - 0.02, z1 + 0.02))
   }
 
-  // Outer edge of the side run, broken where the stairs leave.
+  // Outer edge of the side run, open at the back for the external stairs.
   balustrade(OUTER - 0.06, OUTER, SIDE_Z0, STAIR_Z0, true)
   // Outer edge of the return, and the end of it.
   balustrade(RETURN_X0, OUTER - 0.06, RETURN_Z0, RETURN_Z0 + 0.06, false)
   balustrade(RETURN_X0, RETURN_X0 + 0.06, RETURN_Z0, RETURN_Z1, true)
-  // Back end of the side run, either side of the stair opening.
-  balustrade(INNER, STAIR_X0, SIDE_Z1 - 0.06, SIDE_Z1, false)
-  balustrade(STAIR_X1, OUTER, SIDE_Z1 - 0.06, SIDE_Z1, false)
+  // Back end of the side run, closing the far side of the stair opening.
+  balustrade(INNER, OUTER, SIDE_Z1 - 0.06, SIDE_Z1, false)
 
   // Frieze under the eave, between the posts. Shallow, and tight up under the
   // roof: it hangs into the sun's path and every centimetre of it costs beam.
@@ -233,6 +240,8 @@ export function buildVerandah(): Verandah {
   tagStorey(returnRoof, 1)
 
   // === External stairs ===
+  // Untagged, like the main stair: the external flight stays visible on the
+  // ground storey cutaway too, so the yard reads as having a way up.
 
   const stairs = new Group()
   stairs.name = 'stairs'
@@ -240,39 +249,44 @@ export function buildVerandah(): Verandah {
 
   for (let n = 1; n <= TREADS; n += 1) {
     const top = DECK - n * RISE
-    const z0 = STAIR_Z0 + (n - 1) * GOING
-    const z1 = z0 + GOING
-    slab(stairs, timber, STAIR_X0, STAIR_X1, top - 0.06, top, z0, z1)
+    const x0 = STAIR_X0 + (n - 1) * GOING
+    const x1 = x0 + GOING
+    slab(stairs, timber, x0, x1, top - 0.06, top, STAIR_Z0, STAIR_Z1)
     // Riser, so the flight is not a run of floating boards.
-    slab(stairs, timber, STAIR_X0, STAIR_X1, top - RISE, top - 0.06, z0, z0 + 0.04)
-    walk(floors, 'verandah', STAIR_X0, STAIR_X1, z0, z1, top)
+    slab(stairs, timber, x0, x0 + 0.04, top - RISE, top - 0.06, STAIR_Z0, STAIR_Z1)
+    walk(floors, 'verandah', x0, x1, STAIR_Z0, STAIR_Z1, top)
   }
 
-  const stairZ1 = STAIR_Z0 + TREADS * GOING
-
-  // Stringers and a handrail down the open sides. Raked, so no collision of
-  // their own; the uprights below are what keep Miller on the flight.
+  // Stringers and handrails down the open sides. Raked along X, so rotation
+  // is about Z. The tall solids under the rails keep Miller on the flight.
   const run = (TREADS - 1) * GOING
   const drop = (TREADS - 1) * RISE
   const rake = Math.atan2(drop, run)
   const rakeLength = Math.hypot(run, drop)
   const midY = DECK - RISE - drop / 2
-  const midZ = STAIR_Z0 + GOING / 2 + run / 2
+  const midX = STAIR_X0 + GOING / 2 + run / 2
 
-  for (const x of [STAIR_X0 + 0.04, STAIR_X1 - 0.04]) {
-    const stringer = raked(stairs, timber, 0.08, 0.34, rakeLength)
-    stringer.position.set(x, midY - 0.2, midZ)
-    stringer.rotation.x = rake
+  for (const z of [STAIR_Z0 + 0.04, STAIR_Z1 - 0.04]) {
+    const stringer = raked(stairs, timber, rakeLength, 0.34, 0.08)
+    stringer.position.set(midX, midY - 0.2, z)
+    stringer.rotation.z = -rake
 
-    const rail = raked(stairs, iron, 0.06, 0.06, rakeLength)
-    rail.position.set(x, midY + 0.94, midZ)
-    rail.rotation.x = rake
+    const rail = raked(stairs, iron, rakeLength, 0.06, 0.06)
+    rail.position.set(midX, midY + 0.94, z)
+    rail.rotation.z = -rake
 
-    solids.push(aabb(x - 0.04, x + 0.04, YARD, DECK + RAIL, STAIR_Z0, stairZ1))
+    solids.push(aabb(STAIR_X0, STAIR_X1, YARD, DECK + RAIL, z - 0.04, z + 0.04))
   }
 
-  // Landing at the foot, so the last riser has somewhere to arrive.
-  walk(floors, 'verandah', STAIR_X0 - 0.3, STAIR_X1 + 0.3, stairZ1, stairZ1 + 0.6, YARD)
+  // Support posts under the flight, so it does not read as cantilevered.
+  const undersideAt = (x: number): number => midY - 0.37 - (x - midX) * (drop / run)
+  for (const x of [9.4, 10.6]) {
+    const topY = undersideAt(x)
+    for (const z of [STAIR_Z0 + 0.14, STAIR_Z1 - 0.14]) {
+      slab(stairs, timber, x - 0.07, x + 0.07, YARD, topY, z - 0.07, z + 0.07)
+      solids.push(aabb(x - 0.08, x + 0.08, YARD, topY, z - 0.08, z + 0.08))
+    }
+  }
 
   return {
     group,
@@ -292,15 +306,15 @@ export const VERANDAH_STAIRS = {
   x0: STAIR_X0,
   x1: STAIR_X1,
   z0: STAIR_Z0,
-  z1: STAIR_Z0 + TREADS * GOING,
+  z1: STAIR_Z1,
   topY: DECK,
   footY: YARD,
 } as const
 
 /** Where the stairs land, so the yard knows where to put the shed. */
 export const STAIR_FOOT = {
-  x: (VERANDAH_STAIRS.x0 + VERANDAH_STAIRS.x1) / 2,
-  z: VERANDAH_STAIRS.z1,
+  x: VERANDAH_STAIRS.x1,
+  z: (VERANDAH_STAIRS.z0 + VERANDAH_STAIRS.z1) / 2,
   y: VERANDAH_STAIRS.footY,
 } as const
 

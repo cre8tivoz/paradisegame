@@ -411,7 +411,9 @@ export function buildRoom1A(): Room1A {
     '1a.lighter': createHitProxy('1a.lighter', [0.42, 0.38, 0.42], [3.82, F + 0.73, 0.62], 1, group),
     // Upper sash only: the lower panes are seen through from the front camera,
     // so a full-window box would block the needle, sling and temple behind it.
-    '1a.sash': createHitProxy('1a.sash', [1.16, 0.7, 0.34], [3.1, 5.7, -0.16], 1, group),
+    // The bottom stays clear of the rail at 5.22 so the needle on the bedside
+    // table is still tappable from the tighter portrait camera on a phone.
+    '1a.sash': createHitProxy('1a.sash', [1.16, 0.6, 0.34], [3.1, 5.72, -0.16], 1, group),
     '1a.wardrobe': createHitProxy('1a.wardrobe', [1.3, 1.95, 0.48], [2.55, F + 1.02, 4.66], 1, group),
     '1a.drawer': createHitProxy('1a.drawer', [0.55, 0.86, 1.8], [5.94, F + 0.43, 2.9], 1, group),
     '1a.magazines': createHitProxy('1a.magazines', [0.55, 0.3, 0.46], [5.95, F + 1.11, 3.05], 1, group),

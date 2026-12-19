@@ -186,6 +186,7 @@ async function findClickPoint(page: Page, id: string, fromNestedVisual = false):
           nestedName = (nestedMesh.name || nestedMesh.uuid) as string
         }
       }
+      targetObject.updateWorldMatrix(true, false)
       g.tmpBox.setFromObject(targetObject)
       const wx = (g.tmpBox.min.x + g.tmpBox.max.x) / 2
       const wy = (g.tmpBox.min.y + g.tmpBox.max.y) / 2
