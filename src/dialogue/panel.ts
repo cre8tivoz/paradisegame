@@ -163,6 +163,15 @@ export class DialoguePanel {
     if (!this.open) {
       return
     }
+    // Let the sound control handle its own keys. Escape still leaves dialogue.
+    const target = event.target
+    if (
+      event.code !== 'Escape' &&
+      target instanceof Element &&
+      target.closest('.sound-controls') !== null
+    ) {
+      return
+    }
     if (event.code === 'Escape') {
       event.preventDefault()
       event.stopPropagation()

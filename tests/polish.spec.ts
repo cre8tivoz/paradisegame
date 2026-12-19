@@ -314,6 +314,159 @@ test('audio unlocks once, follows zones, emits footsteps, plays foley, no discov
   ).toBe(1)
 })
 
+test('sound control works from the keyboard and remembers mute and volume', async ({ page }) => {
+  test.setTimeout(60_000)
+  await boot(page)
+  await stopGame(page)
+
+  const read = () =>
+    page.evaluate(() => {
+      const win = window as Win
+      const g = win.__GAME__
+      const mute = document.querySelector('#sound-mute') as HTMLButtonElement
+      const slider = document.querySelector('#sound-volume') as HTMLInputElement
+      const value = document.querySelector('#sound-volume-value') as HTMLElement
+      return {
+        muteText: mute.textContent,
+        pressed: mute.getAttribute('aria-pressed'),
+        muteLabel: mute.getAttribute('aria-label'),
+        sliderValue: slider.value,
+        volumeText: value.textContent,
+        gain: g.audio.mixer.outputGain as number,
+        activeId: document.activeElement?.id ?? '',
+        stored: localStorage.getItem('paradise-lodge.sound'),
+      }
+    })
+
+  const initial = await read()
+  expect(initial).toMatchObject({
+    muteText: 'Mute',
+    pressed: 'false',
+    muteLabel: 'Mute sound',
+    sliderValue: '100',
+    volumeText: '100%',
+    stored: null,
+  })
+  expect(initial.gain).toBeCloseTo(0.9, 5)
+
+  // Tab reaches the controls, Space mutes, and arrow keys change volume.
+  await page.locator('#game-canvas').focus()
+  await page.keyboard.press('Tab')
+  expect((await read()).activeId).toBe('sound-mute')
+  await page.keyboard.press('Space')
+  const muted = await read()
+  expect(muted).toMatchObject({
+    muteText: 'Unmute',
+    pressed: 'true',
+    muteLabel: 'Unmute sound',
+    stored: JSON.stringify({ version: 1, muted: true, volume: 100 }),
+  })
+  expect(muted.gain).toBe(0)
+
+  await page.keyboard.press('Tab')
+  expect((await read()).activeId).toBe('sound-volume')
+  for (let i = 0; i < 4; i += 1) {
+    await page.keyboard.press('ArrowLeft')
+  }
+  const lowered = await read()
+  expect(lowered).toMatchObject({
+    sliderValue: '80',
+    volumeText: '80%',
+    stored: JSON.stringify({ version: 1, muted: true, volume: 80 }),
+  })
+  expect(lowered.gain).toBe(0)
+
+  // Both choices survive a reload, before any new gesture.
+  await page.reload()
+  await expect(page.locator('#game-canvas')).toBeVisible()
+  await page.waitForFunction(() => ((window as Win).__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
+  await page.evaluate(() => (window as Win).__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.())
+  await stopGame(page)
+  const restored = await read()
+  expect(restored).toMatchObject({
+    muteText: 'Unmute',
+    pressed: 'true',
+    sliderValue: '80',
+    volumeText: '80%',
+    stored: JSON.stringify({ version: 1, muted: true, volume: 80 }),
+  })
+  expect(restored.gain).toBe(0)
+
+  await page.locator('#sound-mute').focus()
+  await page.keyboard.press('Enter')
+  const unmuted = await read()
+  expect(unmuted).toMatchObject({
+    muteText: 'Mute',
+    pressed: 'false',
+    stored: JSON.stringify({ version: 1, muted: false, volume: 80 }),
+  })
+  expect(unmuted.gain).toBeCloseTo(0.72, 5)
+
+  // Keys on the sound control do not advance an open dialogue.
+  await page.evaluate(async () => {
+    const win = window as Win
+    const url = '/src/dialogue/graphs/moretti-exit.ts'
+    const mod = (await import(/* @vite-ignore */ url)) as any
+    win.__GAME__.startDialogue(mod.MORETTI_STANDBY)
+    ;(document.querySelector('#sound-mute') as HTMLButtonElement).focus()
+  })
+  await page.keyboard.press('Space')
+  const duringDialogue = await page.evaluate(() => {
+    const win = window as Win
+    const g = win.__GAME__
+    return {
+      dialogueActive: g.runner.isActive as boolean,
+      nodeId: g.runner.current?.id ?? null,
+      pressed: document.querySelector('#sound-mute')?.getAttribute('aria-pressed'),
+    }
+  })
+  expect(duringDialogue).toEqual({ dialogueActive: true, nodeId: 'wait', pressed: 'true' })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.dialogue')).toHaveAttribute('aria-hidden', 'true')
+
+  // Fits at 320px, uses touch-sized targets, and hides while the notebook is open.
+  await page.setViewportSize({ width: 320, height: 568 })
+  const layout = await page.evaluate(() => {
+    const box = (selector: string) => {
+      const el = document.querySelector(selector) as HTMLElement | null
+      if (el === null) return null
+      const r = el.getBoundingClientRect()
+      return {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+        width: r.width,
+        height: r.height,
+      }
+    }
+    return {
+      sound: box('#sound-controls'),
+      mute: box('#sound-mute'),
+      slider: box('#sound-volume'),
+      hint: box('#hint'),
+      notebook: box('#notebook-button'),
+    }
+  })
+  expect(layout.sound).not.toBeNull()
+  expect(layout.mute).not.toBeNull()
+  expect(layout.slider).not.toBeNull()
+  expect(layout.sound!.left).toBeGreaterThanOrEqual(0)
+  expect(layout.sound!.top).toBeGreaterThanOrEqual(0)
+  expect(layout.sound!.right).toBeLessThanOrEqual(320)
+  expect(layout.sound!.bottom).toBeLessThanOrEqual(568)
+  expect(layout.mute!.width).toBeGreaterThanOrEqual(44)
+  expect(layout.mute!.height).toBeGreaterThanOrEqual(44)
+  expect(layout.slider!.height).toBeGreaterThanOrEqual(44)
+  expect(overlaps(layout.sound!, layout.hint!)).toBe(false)
+  expect(overlaps(layout.sound!, layout.notebook!)).toBe(false)
+
+  await page.locator('#notebook-button').click()
+  await expect(page.locator('#sound-controls')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#sound-controls')).toBeVisible()
+})
+
 test('normal motion follows the CSS table and focus flow', async ({ page }) => {
   test.setTimeout(60_000)
   await boot(page)
@@ -459,15 +612,23 @@ test('normal motion follows the CSS table and focus flow', async ({ page }) => {
 
   // Press scale and fine-pointer hover tint.
   const button = page.locator('#notebook-button')
+  // The notebook click left the pointer over the button. Move away and settle
+  // the background transition before taking the unhovered baseline.
+  await page.mouse.move(2, 2)
+  await button.evaluate((el) => {
+    el.getAnimations().forEach((animation) => animation.finish())
+  })
   const baseBackground = await button.evaluate((el) => getComputedStyle(el).backgroundColor)
   const box = await button.boundingBox()
   if (box === null) throw new Error('missing notebook button box')
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   const hover = await page.evaluate(() => {
     const matches = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    const el = document.querySelector('#notebook-button') as HTMLElement
+    el.getAnimations().forEach((animation) => animation.finish())
     return {
       matches,
-      background: getComputedStyle(document.querySelector('#notebook-button') as HTMLElement).backgroundColor,
+      background: getComputedStyle(el).backgroundColor,
     }
   })
   if (hover.matches) {

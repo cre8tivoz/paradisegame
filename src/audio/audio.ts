@@ -52,6 +52,11 @@ export class Audio {
     return this.mixer.isRunning
   }
 
+  /** Apply the player's mute and volume choice to the final output. */
+  setSound(volumePercent: number, muted: boolean): void {
+    this.mixer.setOutput(volumePercent / 100, muted)
+  }
+
   update(playerFeet: Vector3): void {
     this.ambience.start()
     this.ambience.update(playerFeet)

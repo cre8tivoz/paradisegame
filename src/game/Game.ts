@@ -34,6 +34,7 @@ import { Audio } from '../audio/audio.ts'
 import { Hud } from '../ui/hud.ts'
 import { TitleCard } from '../ui/title-card.ts'
 import { ActionControls, type ActionLabel } from '../ui/controls.ts'
+import { SoundControls } from '../ui/sound-controls.ts'
 import { PointerControl } from './pointer.ts'
 import {
   InteractableRegistry,
@@ -169,6 +170,7 @@ export class Game {
   private readonly notebook: Notebook
   private readonly panel: DialoguePanel
   private readonly hud: Hud
+  private readonly soundControls: SoundControls
   private readonly controls: ActionControls
   private readonly hudRoot: HTMLDivElement
   private readonly rosie: RosieSprite
@@ -352,6 +354,11 @@ export class Game {
     this.hud = new Hud(this.hudRoot, (objectId) => this.registry.get(objectId)?.description)
     this.panel = new DialoguePanel(this.hudRoot, this.runner)
     this.notebook = new Notebook(this.hudRoot, this.caseFile)
+    this.soundControls = new SoundControls(this.hudRoot, {
+      onChange: ({ volume, muted }) => {
+        this.audio.setSound(volume, muted)
+      },
+    })
     this.controls = new ActionControls(this.hudRoot, {
       onAction: () => {
         this.runAction()
@@ -1259,6 +1266,7 @@ export class Game {
     this.interactionState = 'blocked'
     this.controls.setAction(null)
     this.controls.setWorldHidden(true)
+    this.soundControls.setHidden(true)
     this.setCursor(false)
     this.updateAction()
     emit('scene:complete', { id: 'scene1' })
@@ -1396,6 +1404,7 @@ export class Game {
     this.cancelSelection()
     this.interactionState = 'blocked'
     this.controls.setAction(null)
+    this.soundControls.setHidden(true)
     this.notebook.show()
     this.controls.setNotebookOpen(true)
   }
@@ -1406,6 +1415,7 @@ export class Game {
     }
     this.notebook.close()
     this.controls.setNotebookOpen(false)
+    this.soundControls.setHidden(this.sceneEnded)
     this.interactionState = 'idle'
     this.focusCanvas()
     this.flushBagDialogue()
@@ -1652,6 +1662,7 @@ export class Game {
     this.interactionState = 'idle'
     this.controls.setWorldHidden(false)
     this.controls.setNotebookOpen(false)
+    this.soundControls.setHidden(false)
     this.updateAction()
     this.publishDiagnostics()
   }
@@ -1744,6 +1755,7 @@ export class Game {
     this.panel.dispose()
     this.notebook.dispose()
     this.hud.dispose()
+    this.soundControls.dispose()
     this.controls.dispose()
     this.sceneManager.dispose()
     this.titleCard.dispose()

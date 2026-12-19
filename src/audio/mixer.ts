@@ -19,6 +19,8 @@
 
 export type BusName = 'ambience' | 'foley' | 'music'
 
+const BASE_MASTER_GAIN = 0.9
+
 /** Bus trims, so the whole mix can be balanced in one place. */
 const BUS_GAIN: Readonly<Record<BusName, number>> = {
   ambience: 0.5,
@@ -41,7 +43,7 @@ export class Mixer {
     this.ctx = new AudioContext()
 
     this.master = this.ctx.createGain()
-    this.master.gain.value = 0.9
+    this.master.gain.value = BASE_MASTER_GAIN
     this.master.connect(this.ctx.destination)
 
     for (const name of ['ambience', 'foley', 'music'] as const) {
@@ -62,6 +64,17 @@ export class Mixer {
 
   get isRunning(): boolean {
     return this.ctx.state === 'running'
+  }
+
+  /** Current final output gain, after volume and mute. */
+  get outputGain(): number {
+    return this.master.gain.value
+  }
+
+  /** Apply the final output level. `volume` is 0..1; mute forces silence. */
+  setOutput(volume: number, muted: boolean): void {
+    const clamped = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1
+    this.master.gain.value = muted ? 0 : BASE_MASTER_GAIN * clamped
   }
 
   /** Call from a real user gesture. Safe to call repeatedly. */
