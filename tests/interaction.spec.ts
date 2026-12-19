@@ -308,6 +308,130 @@ test('drag orbits the camera without walking, selecting, or firing an action', a
   expect(fired).toEqual([])
 })
 
+test('pinch and phone zoom buttons zoom the camera without walking or clicking', async ({ page }) => {
+  test.setTimeout(60_000)
+  await boot(page)
+  await stopAndPrepare(page)
+  await installEventLog(page)
+  const viewport = page.viewportSize()
+  if (viewport === null) throw new Error('missing viewport')
+  const touch = await page.evaluate(
+    () => window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0,
+  )
+  const snapshot = () =>
+    page.evaluate(() => {
+      const g = (window as WindowWithExtras).__GAME__
+      return {
+        distance: g.iso.distance as number,
+        player: {
+          x: g.player.position.x as number,
+          y: g.player.position.y as number,
+          z: g.player.position.z as number,
+        },
+        selected: (g.selected?.id ?? null) as string | null,
+        state: g.interactionState as string,
+        evidence: [...g.caseFile.listIds()] as string[],
+      }
+    })
+  const before = await snapshot()
+  const cx = viewport.width / 2
+  const cy = viewport.height / 2
+
+  const pinch = (from: number, to: number) =>
+    page.evaluate(
+      ({ cx, cy, from, to }) => {
+        const g = (window as WindowWithExtras).__GAME__
+        const canvas = document.querySelector('#game-canvas') as HTMLCanvasElement
+        const fire = (type: string, id: number, x: number, y: number): void => {
+          canvas.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              pointerId: id,
+              pointerType: 'touch',
+              isPrimary: id === 1,
+              clientX: x,
+              clientY: y,
+              button: 0,
+              buttons: 1,
+            }),
+          )
+        }
+        fire('pointerdown', 1, cx - from, cy)
+        fire('pointerdown', 2, cx + from, cy)
+        const start = g.iso.distance as number
+        for (let step = 1; step <= 4; step += 1) {
+          const half = from + ((to - from) * step) / 4
+          fire('pointermove', 1, cx - half, cy)
+          fire('pointermove', 2, cx + half, cy)
+        }
+        const end = g.iso.distance as number
+        fire('pointerup', 1, cx - to, cy)
+        fire('pointerup', 2, cx + to, cy)
+        return { start, end }
+      },
+      { cx, cy, from, to },
+    )
+
+  // Spreading two fingers zooms in; pinching them together zooms out.
+  const zoomIn = await pinch(50, 110)
+  expect(zoomIn.end).toBeLessThan(zoomIn.start * 0.7)
+  expect(zoomIn.end).toBeGreaterThanOrEqual(8)
+  const zoomOut = await pinch(110, 55)
+  expect(zoomOut.end).toBeGreaterThan(zoomOut.start * 1.4)
+  expect(zoomOut.end).toBeLessThanOrEqual(60)
+
+  const after = await snapshot()
+  expect(after.player).toEqual(before.player)
+  expect(after.selected).toBeNull()
+  expect(after.state).toBe('idle')
+  expect(after.evidence).toEqual(before.evidence)
+  const fired = await page.evaluate(() => {
+    const log = (window as WindowWithExtras).__events ?? []
+    const names = ['look:enter', 'examine:start', 'tag:requested', 'evidence:filed', 'gate:unlocked']
+    return log.map((entry) => entry.name).filter((name) => names.includes(name))
+  })
+  expect(fired).toEqual([])
+
+  if (touch) {
+    await expect(page.locator('#hint')).toContainText('Pinch to zoom')
+    const zoomInButton = page.locator('#zoom-in')
+    const zoomOutButton = page.locator('#zoom-out')
+    await expect(zoomInButton).toBeVisible()
+    await expect(zoomOutButton).toBeVisible()
+    await expect(zoomInButton).toHaveAttribute('aria-label', 'Zoom in')
+    await expect(zoomOutButton).toHaveAttribute('aria-label', 'Zoom out')
+    const inBox = await zoomInButton.boundingBox()
+    const outBox = await zoomOutButton.boundingBox()
+    expect(inBox).not.toBeNull()
+    expect(outBox).not.toBeNull()
+    expect(inBox!.width).toBeGreaterThanOrEqual(44)
+    expect(inBox!.height).toBeGreaterThanOrEqual(44)
+    expect(outBox!.width).toBeGreaterThanOrEqual(44)
+    expect(outBox!.height).toBeGreaterThanOrEqual(44)
+    expect(inBox!.x).toBeGreaterThanOrEqual(0)
+    expect(inBox!.y).toBeGreaterThanOrEqual(0)
+    expect(outBox!.y + outBox!.height).toBeLessThanOrEqual(viewport.height)
+    const soundBox = await page.locator('#sound-controls').boundingBox()
+    expect(soundBox).not.toBeNull()
+    expect(inBox!.x + inBox!.width).toBeLessThan(soundBox!.x)
+
+    const beforeButton = await snapshot()
+    await zoomInButton.tap()
+    const afterIn = await snapshot()
+    expect(afterIn.distance).toBeLessThan(beforeButton.distance)
+    await zoomOutButton.tap()
+    const afterOut = await snapshot()
+    expect(afterOut.distance).toBeGreaterThan(afterIn.distance)
+    expect(afterOut.player).toEqual(beforeButton.player)
+    expect(afterOut.state).toBe('idle')
+  } else {
+    await expect(page.locator('#zoom-in')).toBeHidden()
+    await expect(page.locator('#zoom-out')).toBeHidden()
+    await expect(page.locator('#hint')).toContainText('Scroll to zoom')
+  }
+})
+
 test('a click on a nested visual object resolves through its hit proxy', async ({ page }) => {
   test.setTimeout(60_000)
   await boot(page)

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { waitForAudioUnlock } from './audio-device.ts'
 
 type Win = Window & {
   __GAME__?: any
@@ -161,6 +162,15 @@ test('audio unlocks once, follows zones, emits footsteps, plays foley, no discov
   await stopGame(page)
   // First real pointer gesture unlocks audio. A second gesture does nothing.
   await page.mouse.click(8, 8)
+  const unlock = await waitForAudioUnlock(page)
+  if (unlock.state === 'unavailable') {
+    test.skip(
+      true,
+      `No audio output device in this browser (${unlock.error ?? 'unavailable'}); sound checks skipped.`,
+    )
+    return
+  }
+  expect(unlock.state, `AudioContext did not start (${unlock.error ?? 'no error'})`).toBe('running')
   await expect
     .poll(() =>
       page.evaluate(() => {
@@ -1269,21 +1279,33 @@ test('live diagnostics and deterministic test hooks', async ({ page }) => {
     shown: { display: 'block', classOnHtml: false },
   })
 
-  // audioUnlocked reflects the real running audio context.
+  // audioUnlocked reflects the real running audio context when a device exists.
   await page.mouse.click(8, 8)
-  await expect
-    .poll(() => page.evaluate(() => (window as Win).__GAME__.audio.mixer.isRunning as boolean))
-    .toBe(true)
-  const audioUnlocked = await page.evaluate(() => {
-    const win = window as Win
-    const g = win.__GAME__
-    let elapsed = g.__testElapsed as number
-    elapsed += 0.05
-    g.update(0.05, elapsed)
-    g.__testElapsed = elapsed
-    return win.__THREE_GAME_DIAGNOSTICS__!.audioUnlocked
-  })
-  expect(audioUnlocked).toBe(true)
+  const unlock = await waitForAudioUnlock(page)
+  if (unlock.state === 'running') {
+    await expect
+      .poll(() => page.evaluate(() => (window as Win).__GAME__.audio.mixer.isRunning as boolean))
+      .toBe(true)
+    const audioUnlocked = await page.evaluate(() => {
+      const win = window as Win
+      const g = win.__GAME__
+      let elapsed = g.__testElapsed as number
+      elapsed += 0.05
+      g.update(0.05, elapsed)
+      g.__testElapsed = elapsed
+      return win.__THREE_GAME_DIAGNOSTICS__!.audioUnlocked
+    })
+    expect(audioUnlocked).toBe(true)
+  } else {
+    expect(
+      unlock.state,
+      `Audio device exists but AudioContext did not start (${unlock.error ?? 'no error'})`,
+    ).toBe('unavailable')
+    test.info().annotations.push({
+      type: 'note',
+      description: `Audio unlock check skipped: ${unlock.error ?? 'no audio device'}`,
+    })
+  }
 
   // setState('complete') and setState('active-play') are deterministic baselines.
   const states = await page.evaluate(() => {

@@ -370,6 +370,12 @@ export class Game {
       onNotebook: () => {
         this.toggleNotebook()
       },
+      onZoomIn: () => {
+        if (!this.isWorldBlocked()) this.iso.zoomIn()
+      },
+      onZoomOut: () => {
+        if (!this.isWorldBlocked()) this.iso.zoomOut()
+      },
     })
 
     this.caseFile.clear()

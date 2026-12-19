@@ -1,11 +1,13 @@
 import type { IsoCamera } from '../systems/iso-camera.ts'
 
 /**
- * Primary pointer input for click, tap and camera drag.
+ * Pointer input for click, tap, camera drag and touch pinch-zoom.
  *
- * One primary pointer only. A gesture becomes a camera drag after 6 CSS pixels
- * of travel; a gesture that stays under that is a click on pointer up. Hover
- * callbacks run only on pointer move for fine pointers, never for touch.
+ * One primary pointer drives orbit. A gesture becomes a camera drag after 6
+ * CSS pixels of travel; a gesture that stays under that is a click on pointer
+ * up. A second touch starts a pinch: two fingers scale the camera distance,
+ * and neither finger starts an orbit drag or fires a click. Hover callbacks
+ * run only on pointer move for fine pointers, never for touch.
  */
 
 export interface PointerCallbacks {
@@ -28,6 +30,9 @@ export class PointerControl {
   private startX = 0
   private startY = 0
   private dragging = false
+  private readonly touches = new Map<number, { x: number; y: number }>()
+  private pinching = false
+  private lastPinchDistance = 0
   private readonly unsubscribes: Array<() => void> = []
 
   constructor(canvas: HTMLCanvasElement, iso: IsoCamera, callbacks: PointerCallbacks) {
@@ -49,6 +54,9 @@ export class PointerControl {
     this.unsubscribes.length = 0
     this.pointerId = null
     this.dragging = false
+    this.touches.clear()
+    this.pinching = false
+    this.lastPinchDistance = 0
   }
 
   private on<K extends keyof WindowEventMap>(
@@ -64,8 +72,11 @@ export class PointerControl {
   }
 
   private readonly handleDown = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') {
+      this.handleTouchDown(event)
+      return
+    }
     if (this.pointerId !== null) {
-      // A second touch never starts a drag or a click.
       return
     }
     // Synthetic test events have an empty pointerType and default isPrimary
@@ -87,19 +98,79 @@ export class PointerControl {
     this.dragging = false
   }
 
-  private readonly handleMove = (event: PointerEvent): void => {
+  private handleTouchDown(event: PointerEvent): void {
+    if (this.callbacks.isBlocked?.() === true) {
+      return
+    }
+    if (this.pinching) {
+      this.touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      return
+    }
     if (this.pointerId === null) {
-      if (event.pointerType === 'touch') {
+      this.callbacks.onPrimaryDown()
+      this.touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      this.pointerId = event.pointerId
+      this.pointerType = 'touch'
+      this.startX = event.clientX
+      this.startY = event.clientY
+      this.dragging = false
+      return
+    }
+    // A second touch turns the gesture into a pinch. It never starts a drag
+    // or a click, and any single-finger drag in progress is cancelled.
+    this.touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    this.beginPinch()
+  }
+
+  private beginPinch(): void {
+    if (this.dragging) {
+      this.iso.onPointerUp()
+    }
+    this.dragging = false
+    this.pointerId = null
+    this.pinching = true
+    this.lastPinchDistance = this.pinchDistance()
+  }
+
+  private pinchDistance(): number {
+    const points = [...this.touches.values()]
+    if (points.length < 2) return 0
+    return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y)
+  }
+
+  private updatePinch(): void {
+    if (!this.pinching) return
+    const distance = this.pinchDistance()
+    if (this.lastPinchDistance > 0 && distance > 0) {
+      const scale = distance / this.lastPinchDistance
+      if (Math.abs(scale - 1) > 1e-4) {
+        this.iso.zoomBy(scale)
+      }
+    }
+    this.lastPinchDistance = distance
+  }
+
+  private readonly handleMove = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') {
+      const touch = this.touches.get(event.pointerId)
+      if (touch === undefined) return
+      touch.x = event.clientX
+      touch.y = event.clientY
+      if (this.pinching) {
+        this.updatePinch()
         return
       }
+      if (this.pointerId === null || event.pointerId !== this.pointerId) {
+        return
+      }
+    } else if (this.pointerId === null) {
       if (event.target === this.canvas) {
         this.callbacks.onHover(event.clientX, event.clientY)
       } else {
         this.callbacks.onHoverEnd()
       }
       return
-    }
-    if (event.pointerId !== this.pointerId) {
+    } else if (event.pointerId !== this.pointerId) {
       return
     }
     const dx = event.clientX - this.startX
@@ -115,7 +186,21 @@ export class PointerControl {
   }
 
   private readonly handleUp = (event: PointerEvent): void => {
-    if (event.pointerId !== this.pointerId) {
+    if (event.pointerType === 'touch') {
+      const known = this.touches.delete(event.pointerId)
+      if (this.pinching) {
+        // Either pinch finger lifting ends the pinch. A leftover finger is
+        // ignored until it lifts, so it cannot orbit or fire a click.
+        this.pinching = false
+        this.lastPinchDistance = 0
+        this.pointerId = null
+        this.dragging = false
+        return
+      }
+      if (!known || event.pointerId !== this.pointerId) {
+        return
+      }
+    } else if (event.pointerId !== this.pointerId) {
       return
     }
     const wasDrag = this.dragging
@@ -134,6 +219,16 @@ export class PointerControl {
   }
 
   private readonly handleCancel = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') {
+      this.touches.delete(event.pointerId)
+      if (this.pinching) {
+        this.pinching = false
+        this.lastPinchDistance = 0
+        this.pointerId = null
+        this.dragging = false
+        return
+      }
+    }
     if (event.pointerId !== this.pointerId) {
       return
     }

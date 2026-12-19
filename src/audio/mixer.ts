@@ -38,6 +38,8 @@ export class Mixer {
   private readonly buses = new Map<BusName, GainNode>()
   /** Shared, because every noise source in here wants the same two seconds. */
   private noise: AudioBuffer | undefined = undefined
+  /** Last resume() rejection, for diagnostics and tests. */
+  private resumeError: string | null = null
 
   constructor() {
     this.ctx = new AudioContext()
@@ -77,15 +79,31 @@ export class Mixer {
     this.master.gain.value = muted ? 0 : BASE_MASTER_GAIN * clamped
   }
 
+  /**
+   * Why the last resume() failed, or null when it worked or was never tried.
+   * Headless WebKit with no audio device reports an InvalidStateError here.
+   */
+  get unlockError(): string | null {
+    return this.resumeError
+  }
+
   /** Call from a real user gesture. Safe to call repeatedly. */
   resume(): void {
     if (this.ctx.state === 'running') {
+      this.resumeError = null
       return
     }
     // Headless WebKit and some locked-down browsers reject resume() when no
     // audio device exists; a failed unlock must stay silent, not surface as an
-    // unhandled rejection.
-    void this.ctx.resume().catch(() => {})
+    // unhandled rejection. Keep the reason for tests and diagnostics.
+    void this.ctx.resume().then(
+      () => {
+        this.resumeError = null
+      },
+      (error: unknown) => {
+        this.resumeError = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+      },
+    )
   }
 
   bus(name: BusName): GainNode {

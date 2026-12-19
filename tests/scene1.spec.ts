@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { waitForAudioUnlock } from './audio-device.ts'
 
 interface Diagnostics {
   frame: number
@@ -1339,7 +1340,16 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(d.targetGateCount).toBe(8)
   expect(d.filedCount).toBe(8)
   expect(d.inRange).toBe(false)
-  expect(d.audioUnlocked).toBe(true)
+  const unlock = await waitForAudioUnlock(page)
+  if (unlock.state === 'unavailable') {
+    test.info().annotations.push({
+      type: 'note',
+      description: `Audio unlock check skipped: ${unlock.error ?? 'no audio device'}`,
+    })
+  } else {
+    expect(unlock.state, `AudioContext did not start (${unlock.error ?? 'no error'})`).toBe('running')
+    expect(d.audioUnlocked).toBe(true)
+  }
   expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.gateTracker.total)).toBe(8)
   expect(d.evidence).toEqual([...CATALOGUE])
   expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary', 'hammer'])

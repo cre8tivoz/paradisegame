@@ -107,6 +107,32 @@ export class IsoCamera {
     this.apply()
   }
 
+  /** Current dolly distance from the target. */
+  get distance(): number {
+    return this.cfg.distance
+  }
+
+  /** Scale the dolly distance. factor > 1 zooms in, factor < 1 zooms out. */
+  zoomBy(factor: number): void {
+    if (!Number.isFinite(factor) || factor <= 0) return
+    this.cfg.distance = THREE.MathUtils.clamp(
+      this.cfg.distance / factor,
+      this.cfg.minDistance,
+      this.cfg.maxDistance,
+    )
+    this.apply()
+  }
+
+  /** One button-sized step closer. */
+  zoomIn(): void {
+    this.zoomBy(1.2)
+  }
+
+  /** One button-sized step farther away. */
+  zoomOut(): void {
+    this.zoomBy(1 / 1.2)
+  }
+
   /** Recompute camera position from target + spherical angles. */
   apply(): void {
     const { azimuth, polar, distance, target } = this.cfg

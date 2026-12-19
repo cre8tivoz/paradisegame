@@ -1,9 +1,9 @@
 /**
- * Action button, notebook button and responsive hint text.
+ * Action button, notebook button, phone zoom buttons and responsive hint text.
  *
  * One host element (#hud) holds these plus the look line, dialogue panel and
  * notebook. Buttons are real buttons so they work with pointer, touch and
- * keyboard focus.
+ * keyboard focus. The zoom buttons only show on touch screens.
  */
 
 export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk'
@@ -11,12 +11,15 @@ export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk'
 export interface ControlCallbacks {
   onAction: () => void
   onNotebook: () => void
+  onZoomIn: () => void
+  onZoomOut: () => void
 }
 
 export class ActionControls {
   private readonly hudRoot: HTMLElement
   private readonly actionButton: HTMLButtonElement
   private readonly notebookButton: HTMLButtonElement
+  private readonly zoomControls: HTMLDivElement
   private readonly hint: HTMLParagraphElement
   private readonly callbacks: ControlCallbacks
   private readonly coarseQuery: MediaQueryList
@@ -56,6 +59,16 @@ export class ActionControls {
     })
     hudRoot.appendChild(this.notebookButton)
 
+    this.zoomControls = document.createElement('div')
+    this.zoomControls.className = 'zoom-controls'
+    this.zoomControls.setAttribute('role', 'group')
+    this.zoomControls.setAttribute('aria-label', 'Camera zoom')
+    this.zoomControls.append(
+      this.makeZoomButton('zoom-in', 'Zoom in', '+', () => this.callbacks.onZoomIn()),
+      this.makeZoomButton('zoom-out', 'Zoom out', '\u2212', () => this.callbacks.onZoomOut()),
+    )
+    hudRoot.appendChild(this.zoomControls)
+
     this.coarseQuery = window.matchMedia('(pointer: coarse)')
     const updateHint = (): void => {
       this.refreshHint()
@@ -82,11 +95,12 @@ export class ActionControls {
     this.actionButton.hidden = this.worldHidden
   }
 
-  /** Hide action and notebook buttons while a dialogue or fade owns input. */
+  /** Hide action, notebook and zoom buttons while a dialogue or fade owns input. */
   setWorldHidden(hidden: boolean): void {
     this.worldHidden = hidden
     this.actionButton.hidden = hidden || this.actionLabel === null
     this.notebookButton.hidden = hidden
+    this.zoomControls.hidden = hidden || this.notebookOpen
   }
 
   setNotebookOpen(open: boolean): void {
@@ -95,14 +109,32 @@ export class ActionControls {
     this.notebookButton.innerHTML = open
       ? 'Close <span class="key-hint">N</span>'
       : 'Notebook <span class="key-hint">N</span>'
+    this.zoomControls.hidden = open || this.worldHidden
   }
 
   refreshHint(): void {
     const touch = this.isCoarsePointer
     this.hudRoot.classList.toggle('is-touch', touch)
     this.hint.textContent = touch
-      ? 'Tap floor to move · Tap a thing to look · Drag to orbit · Tap the action button'
+      ? 'Tap floor to move · Tap a thing to look · Drag to orbit · Pinch to zoom · Tap the action button'
       : 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · E act · N notebook'
+  }
+
+  private makeZoomButton(
+    id: string,
+    label: string,
+    text: string,
+    onClick: () => void,
+  ): HTMLButtonElement {
+    const button = document.createElement('button')
+    button.id = id
+    button.className = 'zoom-button'
+    button.type = 'button'
+    button.textContent = text
+    button.setAttribute('aria-label', label)
+    button.title = label
+    button.addEventListener('click', onClick)
+    return button
   }
 
   dispose(): void {
@@ -113,6 +145,7 @@ export class ActionControls {
     this.hint.remove()
     this.actionButton.remove()
     this.notebookButton.remove()
+    this.zoomControls.remove()
   }
 
   get hasOpenNotebook(): boolean {
