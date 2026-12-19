@@ -8,8 +8,10 @@ import * as THREE from 'three'
  * (drag to orbit within a clamp, scroll to dolly) — enough to feel 3D without
  * ever losing the "dollhouse" framing.
  *
- * Angles match the proven TinyWorld default: azimuth π·0.32, polar π·0.30,
- * with the +Z face as the readable "front".
+ * The street is on -Z, so the default camera sits at the front (azimuth
+ * 1.05π, polar 0.30π), just to the parlour side, looking at the street facade
+ * and the entrance. This keeps the stairwell visible from the upper landing.
+ * The azimuth clamp covers the front half of the house only.
  */
 
 export interface IsoCameraConfig {
@@ -26,14 +28,14 @@ export interface IsoCameraConfig {
 }
 
 const DEFAULT: IsoCameraConfig = {
-  azimuth: Math.PI * 0.32,
+  azimuth: Math.PI * 1.05,
   polar: Math.PI * 0.3,
   distance: 26,
   target: new THREE.Vector3(0, 0, 4),
   minDistance: 8,
   maxDistance: 60,
-  azimuthClamp: [Math.PI * 0.1, Math.PI * 0.6],
-  polarClamp: [Math.PI * 0.12, Math.PI * 0.46],
+  azimuthClamp: [Math.PI * 0.35, Math.PI * 1.65],
+  polarClamp: [Math.PI * 0.14, Math.PI * 0.44],
   sensitivity: 0.004,
   dollySpeed: 0.9,
 }
@@ -77,13 +79,15 @@ export class IsoCamera {
     const dy = y - this.lastY
     this.lastX = x
     this.lastY = y
+    // The scene follows the pointer on both axes: drag right turns the house
+    // right, drag up lifts the near side of the house up.
     this.cfg.azimuth = THREE.MathUtils.clamp(
       this.cfg.azimuth - dx * this.cfg.sensitivity,
       this.cfg.azimuthClamp[0],
       this.cfg.azimuthClamp[1],
     )
     this.cfg.polar = THREE.MathUtils.clamp(
-      this.cfg.polar + dy * this.cfg.sensitivity,
+      this.cfg.polar - dy * this.cfg.sensitivity,
       this.cfg.polarClamp[0],
       this.cfg.polarClamp[1],
     )

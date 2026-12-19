@@ -267,7 +267,8 @@ test.describe('Cutaway system', () => {
 
     const state = await getStoreyState(page)
     expect(state.storey).toBe(0)
-    expect(state.roofVisible).toBe(true)
+    // The verandah roof is hidden in play so it never covers the rooms.
+    expect(state.roofVisible).toBe(false)
     expect(state.floors.storey0?.total ?? 0).toBeGreaterThan(0)
     expect(state.floors.storey0?.visible ?? 0).toBeGreaterThan(0)
     expect(state.floors.storey1?.visible ?? 0).toBe(0)
@@ -295,7 +296,7 @@ test.describe('Cutaway system', () => {
     const state = await getStoreyState(page)
     expect(state.storey).toBe(0)
     expect(Math.abs(state.playerY)).toBeLessThan(0.2)
-    expect(state.roofVisible).toBe(true)
+    expect(state.roofVisible).toBe(false)
     expect(state.floors.storey0?.total ?? 0).toBeGreaterThan(0)
     expect(state.floors.storey0?.visible ?? 0).toBeGreaterThan(0)
     expect(state.floors.storey1?.visible ?? 0).toBe(0)

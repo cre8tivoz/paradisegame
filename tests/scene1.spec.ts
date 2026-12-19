@@ -325,7 +325,9 @@ async function floorClick(page: Page, x: number, z: number) {
       const box = region.box
       if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z) continue
       const floorY = box.max.y as number
-      if (floorY < playerY - 2 || floorY > playerY + 2) continue
+      // Mirror pickFloorAt: the lower floor and yard are clickable from the
+      // upper floor and deck so a click can route down the stairs.
+      if (floorY < playerY - 4.2 || floorY > playerY + 2) continue
       if (top === null || floorY > top) top = floorY
     }
     if (top === null) {
@@ -1016,10 +1018,9 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   }
   expect((await getDiagnostics(page)).storey).toBe(1)
   for (const [x, z] of [
-    [7.325, 8.2],
-    [7.325, 9.9],
-    [7.325, 11.6],
-    [7.325, 12.45],
+    // The front camera hides the top of the outside stairs behind the deck;
+    // the lower flight and yard are visible, and a click there routes down.
+    [6.8, 13.0],
   ] as const) {
     walk = await floorClick(page, x, z)
     expectArrived(walk, x, z)
@@ -1602,10 +1603,9 @@ async function playScene1ToEnding(page: Page): Promise<void> {
     expectArrived(walk, x, z)
   }
   for (const [x, z] of [
-    [7.325, 8.2],
-    [7.325, 9.9],
-    [7.325, 11.6],
-    [7.325, 12.45],
+    // The front camera hides the top of the outside stairs behind the deck;
+    // the lower flight and yard are visible, and a click there routes down.
+    [6.8, 13.0],
   ] as const) {
     walk = await floorClick(page, x, z)
     expectArrived(walk, x, z)
@@ -1620,6 +1620,10 @@ async function playScene1ToEnding(page: Page): Promise<void> {
   expect(result.ok, `bag hammer: ${JSON.stringify(result)}`).toBe(true)
   await pressKey(page, 'Space')
   await expectDialogueClosed(page)
+
+  // Moretti is off screen from the yard, so walk back into the hall first.
+  walk = await floorClick(page, 0, 3)
+  expectArrived(walk, 0, 3)
 
   await clickTarget(page, 'moretti')
   await pressKey(page, 'e')

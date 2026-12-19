@@ -300,7 +300,7 @@ export class Game {
 
     const aspect = window.innerWidth / window.innerHeight
     // Pull back on narrow portrait screens so the whole room stays clickable.
-    const distance = Math.min(27, 22 * Math.max(1, 0.72 / aspect))
+    const distance = Math.min(42, 26 * Math.max(1, 0.72 / aspect))
     this.iso = new IsoCamera(aspect, { distance })
     this.iso.setTarget(0, 0, 4)
     this.iso.apply()
@@ -313,6 +313,10 @@ export class Game {
     const yard = buildYard()
     this.lodge = lodge
     this.verandahRoof = verandah.props.roof
+    // The verandah roof would cover Room 1A and the deck from the dollhouse
+    // camera, and the upper-floor verandah covers the ground floor from the
+    // street side. Cutaway handles the rest of the first floor.
+    this.verandahRoof.visible = false
 
     const worldGroup = new THREE.Group()
     worldGroup.name = 'world'
@@ -708,7 +712,10 @@ export class Game {
     this.setRay(clientX, clientY)
     const ray = this.raycaster.ray
     const playerY = this.player.position.y
-    const minY = playerY - 2.0
+    // Look down as far as the yard from the upper floor/deck so a click on the
+    // floor below can route down the stairs. Upward stays tight so the hidden
+    // upper storey is never picked from below.
+    const minY = playerY - 4.2
     const maxY = playerY + 2.0
     let best: THREE.Vector3 | null = null
     let bestDistance = Infinity
@@ -758,8 +765,16 @@ export class Game {
       return
     }
     this.cancelSelection()
-    this.routeQueue = []
-    this.player.moveTo(floorPoint.x, floorPoint.z)
+    // Walk there through the doorway/stair hub graph instead of straight into
+    // the nearest wall.
+    this.routeQueue = this.buildRoute(floorPoint)
+    const first = this.routeQueue.shift()
+    if (first === undefined) {
+      this.interactionState = 'idle'
+      this.updateAction()
+      return
+    }
+    this.player.moveTo(first.x, first.z)
     this.interactionState = 'walking'
     this.updateAction()
   }
@@ -1447,25 +1462,19 @@ export class Game {
       }
     }
 
-    // Resolve the selected walk.
-    if (this.interactionState === 'walking') {
-      if (this.selected !== null) {
-        if (!this.player.isMoving) {
-          const reached =
-            Math.hypot(
-              this.player.position.x - this.player.targetX,
-              this.player.position.z - this.player.targetZ,
-            ) < 0.15
-          if (reached && this.routeQueue.length > 0) {
-            const next = this.routeQueue.shift()
-            if (next !== undefined) {
-              this.player.moveTo(next.x, next.z)
-            }
-          } else {
-            this.arriveAtSelected()
-          }
-        }
-      } else if (!this.player.isMoving) {
+    // Resolve the current walk: advance through route legs, or finish.
+    if (this.interactionState === 'walking' && !this.player.isMoving) {
+      const reached =
+        Math.hypot(
+          this.player.position.x - this.player.targetX,
+          this.player.position.z - this.player.targetZ,
+        ) < 0.15
+      const next = reached ? this.routeQueue.shift() : undefined
+      if (next !== undefined) {
+        this.player.moveTo(next.x, next.z)
+      } else if (this.selected !== null) {
+        this.arriveAtSelected()
+      } else {
         this.interactionState = 'idle'
         this.updateAction()
       }
@@ -1488,18 +1497,19 @@ export class Game {
       this.lodge.update(elapsed, delta, this.player.position)
     }
 
-    const narrow = window.innerWidth < window.innerHeight
-    this.iso.setTarget(
-      this.player.position.x * 0.35,
-      0,
-      4 + this.player.position.z * (narrow ? 0.2 : 0.35),
-    )
+    // Keep the lodge as the orbit pivot while Miller is on the street or in
+    // the front rooms, and follow him up the stairs, out to the deck and yard.
+    // Clamping the pivot inside/near the house keeps the front of the house in
+    // the foreground, so drags move the house with the pointer.
+    const px = this.player.position.x
+    const py = this.player.position.y
+    const pz = this.player.position.z
+    const tx = Math.min(9, Math.max(-4, px))
+    const tz = pz < -12 ? pz + 16 : Math.min(16, Math.max(4, pz))
+    this.iso.setTarget(tx, py * 0.5, tz)
     this.iso.apply()
 
     this.cutaway.update(this.player.position)
-    // From the default camera the verandah roof would cover Room 1A and the
-    // deck when Miller is upstairs. Show it only from the ground and yard.
-    this.verandahRoof.visible = this.cutaway.currentStorey === 0
 
     this.updateAction()
     this.render()

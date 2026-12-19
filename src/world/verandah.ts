@@ -1,7 +1,7 @@
 import { Box3, Group, Object3D } from 'three'
 import { EXTERIOR, INTERIOR } from '../materials/palette.ts'
 import type { WalkableRegion } from './collision.ts'
-import { aabb, mat, raked, slab, walk } from './kit.ts'
+import { aabb, mat, raked, slab, tagStorey, walk } from './kit.ts'
 import { VERANDAH_DECK, VERANDAH_DOOR } from './layout.ts'
 
 /**
@@ -110,8 +110,10 @@ export function buildVerandah(): Verandah {
 
   // === Deck ===
 
-  slab(group, boards, INNER, OUTER, DECK - 0.12, DECK, SIDE_Z0, SIDE_Z1)
-  slab(group, boards, RETURN_X0, INNER, DECK - 0.12, DECK, RETURN_Z0, RETURN_Z1)
+  // First-floor structure: hidden while Miller is on the ground storey so it
+  // does not cover the rooms below, shown when he is upstairs.
+  tagStorey(slab(group, boards, INNER, OUTER, DECK - 0.12, DECK, SIDE_Z0, SIDE_Z1), 1)
+  tagStorey(slab(group, boards, RETURN_X0, INNER, DECK - 0.12, DECK, RETURN_Z0, RETURN_Z1), 1)
   walk(floors, 'verandah', INNER, OUTER, SIDE_Z0, SIDE_Z1, DECK)
   walk(floors, 'verandah', RETURN_X0, INNER, RETURN_Z0, RETURN_Z1, DECK)
 
@@ -123,15 +125,15 @@ export function buildVerandah(): Verandah {
   walk(floors, 'verandah', 6.2, INNER + 0.05, VERANDAH_DOOR.z0 - 0.05, VERANDAH_DOOR.z1 + 0.05, DECK)
 
   // Bearer under the deck edge, so it does not read as a floating slab.
-  slab(group, timber, OUTER - 0.14, OUTER, DECK - 0.34, DECK - 0.12, SIDE_Z0, SIDE_Z1)
-  slab(group, timber, RETURN_X0, OUTER, DECK - 0.34, DECK - 0.12, RETURN_Z0, RETURN_Z0 + 0.14)
+  tagStorey(slab(group, timber, OUTER - 0.14, OUTER, DECK - 0.34, DECK - 0.12, SIDE_Z0, SIDE_Z1), 1)
+  tagStorey(slab(group, timber, RETURN_X0, OUTER, DECK - 0.34, DECK - 0.12, RETURN_Z0, RETURN_Z0 + 0.14), 1)
 
   // === Posts ===
   // One run of posts carries the roof and, below the deck, the deck itself.
 
   const postAt = (x: number, z: number): void => {
-    slab(group, timber, x - 0.07, x + 0.07, DECK, EAVE, z - 0.07, z + 0.07)
-    slab(group, timber, x - 0.08, x + 0.08, YARD, DECK - 0.12, z - 0.08, z + 0.08)
+    tagStorey(slab(group, timber, x - 0.07, x + 0.07, DECK, EAVE, z - 0.07, z + 0.07), 1)
+    tagStorey(slab(group, timber, x - 0.08, x + 0.08, YARD, DECK - 0.12, z - 0.08, z + 0.08), 1)
     solids.push(aabb(x - 0.09, x + 0.09, YARD, EAVE, z - 0.09, z + 0.09))
   }
 
@@ -171,15 +173,15 @@ export function buildVerandah(): Verandah {
     z1: number,
     alongZ: boolean,
   ): void => {
-    slab(lace, iron, x0, x1, DECK + RAIL - 0.06, DECK + RAIL, z0, z1)
-    slab(lace, iron, x0, x1, DECK + 0.08, DECK + 0.14, z0, z1)
+    tagStorey(slab(lace, iron, x0, x1, DECK + RAIL - 0.06, DECK + RAIL, z0, z1), 1)
+    tagStorey(slab(lace, iron, x0, x1, DECK + 0.08, DECK + 0.14, z0, z1), 1)
     const from = alongZ ? z0 : x0
     const to = alongZ ? z1 : x1
     for (let at = from + 0.09; at < to - 0.05; at += 0.13) {
       if (alongZ) {
-        slab(lace, iron, x0 + 0.01, x1 - 0.01, DECK + 0.14, DECK + RAIL - 0.06, at, at + 0.035)
+        tagStorey(slab(lace, iron, x0 + 0.01, x1 - 0.01, DECK + 0.14, DECK + RAIL - 0.06, at, at + 0.035), 1)
       } else {
-        slab(lace, iron, at, at + 0.035, DECK + 0.14, DECK + RAIL - 0.06, z0 + 0.01, z1 - 0.01)
+        tagStorey(slab(lace, iron, at, at + 0.035, DECK + 0.14, DECK + RAIL - 0.06, z0 + 0.01, z1 - 0.01), 1)
       }
     }
     solids.push(aabb(x0 - 0.02, x1 + 0.02, DECK, DECK + RAIL, z0 - 0.02, z1 + 0.02))
@@ -197,9 +199,9 @@ export function buildVerandah(): Verandah {
   // Frieze under the eave, between the posts. Shallow, and tight up under the
   // roof: it hangs into the sun's path and every centimetre of it costs beam.
   for (const z of sidePosts) {
-    slab(lace, iron, OUTER - 0.16, OUTER - 0.08, EAVE - 0.22, EAVE - 0.02, z + 0.08, z + 2.2)
+    tagStorey(slab(lace, iron, OUTER - 0.16, OUTER - 0.08, EAVE - 0.22, EAVE - 0.02, z + 0.08, z + 2.2), 1)
   }
-  slab(lace, iron, RETURN_X0, OUTER - 0.16, EAVE - 0.22, EAVE - 0.02, RETURN_Z0 + 0.08, RETURN_Z0 + 0.16)
+  tagStorey(slab(lace, iron, RETURN_X0, OUTER - 0.16, EAVE - 0.22, EAVE - 0.02, RETURN_Z0 + 0.08, RETURN_Z0 + 0.16), 1)
 
   // === Roof ===
   /*
@@ -223,10 +225,12 @@ export function buildVerandah(): Verandah {
   const sideRoof = raked(roof, corrugate, OUTER - INNER + 0.5, 0.14, SIDE_Z1 - SIDE_Z0 + 0.3)
   sideRoof.position.set((INNER + OUTER) / 2, ROOF - FALL / 2, (SIDE_Z0 + SIDE_Z1) / 2)
   sideRoof.rotation.z = -Math.atan2(FALL, OUTER - INNER)
+  tagStorey(sideRoof, 1)
 
   const returnRoof = raked(roof, corrugate, OUTER - RETURN_X0, 0.14, RETURN_Z1 - RETURN_Z0 + 0.3)
   returnRoof.position.set((RETURN_X0 + OUTER) / 2, ROOF - FALL / 2 - 0.02, (RETURN_Z0 + RETURN_Z1) / 2)
   returnRoof.rotation.x = -Math.atan2(FALL, RETURN_Z1 - RETURN_Z0)
+  tagStorey(returnRoof, 1)
 
   // === External stairs ===
 

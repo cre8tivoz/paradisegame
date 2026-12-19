@@ -13,7 +13,7 @@ import {
 import { EXTERIOR, INTERIOR } from '../materials/palette.ts'
 import { neonPlate, tiled } from '../materials/textures.ts'
 import type { WalkableRegion } from './collision.ts'
-import { aabb, ceiling, elevation, floor, mat, raked, slab, unlit, walk, wall } from './kit.ts'
+import { aabb, ceiling, elevation, floor, mat, raked, slab, tagStorey, unlit, walk, wall } from './kit.ts'
 import {
   FIRST_CEILING,
   FIRST_FLOOR,
@@ -127,6 +127,10 @@ const INT = 0.14
 
 const DOOR_H = 2.15
 const OPENING_W = 1.15
+
+/** Outward normals for facade-mounted pieces, so they cull with their wall. */
+const FRONT_NORMAL = new Vector3(0, 0, -1)
+const BACK_NORMAL = new Vector3(0, 0, 1)
 
 // --- Staircase ---
 
@@ -277,7 +281,12 @@ export function buildLodge(): Lodge {
   elevation(group, solids, render, LEFT - 0.25, RIGHT + 0.25, FIRST, PARAPET, frontZ0, frontZ1, [FIRST_WINDOW], 1, new Vector3(0, 0, -1))
 
   // Rising damp. Unlit-flat would be wrong; it is a stain on render.
-  slab(group, stain, LEFT - 0.25, RIGHT + 0.25, PATH - 0.4, PATH + 0.72, frontZ0 - 0.01, frontZ0)
+  tagStorey(
+    slab(group, stain, LEFT - 0.25, RIGHT + 0.25, PATH - 0.4, PATH + 0.72, frontZ0 - 0.01, frontZ0),
+    0,
+    'wall',
+    FRONT_NORMAL,
+  )
 
   /*
    * Glass, not board. Same trap as room 1A's sash: a solid pane makes the
@@ -299,15 +308,16 @@ export function buildLodge(): Lodge {
     const pane = new Mesh(new BoxGeometry(o.x1 - o.x0 - 0.1, o.y1 - o.y0 - 0.08, 0.012), glass)
     pane.position.set((o.x0 + o.x1) / 2, mid, frontZ1 - 0.06)
     group.add(pane)
+    tagStorey(pane, 0, 'wall', FRONT_NORMAL)
     // Meeting rail and stiles, so the joinery still reads through clear glass.
-    slab(group, timber, o.x0 + 0.05, o.x1 - 0.05, mid - 0.03, mid + 0.03, frontZ1 - 0.09, frontZ1 - 0.03)
-    slab(group, timber, o.x0, o.x0 + 0.06, o.y0, o.y1, frontZ1 - 0.09, frontZ1 - 0.03)
-    slab(group, timber, o.x1 - 0.06, o.x1, o.y0, o.y1, frontZ1 - 0.09, frontZ1 - 0.03)
+    tagStorey(slab(group, timber, o.x0 + 0.05, o.x1 - 0.05, mid - 0.03, mid + 0.03, frontZ1 - 0.09, frontZ1 - 0.03), 0, 'wall', FRONT_NORMAL)
+    tagStorey(slab(group, timber, o.x0, o.x0 + 0.06, o.y0, o.y1, frontZ1 - 0.09, frontZ1 - 0.03), 0, 'wall', FRONT_NORMAL)
+    tagStorey(slab(group, timber, o.x1 - 0.06, o.x1, o.y0, o.y1, frontZ1 - 0.09, frontZ1 - 0.03), 0, 'wall', FRONT_NORMAL)
     // Sill, proud of the render.
-    slab(group, marble, o.x0 - 0.12, o.x1 + 0.12, o.y0 - 0.09, o.y0, frontZ0 - 0.08, frontZ1)
+    tagStorey(slab(group, marble, o.x0 - 0.12, o.x1 + 0.12, o.y0 - 0.09, o.y0, frontZ0 - 0.08, frontZ1), 0, 'wall', FRONT_NORMAL)
     // Curtains, hung either side and sun-rotted at the leading edge.
-    slab(group, maroon, o.x0 - 0.2, o.x0 + 0.16, o.y0 - 0.1, o.y1 + 0.2, FRONT, FRONT + 0.12)
-    slab(group, maroon, o.x1 - 0.16, o.x1 + 0.2, o.y0 - 0.1, o.y1 + 0.2, FRONT, FRONT + 0.12)
+    tagStorey(slab(group, maroon, o.x0 - 0.2, o.x0 + 0.16, o.y0 - 0.1, o.y1 + 0.2, FRONT, FRONT + 0.12), 0, 'wall', FRONT_NORMAL)
+    tagStorey(slab(group, maroon, o.x1 - 0.16, o.x1 + 0.2, o.y0 - 0.1, o.y1 + 0.2, FRONT, FRONT + 0.12), 0, 'wall', FRONT_NORMAL)
   }
 
   /*
@@ -320,12 +330,12 @@ export function buildLodge(): Lodge {
   for (const x0 of BAYS) {
     const x1 = x0 + BAY_WIDTH
     const cut = x0 === FIRST_WINDOW.x0
-    slab(group, marble, x0 - 0.12, x1 + 0.12, FIRST_WINDOW.y0 - 0.1, FIRST_WINDOW.y0, frontZ0 - 0.16, frontZ0)
-    slab(group, timber, x0 - 0.09, x0, FIRST_WINDOW.y0, FIRST_WINDOW.y1, frontZ0 - 0.08, frontZ0)
-    slab(group, timber, x1, x1 + 0.09, FIRST_WINDOW.y0, FIRST_WINDOW.y1, frontZ0 - 0.08, frontZ0)
-    slab(group, timber, x0 - 0.09, x1 + 0.09, FIRST_WINDOW.y1, FIRST_WINDOW.y1 + 0.1, frontZ0 - 0.08, frontZ0)
+    tagStorey(slab(group, marble, x0 - 0.12, x1 + 0.12, FIRST_WINDOW.y0 - 0.1, FIRST_WINDOW.y0, frontZ0 - 0.16, frontZ0), 1, 'wall', FRONT_NORMAL)
+    tagStorey(slab(group, timber, x0 - 0.09, x0, FIRST_WINDOW.y0, FIRST_WINDOW.y1, frontZ0 - 0.08, frontZ0), 1, 'wall', FRONT_NORMAL)
+    tagStorey(slab(group, timber, x1, x1 + 0.09, FIRST_WINDOW.y0, FIRST_WINDOW.y1, frontZ0 - 0.08, frontZ0), 1, 'wall', FRONT_NORMAL)
+    tagStorey(slab(group, timber, x0 - 0.09, x1 + 0.09, FIRST_WINDOW.y1, FIRST_WINDOW.y1 + 0.1, frontZ0 - 0.08, frontZ0), 1, 'wall', FRONT_NORMAL)
     if (!cut) {
-      slab(group, mat(0x2a2620, 0.35, 0.1), x0, x1, FIRST_WINDOW.y0, FIRST_WINDOW.y1, frontZ0 - 0.02, frontZ0)
+      tagStorey(slab(group, mat(0x2a2620, 0.35, 0.1), x0, x1, FIRST_WINDOW.y0, FIRST_WINDOW.y1, frontZ0 - 0.02, frontZ0), 1, 'wall', FRONT_NORMAL)
     }
   }
 
@@ -355,13 +365,14 @@ export function buildLodge(): Lodge {
    */
   for (const x0 of [-5.0, -1.6, 3.2]) {
     const x1 = x0 + BAY_WIDTH
-    for (const [y0, y1] of [
-      [SILL, HEAD],
-      [FIRST_WINDOW.y0, FIRST_WINDOW.y1],
-    ] as const) {
-      slab(group, timber, x0 - 0.09, x1 + 0.09, y0 - 0.09, y1 + 0.1, BACK + 0.25, BACK + 0.33)
-      slab(group, mat(0x2a2620, 0.35, 0.1), x0, x1, y0, y1, BACK + 0.33, BACK + 0.35)
-      slab(group, marble, x0 - 0.14, x1 + 0.14, y0 - 0.18, y0 - 0.09, BACK + 0.25, BACK + 0.39)
+    const rows: ReadonlyArray<readonly [number, number, 0 | 1]> = [
+      [SILL, HEAD, 0],
+      [FIRST_WINDOW.y0, FIRST_WINDOW.y1, 1],
+    ]
+    for (const [y0, y1, storey] of rows) {
+      tagStorey(slab(group, timber, x0 - 0.09, x1 + 0.09, y0 - 0.09, y1 + 0.1, BACK + 0.25, BACK + 0.33), storey, 'wall', BACK_NORMAL)
+      tagStorey(slab(group, mat(0x2a2620, 0.35, 0.1), x0, x1, y0, y1, BACK + 0.33, BACK + 0.35), storey, 'wall', BACK_NORMAL)
+      tagStorey(slab(group, marble, x0 - 0.14, x1 + 0.14, y0 - 0.18, y0 - 0.09, BACK + 0.25, BACK + 0.39), storey, 'wall', BACK_NORMAL)
     }
   }
 
@@ -378,7 +389,12 @@ export function buildLodge(): Lodge {
   neon.name = 'neon'
   group.add(neon)
   // 3:2 plate from the authored PNGs. Board is tall enough to carry it.
-  slab(neon, mat(EXTERIOR.signBoard, 0.85), -2.15, 2.15, 3.35, 5.15, frontZ0 - 0.16, frontZ0 - 0.02)
+  tagStorey(
+    slab(neon, mat(EXTERIOR.signBoard, 0.85), -2.15, 2.15, 3.35, 5.15, frontZ0 - 0.16, frontZ0 - 0.02),
+    0,
+    'wall',
+    FRONT_NORMAL,
+  )
   const neonTexA = neonPlate('neon-sign')
   const neonTexB = neonPlate('neon-sign-2')
   const neonMat = new MeshBasicMaterial({
@@ -391,6 +407,7 @@ export function buildLodge(): Lodge {
   const neonPlateMesh = new Mesh(new PlaneGeometry(4.05, 2.7), neonMat)
   neonPlateMesh.position.set(0, 4.25, frontZ0 - 0.2)
   neon.add(neonPlateMesh)
+  tagStorey(neonPlateMesh, 0, 'wall', FRONT_NORMAL)
 
   // === Front door ===
 
@@ -398,7 +415,12 @@ export function buildLodge(): Lodge {
   frontDoor.name = 'frontDoor'
   frontDoor.position.set(-0.58, GROUND, frontZ1)
   frontDoor.rotation.y = -1.85
-  const leaf = slab(frontDoor, timber, 0.02, 1.14, 0.02, DOOR_H - 0.03, -0.05, 0.0)
+  const leaf = tagStorey(
+    slab(frontDoor, timber, 0.02, 1.14, 0.02, DOOR_H - 0.03, -0.05, 0.0),
+    0,
+    'wall',
+    FRONT_NORMAL,
+  )
   leaf.castShadow = true
   group.add(frontDoor)
   // Threshold, so the doorway is not a hole in the floor plan.
@@ -421,17 +443,20 @@ export function buildLodge(): Lodge {
   for (const side of [-1, 1] as const) {
     const x1 = side < 0 ? HALL_X0 + INT : HALL_X1
     const x0 = x1 - INT
+    // Outward from the hall: left wall faces -X, right wall faces +X, so the
+    // near hall wall culls when the camera is on the reception side.
+    const normal = new Vector3(side, 0, 0)
     // Ground storey hall walls
-    wall(group, solids, nicotine, x0, x1, GROUND, CEIL_GROUND, FRONT - 0.2, 1.9, new Vector3(-1, 0, 0), 0)
-    wall(group, solids, nicotine, x0, x1, GROUND, CEIL_GROUND, 1.9 + OPENING_W, ROOM_BACK + INT, new Vector3(-1, 0, 0), 0)
-    wall(group, solids, nicotine, x0, x1, DOOR_H, CEIL_GROUND, 1.9, 1.9 + OPENING_W, new Vector3(-1, 0, 0), 0)
+    wall(group, solids, nicotine, x0, x1, GROUND, CEIL_GROUND, FRONT - 0.2, 1.9, normal, 0)
+    wall(group, solids, nicotine, x0, x1, GROUND, CEIL_GROUND, 1.9 + OPENING_W, ROOM_BACK + INT, normal, 0)
+    wall(group, solids, nicotine, x0, x1, DOOR_H, CEIL_GROUND, 1.9, 1.9 + OPENING_W, normal, 0)
     // Architrave, so an opening reads as a doorway and not a missing wall.
     slab(group, timber, x0 - 0.02, x1 + 0.02, DOOR_H, DOOR_H + 0.09, 1.86, 1.94 + OPENING_W)
   }
 
   // Backs of the parlour and reception.
   wall(group, solids, nicotine, LEFT, HALL_X0 + INT, GROUND, CEIL_GROUND, ROOM_BACK, ROOM_BACK + INT, new Vector3(0, 0, 1), 0)
-  wall(group, solids, nicotine, HALL_X1 - INT, RIGHT, GROUND, CEIL_GROUND, ROOM_BACK, ROOM_BACK + INT, new Vector3(0, 0, -1), 0)
+  wall(group, solids, nicotine, HALL_X1 - INT, RIGHT, GROUND, CEIL_GROUND, ROOM_BACK, ROOM_BACK + INT, BACK_NORMAL, 0)
 
   // Ground-floor ceiling over the rooms and the front of the hall. Casts, for
   // the same reason the roof does.
@@ -537,11 +562,11 @@ export function buildLodge(): Lodge {
    */
   const hallRailZ0 = STAIR_Z0
   const hallRailZ1 = railEndZ
-  slab(group, timber, STAIR_EDGE - 0.04, STAIR_EDGE + 0.06, FIRST + 0.9, FIRST + 0.98, hallRailZ0, hallRailZ1)
+  tagStorey(slab(group, timber, STAIR_EDGE - 0.04, STAIR_EDGE + 0.06, FIRST + 0.9, FIRST + 0.98, hallRailZ0, hallRailZ1), 1)
   for (let z = hallRailZ0 + 0.2; z < hallRailZ1; z += 0.28) {
-    slab(group, timber, STAIR_EDGE - 0.02, STAIR_EDGE + 0.04, FIRST, FIRST + 0.9, z - 0.02, z + 0.02)
+    tagStorey(slab(group, timber, STAIR_EDGE - 0.02, STAIR_EDGE + 0.04, FIRST, FIRST + 0.9, z - 0.02, z + 0.02), 1)
   }
-  slab(group, timber, STAIR_EDGE - 0.08, STAIR_EDGE + 0.08, FIRST, FIRST + 1.0, hallRailZ1 - 0.1, hallRailZ1 + 0.06)
+  tagStorey(slab(group, timber, STAIR_EDGE - 0.08, STAIR_EDGE + 0.08, FIRST, FIRST + 1.0, hallRailZ1 - 0.1, hallRailZ1 + 0.06), 1)
   solids.push(
     aabb(STAIR_EDGE - 0.02, STAIR_EDGE + 0.1, FIRST, FIRST + 1.05, hallRailZ0, hallRailZ1),
   )
@@ -549,8 +574,8 @@ export function buildLodge(): Lodge {
   // Numbered doors, shut. 1A is the first on the right and is a real room; these
   // are the neighbours and they stay closed for the whole game.
   for (const z of [6.0, 8.1]) {
-    slab(group, timber, HALL_X1 - INT - 0.05, HALL_X1 - INT, FIRST, FIRST + DOOR_H, z, z + 0.9)
-    slab(group, brass, HALL_X1 - INT - 0.09, HALL_X1 - INT - 0.05, FIRST + 1.02, FIRST + 1.1, z + 0.72, z + 0.8)
+    tagStorey(slab(group, timber, HALL_X1 - INT - 0.05, HALL_X1 - INT, FIRST, FIRST + DOOR_H, z, z + 0.9), 1, 'wall', FRONT_NORMAL)
+    tagStorey(slab(group, brass, HALL_X1 - INT - 0.09, HALL_X1 - INT - 0.05, FIRST + 1.02, FIRST + 1.1, z + 0.72, z + 0.8), 1, 'wall', FRONT_NORMAL)
   }
 
   // First-floor ceiling.

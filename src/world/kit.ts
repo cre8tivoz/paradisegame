@@ -222,6 +222,27 @@ export function aabb(
   return new Box3(new Vector3(x0, y0, z0), new Vector3(x1, y1, z1))
 }
 
+/**
+ * Tag a mesh for cutaway storey culling. `wall` pieces are also culled by
+ * camera angle and line of sight using their outward normal, so decorations
+ * mounted on a wall can hide and show with it. Everything else is a prop:
+ * hidden when it is one storey above Miller, shown when on his storey.
+ */
+export function tagStorey<T extends Mesh>(
+  mesh: T,
+  storey: 0 | 1,
+  kind: 'prop' | 'wall' = 'prop',
+  normal?: Vector3,
+): T {
+  mesh.userData = {
+    ...mesh.userData,
+    kind,
+    storey,
+    ...(normal === undefined ? {} : { normal: normal.clone() }),
+  }
+  return mesh
+}
+
 /** A slab that is also solid. */
 export function wall(
   parent: Object3D,
