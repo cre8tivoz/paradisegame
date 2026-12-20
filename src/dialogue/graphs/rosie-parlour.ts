@@ -19,7 +19,9 @@ import type { DialogueChoice, DialogueGraph } from '../graph.ts'
  * is a fail state for anyone who asked something else. It is also better
  * writing this way: it is the thing on her mind, so it is the thing she says.
  *
- * No evidence files here. The diary is on the table beside her and it is
+ * No evidence files here, and she points Miller at the one thing in the room
+ * that matters: the notebook on the table. That is the only nudge the diary
+ * gets, and it comes from her, unprompted, like the bang does. The diary is
  * tagged as well as examined, so Moretti carries it off at gate 6.
  */
 
@@ -45,6 +47,12 @@ export const ROSIE_PARLOUR: DialogueGraph = {
       speaker: 'Rosie',
       // The whole point of her, and she has no idea she has just said it.
       line: "This is Fitzroy Street, Detective. There's always a loud bang. You'd never sleep if you got up for every one of them.",
+      next: 'diary',
+    },
+    diary: {
+      id: 'diary',
+      speaker: 'Rosie',
+      line: "She kept a notebook. Wrote in it most nights at that table. If you want to know what she was up to, Detective, you read it.",
       next: 'ask',
     },
     ask: {

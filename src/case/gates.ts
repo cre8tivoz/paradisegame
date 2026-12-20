@@ -8,15 +8,15 @@ import type { CaseFile } from './casefile.ts'
  * ## They are not locks
  *
  * Nothing here refuses the player anything. BRIEF.md is explicit that there are
- * no fail states and that the player "can only be slow", and it puts the
- * ordering in the geometry rather than in code: the yard is only reachable down
- * the verandah stairs, so gate 4 happens before gate 7 because it has to, not
- * because a flag says so.
+ * no fail states and that the player "can only be slow", so the ordering comes
+ * from the walk and not from a flag: a clue examined early still counts later,
+ * and the yard can be reached from the deck or through the kitchen.
  *
  * What the gates are for is knowing when the scene is finished, which is the one
  * thing the world cannot tell you by its shape. Every gate is evaluated
  * independently, in table order, and the only consequence of the set being
- * complete is that Moretti has something to say.
+ * complete is that Moretti has the theory to give, which comes before Miller
+ * walks out to the car.
  *
  * ## And they are not a quest log
  *

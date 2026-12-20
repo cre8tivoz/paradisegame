@@ -27,7 +27,8 @@ export const MORETTI_STANDBY: DialogueGraph = {
 }
 
 /**
- * The scene exit. BRIEF.md's last row: theorise with Moretti.
+ * The last conversation of the chapter. BRIEF.md's last row: theorise with
+ * Moretti.
  *
  * This is where scene 1's theory lands, and it stops exactly where scene 1's
  * evidence stops. Two sets of hands in one room, one of them tidying up, and a
@@ -38,9 +39,10 @@ export const MORETTI_STANDBY: DialogueGraph = {
  * Miller speaks. It is the first time in the game he does, and the player still
  * never sees him.
  *
- * The last line sets up scene 2, which BRIEF.md opens with walking the hammer
- * to forensics. Ending on the instruction rather than on a conclusion is the
- * point: he is not solving it here, he is going to work.
+ * The last line sets up what comes next: the hammer goes to forensics. The
+ * theory is no longer the last beat of the chapter. When it ends, Miller walks
+ * out the front doors and gets into the car, and the car is the exit. After the
+ * theory Moretti only has his wrap line, which points Miller at the car.
  */
 export const MORETTI_THEORISE: DialogueGraph = {
   id: 'moretti.theorise',
@@ -141,5 +143,21 @@ export const MORETTI_THEORISE: DialogueGraph = {
   },
 }
 
-/** The node that ends the scene. Reaching it is the exit. */
+/**
+ * After the theory. He does not run it again; he points Miller at the car,
+ * which is the chapter exit.
+ */
+export const MORETTI_WRAP: DialogueGraph = {
+  id: 'moretti.wrap',
+  start: 'car',
+  nodes: {
+    car: {
+      id: 'car',
+      speaker: 'Moretti',
+      line: "I'll get the tape down and lock up. I'll see you at the car, sir.",
+    },
+  },
+}
+
+/** The node that ends the theory. The chapter ends later, at the car. */
 export const THEORISE_LAST_NODE = 'sir'

@@ -6,7 +6,7 @@
  * keyboard focus. The zoom buttons only show on touch screens.
  */
 
-export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk'
+export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk' | 'Get in'
 
 export interface ControlCallbacks {
   onAction: () => void

@@ -28,6 +28,7 @@ import { MORETTI_BAG } from '../dialogue/graphs/moretti-bag.ts'
 import {
   MORETTI_STANDBY,
   MORETTI_THEORISE,
+  MORETTI_WRAP,
   THEORISE_LAST_NODE,
 } from '../dialogue/graphs/moretti-exit.ts'
 import { Audio } from '../audio/audio.ts'
@@ -86,6 +87,8 @@ interface RouteNode extends RoutePoint {
  */
 const ROUTE_NODES: Readonly<Record<string, RouteNode>> = {
   streetOut: { x: 0, z: -2.0, y: -0.72, layer: 'street' },
+  streetKerb: { x: 0, z: -3.5, y: -0.72, layer: 'street' },
+  streetCar: { x: -3.8, z: -3.45, y: -0.72, layer: 'street' },
   frontIn: { x: 0, z: 0.8, y: 0, layer: 'ground' },
   parlourHall: { x: -1.15, z: 2.48, y: 0, layer: 'ground' },
   parlourDoor: { x: -2.18, z: 2.48, y: 0, layer: 'ground' },
@@ -121,6 +124,8 @@ const ROUTE_NODES: Readonly<Record<string, RouteNode>> = {
 }
 
 const ROUTE_EDGES: ReadonlyArray<readonly [string, string]> = [
+  ['streetOut', 'streetKerb'],
+  ['streetKerb', 'streetCar'],
   ['streetOut', 'frontIn'],
   ['frontIn', 'parlourHall'],
   ['frontIn', 'receptionHall'],
@@ -219,6 +224,8 @@ export class Game {
   private readonly examinedProps = new Set<string>()
   private pendingBagDialogue: DialogueGraph | null = null
   private activeDialogueGraph: DialogueGraph | null = null
+  /** True once the theory has played to its last line. Unlocks the car exit. */
+  private theoryDone = false
   private sceneEnded = false
   private rosieMoved = false
   private frameCount = 0
@@ -1247,6 +1254,11 @@ export class Game {
       }
       return 'Talk'
     }
+    // The Commodore is scenery until Moretti has said his piece. After the
+    // theory it is the way out of the chapter.
+    if (entry.id === 'lodge.commodore' && this.theoryDone) {
+      return 'Get in'
+    }
     if (entry.evidenceId !== undefined && !this.caseFile.has(entry.evidenceId)) {
       return 'Examine'
     }
@@ -1302,6 +1314,9 @@ export class Game {
         this.enterLook(entry)
         this.hud.refresh()
         break
+      case 'Get in':
+        this.completeScene()
+        break
     }
   }
 
@@ -1310,7 +1325,11 @@ export class Game {
     if (entry.npc === 'rosie') {
       graph = entry.dialogueId === 'rosie.parlour' ? ROSIE_PARLOUR : ROSIE_RECEPTION
     } else if (entry.npc === 'moretti') {
-      graph = this.gateTracker.allUnlocked ? MORETTI_THEORISE : MORETTI_STANDBY
+      graph = !this.gateTracker.allUnlocked
+        ? MORETTI_STANDBY
+        : this.theoryDone
+          ? MORETTI_WRAP
+          : MORETTI_THEORISE
     }
     if (graph === undefined) {
       return
@@ -1345,8 +1364,9 @@ export class Game {
       nodeId === THEORISE_LAST_NODE &&
       this.runner.lastEndReason === 'advance'
     ) {
-      this.completeScene()
-      return
+      // The theory is done, not the chapter. Play returns and the car becomes
+      // the exit. Cancelling on the last line leaves the theory open to retry.
+      this.theoryDone = true
     }
     this.controls.setWorldHidden(false)
     if (this.notebook.isOpen) {
@@ -1770,6 +1790,7 @@ export class Game {
     this.lastFootZ = this.player.position.z
     this.footstepDistance = 0
     this.sceneEnded = false
+    this.theoryDone = false
     this.examinedProps.clear()
     this.sceneManager.resetBaseline()
     this.interactionState = 'idle'
