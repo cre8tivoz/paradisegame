@@ -403,6 +403,9 @@ export function buildRoom1A(): Room1A {
   // === Hit proxies ===
 
   const hits: Record<string, Mesh> = {
+    // Crystal herself, over the legs and lower dress so the needle, tie and
+    // temple keep their own smaller proxies in front of it.
+    '1a.body': createHitProxy('1a.body', [0.58, 0.36, 0.78], [2.72, F + 0.58, 1.98], 1, group),
     '1a.needle': createHitProxy('1a.needle', [0.4, 0.3, 0.36], [3.23, F + 0.55, 1.7], 1, group),
     '1a.temple': createHitProxy('1a.temple', [0.34, 0.34, 0.36], [2.88, F + 0.72, 0.82], 1, group),
     '1a.sling': createHitProxy('1a.sling', [0.42, 0.34, 0.28], [3.1, F + 0.57, 1.36], 1, group),

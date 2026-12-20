@@ -107,6 +107,17 @@ const ROUTE_NODES: Readonly<Record<string, RouteNode>> = {
   verandahDoor: { x: 6.85, z: 1.05, y: FIRST_FLOOR, layer: 'upper' },
   deckTop: { x: 7.325, z: 6.55, y: FIRST_FLOOR, layer: 'upper' },
   stairsBottom: { x: STAIR_FOOT.x + 0.58, z: STAIR_FOOT.z, y: -0.15, layer: 'yard' },
+  kitchenDoor: { x: 1.0, z: 6.95, y: 0, layer: 'ground' },
+  kitchenDoorIn: { x: 2.4, z: 6.95, y: 0, layer: 'ground' },
+  kitchenFront: { x: 4.7, z: 6.95, y: 0, layer: 'ground' },
+  kitchenBack: { x: 4.9, z: 9.6, y: 0, layer: 'ground' },
+  backThreshold: { x: 5.05, z: 10.55, y: 0, layer: 'ground' },
+  backDoorOut: { x: 5.05, z: 11.6, y: -0.15, layer: 'yard' },
+  yardBack: { x: 5.05, z: 11.9, y: -0.15, layer: 'yard' },
+  yardMid: { x: 3.2, z: 15.0, y: -0.15, layer: 'yard' },
+  yardGate: { x: 1.45, z: 19.0, y: -0.15, layer: 'yard' },
+  yardShedSouth: { x: 11.7, z: 11.9, y: -0.15, layer: 'yard' },
+  yardShedEast: { x: 11.85, z: 8.05, y: -0.15, layer: 'yard' },
 }
 
 const ROUTE_EDGES: ReadonlyArray<readonly [string, string]> = [
@@ -114,6 +125,18 @@ const ROUTE_EDGES: ReadonlyArray<readonly [string, string]> = [
   ['frontIn', 'parlourHall'],
   ['frontIn', 'receptionHall'],
   ['frontIn', 'stairFoot'],
+  ['frontIn', 'kitchenDoor'],
+  ['kitchenDoor', 'kitchenDoorIn'],
+  ['kitchenDoorIn', 'kitchenFront'],
+  ['kitchenFront', 'kitchenBack'],
+  ['kitchenBack', 'backThreshold'],
+  ['backThreshold', 'backDoorOut'],
+  ['backDoorOut', 'yardBack'],
+  ['yardBack', 'yardMid'],
+  ['yardMid', 'yardGate'],
+  ['yardBack', 'yardShedSouth'],
+  ['yardShedSouth', 'yardShedEast'],
+  ['yardShedEast', 'stairsBottom'],
   ['parlourHall', 'parlourDoor'],
   ['parlourHall', 'receptionHall'],
   ['parlourDoor', 'parlourNorth'],
@@ -192,6 +215,8 @@ export class Game {
   private examineTimer = 0
   private tagInProgressId: string | null = null
   private readonly bagged = new Set<string>()
+  /** Non-evidence props Miller has examined. Files nothing; just seen. */
+  private readonly examinedProps = new Set<string>()
   private pendingBagDialogue: DialogueGraph | null = null
   private activeDialogueGraph: DialogueGraph | null = null
   private sceneEnded = false
@@ -490,13 +515,25 @@ export class Game {
 
     const F = FIRST_FLOOR
 
-    // Room 1A: six evidence objects and six look-only props.
+    // Room 1A: seven evidence objects, the body, and five look-only props.
     evidence('1a.needle', 'needle', room1a.hits['1a.needle']!, room1a.props.needle, [3.85, F, 1.7], 1.2, 1)
     evidence('1a.temple', 'temple', room1a.hits['1a.temple']!, room1a.props.temple, [3.88, F, 1.3], 1.3, 1)
     evidence('1a.sling', 'sling', room1a.hits['1a.sling']!, room1a.props.sling, [3.85, F, 1.36], 1.2, 1)
     evidence('1a.frame', 'frame', room1a.hits['1a.frame']!, room1a.props.frame, [5.15, F, 2.35], 1.1, 1)
     evidence('1a.sill', 'sill', room1a.hits['1a.sill']!, room1a.props.sill, [4.5, F, 0.55], 1.2, 1)
+    evidence('1a.note', 'note', room1a.hits['1a.note']!, room1a.props.note, [5.15, F, 3.65], 1.1, 1)
     evidence('1a.lighter', 'lighter', room1a.hits['1a.lighter']!, room1a.props.lighter, [4.5, F, 1.05], 1.2, 1)
+
+    // Crystal herself. Examine only: it files no evidence.
+    add('1a.body', {
+      object: room1a.props.needle,
+      proxy: room1a.hits['1a.body']!,
+      description: 'Crystal, on the bed.',
+      examine: 'Crystal. On her back, left arm out, head turned to the window.',
+      stand: new THREE.Vector3(3.85, F, 2.0),
+      range: 1.25,
+      storey: 1,
+    })
 
     add('1a.sash', {
       object: room1a.props.sash,
@@ -527,14 +564,6 @@ export class Game {
       proxy: room1a.hits['1a.magazines']!,
       description: 'A stack of magazines on the dresser.',
       stand: new THREE.Vector3(5.15, F, 3.05),
-      range: 1.1,
-      storey: 1,
-    })
-    add('1a.note', {
-      object: room1a.props.note,
-      proxy: room1a.hits['1a.note']!,
-      description: 'A sheet of paper on the dresser.',
-      stand: new THREE.Vector3(5.15, F, 3.65),
       range: 1.1,
       storey: 1,
     })
@@ -610,6 +639,38 @@ export class Game {
       range: 1.2,
       storey: 0,
     })
+    add('kitchen.sink', {
+      object: lodge.props.kitchenSink,
+      proxy: lodgeProxy('kitchen.sink', [0.64, 0.5, 0.8], [6.07, 1.1, 7.25]),
+      description: 'A chipped enamel sink. The tap drips.',
+      stand: new THREE.Vector3(4.9, 0, 7.25),
+      range: 1.5,
+      storey: 0,
+    })
+    add('kitchen.stove', {
+      object: lodge.props.kitchenStove,
+      proxy: lodgeProxy('kitchen.stove', [0.64, 0.4, 0.9], [6.05, 1.12, 8.8]),
+      description: 'An old electric stove, cold.',
+      stand: new THREE.Vector3(4.9, 0, 8.8),
+      range: 1.5,
+      storey: 0,
+    })
+    add('kitchen.table', {
+      object: lodge.props.kitchenTable,
+      proxy: lodgeProxy('kitchen.table', [1.3, 0.8, 1.1], [3.6, 0.4, 7.9]),
+      description: 'A kitchen table, wiped clean.',
+      stand: new THREE.Vector3(4.8, 0, 7.9),
+      range: 1.2,
+      storey: 0,
+    })
+    add('kitchen.fridge', {
+      object: lodge.props.kitchenFridge,
+      proxy: lodgeProxy('kitchen.fridge', [0.64, 1.55, 0.52], [6.07, 0.78, 10.2]),
+      description: 'A small fridge, humming.',
+      stand: new THREE.Vector3(4.9, 0, 9.9),
+      range: 1.3,
+      storey: 0,
+    })
     evidence(
       'lodge.diary',
       'diary',
@@ -654,11 +715,20 @@ export class Game {
     add('yard.shed', {
       object: yard.props.shed,
       proxy: yardProxy('yard.shed', [2.42, 2.2, 2.3], [9.585, 1.0, 8.8]),
-      description: 'A lean-to shed at the foot of the stairs.',
+      description: 'A chicken shed at the foot of the stairs.',
       stand: new THREE.Vector3(11.75, -0.15, 9.2),
       range: 1.3,
       storey: 0,
     })
+    evidence(
+      'yard.gate',
+      'gate',
+      yardProxy('yard.gate', [1.3, 1.7, 0.6], [1.45, 0.75, 20.35]),
+      yard.props.gate,
+      [1.45, -0.15, 19.0],
+      1.4,
+      0,
+    )
     add('yard.hoist', {
       object: yard.props.hoist,
       proxy: yardProxy('yard.hoist', [2.8, 2.1, 2.8], [-1.4, 0.9, 15.4]),
@@ -1180,6 +1250,13 @@ export class Game {
     if (entry.evidenceId !== undefined && !this.caseFile.has(entry.evidenceId)) {
       return 'Examine'
     }
+    if (
+      entry.evidenceId === undefined &&
+      entry.examine !== undefined &&
+      !this.examinedProps.has(entry.id)
+    ) {
+      return 'Examine'
+    }
     if (entry.taggable === true && entry.evidenceId !== undefined) {
       const examined = this.caseFile.has(entry.evidenceId)
       if (examined) {
@@ -1302,11 +1379,12 @@ export class Game {
   }
 
   private startExamine(entry: Interactable): void {
-    if (entry.evidenceId === undefined) {
-      return
-    }
-    const def = getEvidence(entry.evidenceId)
-    if (def === undefined || this.caseFile.has(def.id)) {
+    if (entry.evidenceId !== undefined) {
+      const def = getEvidence(entry.evidenceId)
+      if (def === undefined || this.caseFile.has(def.id)) {
+        return
+      }
+    } else if (entry.examine === undefined || this.examinedProps.has(entry.id)) {
       return
     }
     this.player.stop()
@@ -1321,17 +1399,24 @@ export class Game {
     const entry = this.examineEntry
     this.examineEntry = null
     this.examineTimer = 0
-    if (entry === null || entry.evidenceId === undefined) {
+    if (entry === null) {
       if (this.interactionState === 'acting') {
         this.interactionState = 'idle'
       }
       return
     }
-    const def = getEvidence(entry.evidenceId)
-    if (def !== undefined) {
-      // file is idempotent, and the acting state makes a double click impossible.
-      this.caseFile.file(def.id, entry.id)
-      this.hud.showExamine(entry.id, def.examine)
+    if (entry.evidenceId !== undefined) {
+      const def = getEvidence(entry.evidenceId)
+      if (def !== undefined) {
+        // file is idempotent, and the acting state makes a double click impossible.
+        this.caseFile.file(def.id, entry.id)
+        this.hud.showExamine(entry.id, def.examine)
+        emit('examine:complete', { objectId: entry.id })
+      }
+    } else if (entry.examine !== undefined) {
+      // A seen prop: show its line and remember it, but file no evidence.
+      this.examinedProps.add(entry.id)
+      this.hud.showExamine(entry.id, entry.examine)
       emit('examine:complete', { objectId: entry.id })
     }
     if (this.interactionState === 'acting') {
@@ -1685,6 +1770,7 @@ export class Game {
     this.lastFootZ = this.player.position.z
     this.footstepDistance = 0
     this.sceneEnded = false
+    this.examinedProps.clear()
     this.sceneManager.resetBaseline()
     this.interactionState = 'idle'
     this.controls.setWorldHidden(false)

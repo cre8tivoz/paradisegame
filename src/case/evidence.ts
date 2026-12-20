@@ -74,6 +74,14 @@ export const SCENE1_EVIDENCE: readonly EvidenceDef[] = [
     landsIn: ['S4'],
   },
   {
+    id: 'note',
+    label: 'Note',
+    look: 'A torn note on the dresser.',
+    examine: "A torn note. Fly out April 6th! Can't wait!",
+    landsIn: ['S2'],
+    image: 'note',
+  },
+  {
     id: 'lighter',
     label: 'Cigarette lighter',
     look: 'Cigarette lighter, crystals in the case.',
@@ -87,6 +95,13 @@ export const SCENE1_EVIDENCE: readonly EvidenceDef[] = [
     examine: 'meeting M for lunch - mahoneys 3pm Tuesday',
     landsIn: ['S2'],
     image: 'diary-page',
+  },
+  {
+    id: 'gate',
+    label: 'Back gate',
+    look: 'The back gate, standing open.',
+    examine: 'The bolt is drawn back. It was opened from the inside.',
+    landsIn: ['S2'],
   },
   {
     id: 'hammer',

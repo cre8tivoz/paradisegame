@@ -80,8 +80,8 @@ export const SCENE1_GATES: readonly GateDef[] = [
     id: 'room',
     n: 2,
     space: '1A, room',
-    beat: 'Sling, frame, sill',
-    isMet: (f) => f.filed('sling') && f.filed('frame') && f.filed('sill'),
+    beat: 'Sling, frame, sill, note',
+    isMet: (f) => f.filed('sling') && f.filed('frame') && f.filed('sill') && f.filed('note'),
   },
   {
     id: 'lighter',
@@ -115,8 +115,15 @@ export const SCENE1_GATES: readonly GateDef[] = [
     isMet: (f) => f.bagged('lodge.diary'),
   },
   {
-    id: 'hammer',
+    id: 'gate',
     n: 7,
+    space: 'Yard',
+    beat: 'Back gate found open',
+    isMet: (f) => f.filed('gate'),
+  },
+  {
+    id: 'hammer',
+    n: 8,
     space: 'Yard',
     beat: 'Hammer. Tag',
     isMet: (f) => f.bagged('yard.hammer'),

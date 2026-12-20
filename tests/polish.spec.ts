@@ -1068,7 +1068,7 @@ test('live diagnostics and deterministic test hooks', async ({ page }) => {
     complete: false,
     completedSceneId: null,
     score: 0,
-    targetScore: 8,
+    targetScore: 9,
     storey: 0,
     focusedId: null,
     inRange: false,
@@ -1077,7 +1077,7 @@ test('live diagnostics and deterministic test hooks', async ({ page }) => {
     filedCount: 0,
     gates: [],
     gateCount: 0,
-    targetGateCount: 8,
+    targetGateCount: 9,
     bagged: [],
     rosieStation: 'reception',
     morettiState: 'waiting',
@@ -1136,7 +1136,7 @@ test('live diagnostics and deterministic test hooks', async ({ page }) => {
   expect(gated.gates).toEqual(['entry'])
   expect(gated.score).toBe(1)
   expect(gated.gateCount).toBe(1)
-  expect(gated.total).toBe(8)
+  expect(gated.total).toBe(9)
   expect(gated.targetScore).toBe(gated.total)
   expect(gated.targetGateCount).toBe(gated.total)
 

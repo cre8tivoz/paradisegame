@@ -13,7 +13,7 @@ import {
 import { EXTERIOR, INTERIOR } from '../materials/palette.ts'
 import { neonPlate, tiled } from '../materials/textures.ts'
 import type { WalkableRegion } from './collision.ts'
-import { aabb, ceiling, elevation, floor, mat, raked, slab, tagStorey, unlit, walk, wall } from './kit.ts'
+import { aabb, ceiling, chamfered, elevation, floor, mat, raked, slab, tagStorey, unlit, walk, wall } from './kit.ts'
 import {
   FIRST_CEILING,
   FIRST_FLOOR,
@@ -86,6 +86,11 @@ export interface Lodge {
     readonly standardLamp: Object3D
     readonly commodore: Object3D
     readonly uniforms: Object3D
+    readonly kitchenSink: Object3D
+    readonly kitchenStove: Object3D
+    readonly kitchenTable: Object3D
+    readonly kitchenFridge: Object3D
+    readonly backDoor: Object3D
   }
   /** One tube in the sign is crook. Called once a frame with elapsed and delta seconds. */
   update(elapsed: number, delta: number, playerPos: Vector3): void
@@ -146,6 +151,22 @@ const RISE = FIRST / 18
 const GOING = 0.28
 const STAIR_Z0 = 5.2
 const STAIR_Z1 = STAIR_Z0 + TREADS * GOING
+
+// --- Kitchen ---
+
+/**
+ * The kitchen fills the back of the ground floor behind reception, from the
+ * hall passage wall to the right-hand exterior wall. The back door opens onto
+ * the yard, so Miller can come in from the shed after the back gate.
+ */
+const KITCHEN_X0 = HALL_X1
+const KITCHEN_X1 = RIGHT
+const KITCHEN_Z0 = ROOM_BACK
+const KITCHEN_Z1 = BACK
+/** Doorway from the hall passage into the kitchen. */
+const KITCHEN_DOOR = { z0: 6.55, z1: 7.7 } as const
+/** Doorway in the rear wall, out to the yard. */
+const BACK_DOOR = { x0: 4.55, x1: 5.55 } as const
 
 export function buildLodge(): Lodge {
   const group = new Group()
@@ -350,18 +371,20 @@ export function buildLodge(): Lodge {
   wall(group, solids, render, RIGHT, RIGHT + 0.25, FIRST, PARAPET, STAIR_Z0, BACK + 0.25, new Vector3(1, 0, 0), 1)
   // RIGHT wall front side: first storey
   wall(group, solids, render, RIGHT, RIGHT + 0.25, CEIL_FIRST, PARAPET, frontZ0, STAIR_Z0, new Vector3(1, 0, 0), 1)
-  // BACK wall: split into ground (0) and first (1)
-  wall(group, solids, render, LEFT - 0.25, RIGHT + 0.25, PATH - 0.4, FIRST, BACK, BACK + 0.25, new Vector3(0, 0, 1), 0)
+  // BACK wall: split into ground (0) and first (1). The ground storey has the
+  // kitchen's back door cut through it at BACK_DOOR.
+  wall(group, solids, render, LEFT - 0.25, BACK_DOOR.x0, PATH - 0.4, FIRST, BACK, BACK + 0.25, BACK_NORMAL, 0)
+  wall(group, solids, render, BACK_DOOR.x1, RIGHT + 0.25, PATH - 0.4, FIRST, BACK, BACK + 0.25, BACK_NORMAL, 0)
+  wall(group, solids, render, BACK_DOOR.x0, BACK_DOOR.x1, PATH - 0.4, GROUND, BACK, BACK + 0.25, BACK_NORMAL, 0)
+  wall(group, solids, render, BACK_DOOR.x0, BACK_DOOR.x1, GROUND + DOOR_H, FIRST, BACK, BACK + 0.25, BACK_NORMAL, 0)
   wall(group, solids, render, LEFT - 0.25, RIGHT + 0.25, FIRST, PARAPET, BACK, BACK + 0.25, new Vector3(0, 0, 1), 1)
 
   /*
    * Rear elevation. Applied windows, not cut.
    *
    * The yard looks straight at this wall and a blank thirteen metre slab is the
-   * biggest thing in it. Nothing is opened, though: the only way into the yard
-   * is down the external stairs, and that is what makes clocking them at gate 4
-   * worth anything. A back door here would hand the player a shortcut and take
-   * the beat away.
+   * biggest thing in it. The one real opening is the kitchen back door, which
+   * is how Miller comes back inside from the yard. The windows stay applied.
    */
   for (const x0 of [-5.0, -1.6, 3.2]) {
     const x1 = x0 + BAY_WIDTH
@@ -466,6 +489,139 @@ export function buildLodge(): Lodge {
   for (const x of [HALL_X0 + INT + 0.01, HALL_X1 - INT - 0.01]) {
     slab(group, timber, x - 0.02, x + 0.02, GROUND, GROUND + 0.16, FRONT, ROOM_BACK)
   }
+
+  // === Kitchen ===
+  // Back of the ground floor, behind reception. The back door opens onto the
+  // yard, so Miller can come in from the shed after the back gate.
+
+  const kitchenFloorMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    map: tiled('floorboards-oak', 2.4, 2.8),
+    roughness: 0.9,
+  })
+  const kitchenWall = mat(INTERIOR.nicotine, 0.95)
+  const steel = mat(0x9aa09c, 0.4, 0.5)
+  const enamel = mat(0xd9d2be, 0.55)
+  const dark = mat(0x1a1613, 0.9)
+
+  floor(group, kitchenFloorMat, KITCHEN_X0, KITCHEN_X1, GROUND - 0.09, GROUND + 0.005, KITCHEN_Z0, KITCHEN_Z1, 0).receiveShadow = true
+  walk(floors, 'floorboard', KITCHEN_X0, KITCHEN_X1, KITCHEN_Z0, KITCHEN_Z1, GROUND)
+  ceiling(group, nicotine, KITCHEN_X0 - INT, KITCHEN_X1, CEIL_GROUND, CEIL_GROUND + 0.09, KITCHEN_Z0, KITCHEN_Z1, 0)
+
+  // Hall-side wall, with the doorway from the passage.
+  wall(group, solids, kitchenWall, HALL_X1 - INT, HALL_X1, GROUND, CEIL_GROUND, KITCHEN_Z0 + INT, KITCHEN_DOOR.z0, new Vector3(1, 0, 0), 0)
+  wall(group, solids, kitchenWall, HALL_X1 - INT, HALL_X1, GROUND, CEIL_GROUND, KITCHEN_DOOR.z1, KITCHEN_Z1, new Vector3(1, 0, 0), 0)
+  wall(group, solids, kitchenWall, HALL_X1 - INT, HALL_X1, GROUND + DOOR_H, CEIL_GROUND, KITCHEN_DOOR.z0, KITCHEN_DOOR.z1, new Vector3(1, 0, 0), 0)
+
+  // Architrave round the kitchen doorway, both faces.
+  for (const x0 of [HALL_X1 - INT - 0.02, HALL_X1]) {
+    slab(group, timber, x0, x0 + 0.02, GROUND, GROUND + DOOR_H + 0.08, KITCHEN_DOOR.z0 - 0.07, KITCHEN_DOOR.z0)
+    slab(group, timber, x0, x0 + 0.02, GROUND, GROUND + DOOR_H + 0.08, KITCHEN_DOOR.z1, KITCHEN_DOOR.z1 + 0.07)
+    slab(group, timber, x0, x0 + 0.02, GROUND + DOOR_H, GROUND + DOOR_H + 0.08, KITCHEN_DOOR.z0, KITCHEN_DOOR.z1)
+  }
+
+  // Back door frame, threshold and the leaf standing open into the yard.
+  slab(group, timber, BACK_DOOR.x0 - 0.07, BACK_DOOR.x0, GROUND, GROUND + DOOR_H + 0.08, BACK - 0.03, BACK + 0.02)
+  slab(group, timber, BACK_DOOR.x1, BACK_DOOR.x1 + 0.07, GROUND, GROUND + DOOR_H + 0.08, BACK - 0.03, BACK + 0.02)
+  slab(group, timber, BACK_DOOR.x0, BACK_DOOR.x1, GROUND + DOOR_H, GROUND + DOOR_H + 0.08, BACK - 0.03, BACK + 0.02)
+  slab(group, timber, BACK_DOOR.x0, BACK_DOOR.x1, GROUND - 0.06, GROUND + 0.006, BACK - 0.02, BACK + 0.35)
+  walk(floors, 'floorboard', BACK_DOOR.x0, BACK_DOOR.x1, BACK - 0.05, BACK + 0.45, GROUND)
+
+  const backDoor = new Group()
+  backDoor.name = 'backDoor'
+  backDoor.position.set(BACK_DOOR.x0, GROUND, BACK + 0.06)
+  backDoor.rotation.y = -1.85
+  slab(backDoor, timber, 0.02, 1.0, 0.02, DOOR_H - 0.03, -0.025, 0.025)
+  slab(backDoor, timber, 0.1, 0.92, 0.18, 0.92, -0.045, -0.025)
+  slab(backDoor, timber, 0.1, 0.92, 1.12, 1.9, -0.045, -0.025)
+  slab(backDoor, brass, 0.86, 0.94, 0.98, 1.04, -0.05, 0.05)
+  group.add(backDoor)
+
+  // Counter along the right-hand wall, with the sink and stove set into it.
+  const kitchenCounter = new Group()
+  kitchenCounter.name = 'kitchenCounter'
+  group.add(kitchenCounter)
+  slab(kitchenCounter, timber, 5.78, 6.38, GROUND, GROUND + 0.86, 5.45, 9.85)
+  slab(kitchenCounter, enamel, 5.74, 6.4, GROUND + 0.86, GROUND + 0.92, 5.4, 9.9)
+  for (let z = 5.62; z < 9.7; z += 0.62) {
+    slab(kitchenCounter, mat(INTERIOR.timberDark, 0.8), 5.765, 5.78, GROUND + 0.1, GROUND + 0.78, z, z + 0.54)
+    const knob = chamfered(kitchenCounter, brass, 0.03, 0.05, 0.05, 0.008)
+    knob.position.set(5.75, GROUND + 0.62, z + 0.47)
+  }
+  solids.push(aabb(5.74, 6.4, GROUND, GROUND + 0.92, 5.4, 9.9))
+
+  const kitchenSink = new Group()
+  kitchenSink.name = 'kitchenSink'
+  group.add(kitchenSink)
+  slab(kitchenSink, steel, 5.86, 6.3, GROUND + 0.92, GROUND + 0.94, 6.9, 7.6)
+  slab(kitchenSink, dark, 5.92, 6.24, GROUND + 0.925, GROUND + 0.945, 6.97, 7.53)
+  slab(kitchenSink, steel, 6.02, 6.08, GROUND + 0.94, GROUND + 1.16, 7.2, 7.26)
+  slab(kitchenSink, steel, 5.98, 6.08, GROUND + 1.12, GROUND + 1.16, 7.2, 7.36)
+
+  const kitchenStove = new Group()
+  kitchenStove.name = 'kitchenStove'
+  group.add(kitchenStove)
+  slab(kitchenStove, mat(0x2a2622, 0.6, 0.2), 5.8, 6.36, GROUND + 0.92, GROUND + 0.94, 8.45, 9.15)
+  for (const [bx, bz] of [
+    [5.96, 8.62],
+    [6.2, 8.62],
+    [5.96, 8.98],
+    [6.2, 8.98],
+  ] as const) {
+    const burner = chamfered(kitchenStove, mat(0x11100f, 0.7), 0.16, 0.02, 0.16, 0.006)
+    burner.position.set(bx, GROUND + 0.95, bz)
+  }
+  slab(kitchenStove, mat(0x2a2622, 0.6, 0.2), 5.76, 5.78, GROUND + 0.16, GROUND + 0.72, 8.5, 9.1)
+  slab(kitchenStove, steel, 5.73, 5.76, GROUND + 0.66, GROUND + 0.7, 8.56, 9.04)
+
+  const kitchenFridge = new Group()
+  kitchenFridge.name = 'kitchenFridge'
+  group.add(kitchenFridge)
+  slab(kitchenFridge, mat(0xd8d2c2, 0.6), 5.78, 6.36, GROUND, GROUND + 1.55, 9.95, 10.45)
+  slab(kitchenFridge, mat(0xbdb7a8, 0.6), 5.76, 5.78, GROUND + 0.08, GROUND + 1.47, 9.99, 10.41)
+  slab(kitchenFridge, steel, 5.72, 5.76, GROUND + 0.9, GROUND + 1.3, 10.02, 10.06)
+  solids.push(aabb(5.74, 6.4, GROUND, GROUND + 1.55, 9.93, 10.47))
+
+  // Table and two chairs on the far side, clear of the door-to-door path.
+  const kitchenTable = new Group()
+  kitchenTable.name = 'kitchenTable'
+  group.add(kitchenTable)
+  slab(kitchenTable, timber, 3.0, 4.2, GROUND + 0.72, GROUND + 0.78, 7.4, 8.4)
+  for (const [tx, tz] of [
+    [3.08, 7.48],
+    [4.06, 7.48],
+    [3.08, 8.26],
+    [4.06, 8.26],
+  ] as const) {
+    slab(kitchenTable, timber, tx, tx + 0.06, GROUND, GROUND + 0.72, tz, tz + 0.06)
+  }
+  solids.push(aabb(2.95, 4.25, GROUND, GROUND + 0.78, 7.35, 8.45))
+  for (const [cx, cz, turn] of [
+    [3.3, 8.8, Math.PI],
+    [3.95, 8.8, Math.PI],
+  ] as const) {
+    const chair = new Group()
+    chair.position.set(cx, GROUND, cz)
+    chair.rotation.y = turn
+    kitchenTable.add(chair)
+    slab(chair, timber, -0.21, 0.21, 0.42, 0.47, -0.21, 0.21)
+    slab(chair, timber, -0.21, 0.21, 0.47, 0.95, -0.23, -0.17)
+    for (const [lx, lz] of [
+      [-0.18, -0.18],
+      [0.18, -0.18],
+      [-0.18, 0.18],
+      [0.18, 0.18],
+    ] as const) {
+      slab(chair, timber, lx - 0.025, lx + 0.025, 0, 0.42, lz - 0.025, lz + 0.025)
+    }
+    solids.push(aabb(cx - 0.24, cx + 0.24, GROUND, GROUND + 0.95, cz - 0.24, cz + 0.24))
+  }
+
+  // Pantry cupboard against the reception wall.
+  slab(group, timber, 1.98, 3.12, GROUND, GROUND + 1.9, KITCHEN_Z0 + INT, KITCHEN_Z0 + INT + 0.56)
+  slab(group, mat(INTERIOR.timberDark, 0.8), 2.04, 2.52, GROUND + 0.1, GROUND + 1.82, KITCHEN_Z0 + INT + 0.56, KITCHEN_Z0 + INT + 0.58)
+  slab(group, mat(INTERIOR.timberDark, 0.8), 2.58, 3.06, GROUND + 0.1, GROUND + 1.82, KITCHEN_Z0 + INT + 0.56, KITCHEN_Z0 + INT + 0.58)
+  solids.push(aabb(1.96, 3.14, GROUND, GROUND + 1.9, KITCHEN_Z0 + INT, KITCHEN_Z0 + INT + 0.6))
 
   // === Staircase ===
 
@@ -815,6 +971,11 @@ export function buildLodge(): Lodge {
       standardLamp,
       commodore,
       uniforms,
+      kitchenSink,
+      kitchenStove,
+      kitchenTable,
+      kitchenFridge,
+      backDoor,
     },
     update(elapsed: number, delta: number, playerPos: Vector3): void {
       const t = elapsed + flickerPhase

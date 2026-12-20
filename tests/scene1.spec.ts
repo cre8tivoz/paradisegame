@@ -38,8 +38,10 @@ const CATALOGUE = [
   'sling',
   'frame',
   'sill',
+  'note',
   'lighter',
   'diary',
+  'gate',
   'hammer',
 ] as const
 
@@ -77,6 +79,12 @@ const EVIDENCE = [
     examine: 'Faint partial, toe pointing out.',
   },
   {
+    id: 'note',
+    objectId: '1a.note',
+    look: 'A torn note on the dresser.',
+    examine: "A torn note. Fly out April 6th! Can't wait!",
+  },
+  {
     id: 'lighter',
     objectId: '1a.lighter',
     look: 'Cigarette lighter, crystals in the case.',
@@ -87,6 +95,12 @@ const EVIDENCE = [
     objectId: 'lodge.diary',
     look: 'Notebook on the parlour table.',
     examine: 'meeting M for lunch - mahoneys 3pm Tuesday',
+  },
+  {
+    id: 'gate',
+    objectId: 'yard.gate',
+    look: 'The back gate, standing open.',
+    examine: 'The bolt is drawn back. It was opened from the inside.',
   },
   {
     id: 'hammer',
@@ -109,6 +123,12 @@ const SCENERY_LOOK = {
   'lodge.parlour-table': 'A table in the parlour.',
   'lodge.tv': 'An old CRT television.',
   'lodge.lamp': 'A standard lamp.',
+  'kitchen.sink': 'A chipped enamel sink. The tap drips.',
+  'kitchen.stove': 'An old electric stove, cold.',
+  'kitchen.table': 'A kitchen table, wiped clean.',
+  'kitchen.fridge': 'A small fridge, humming.',
+  'yard.shed': 'A chicken shed at the foot of the stairs.',
+  'yard.hoist': 'A Hills hoist, arms bare.',
 } as const
 
 const FOLEY_IDS = [
@@ -130,7 +150,6 @@ const LOOK_ONLY_IDS = [
   '1a.wardrobe',
   '1a.drawer',
   '1a.magazines',
-  '1a.note',
   '1a.map',
   'lodge.desk',
   'lodge.ashtray',
@@ -139,6 +158,10 @@ const LOOK_ONLY_IDS = [
   'lodge.tv',
   'lodge.lamp',
   'lodge.commodore',
+  'kitchen.sink',
+  'kitchen.stove',
+  'kitchen.table',
+  'kitchen.fridge',
   'yard.shed',
   'yard.hoist',
 ] as const
@@ -455,7 +478,7 @@ async function expectAllGates(page: Page) {
     const g = (window as WindowWithExtras).__GAME__
     return [...g.gateTracker.unlocked] as string[]
   })
-  expect(gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary', 'hammer'])
+  expect(gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary', 'gate', 'hammer'])
 }
 
 async function installEventLog(page: Page): Promise<void> {
@@ -552,9 +575,9 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(initial.filedCount).toBe(0)
   expect(initial.gates).toEqual([])
   expect(initial.gateCount).toBe(0)
-  expect(initial.targetGateCount).toBe(8)
+  expect(initial.targetGateCount).toBe(9)
   expect(initial.score).toBe(0)
-  expect(initial.targetScore).toBe(8)
+  expect(initial.targetScore).toBe(9)
   expect(initial.bagged).toEqual([])
   expect(initial.inRange).toBe(false)
   expect(initial.focusedId).toBeNull()
@@ -618,8 +641,8 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(d.gateCount).toBe(1)
   expect(d.score).toBe(1)
   expect(d.score).toBe(d.gateCount)
-  expect(d.targetScore).toBe(8)
-  expect(d.targetGateCount).toBe(8)
+  expect(d.targetScore).toBe(9)
+  expect(d.targetGateCount).toBe(9)
   expect(d.storey).toBe(0)
   expect(d.completedSceneId).toBeNull()
 
@@ -715,16 +738,35 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(d.rosieStation).toBe('parlour')
   expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.rosieMoved)).toBe(true)
 
+  // Crystal herself: an examine beat that files no evidence.
+  await clickTarget(page, '1a.body')
+  await expectLookLine(page, 'Crystal, on the bed.')
+  await expectActionLabel(page, 'Examine')
+  await pressKey(page, 'e')
+  d = await getDiagnostics(page)
+  expect(d.interactionState).toBe('acting')
+  await pressKey(page, 'e')
+  const bodyExamine = await stepUntil(page, 'examineDone')
+  expect(bodyExamine.ok, `examine body: ${JSON.stringify(bodyExamine)}`).toBe(true)
+  expect(bodyExamine.state).toBe('inRange')
+  d = await getDiagnostics(page)
+  expect(d.evidence).toEqual([])
+  expect(d.filedCount).toBe(0)
+  expect(d.gates).toEqual(['entry'])
+  await expectLookLine(page, 'Crystal. On her back, left arm out, head turned to the window.', true)
+  await expectActionLabel(page, 'Look')
+
   // Step 3: Room 1A clues in catalogue order. Each clue files once.
   const expectedGatesByIndex = [
     ['entry'],
     ['entry', 'body'],
     ['entry', 'body'],
     ['entry', 'body'],
+    ['entry', 'body'],
     ['entry', 'body', 'room'],
     ['entry', 'body', 'room', 'lighter'],
   ]
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = 0; i < 7; i += 1) {
     const clue = EVIDENCE[i]!
     await clickTarget(page, clue.objectId)
     await expectLookLine(page, clue.look)
@@ -781,7 +823,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(d.gateCount).toBe(5)
   await pressKey(page, 'e')
   d = await getDiagnostics(page)
-  expect(d.evidence).toHaveLength(6)
+  expect(d.evidence).toHaveLength(7)
   expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs'])
   expect((await eventPayloads(page, 'look:enter')).filter((payload) => payload.objectId === 'verandah.stairs')).toHaveLength(1)
 
@@ -809,7 +851,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
 
   // Look-only parlour scenery files nothing and opens no gate.
   const parlourSceneryState = {
-    evidence: CATALOGUE.slice(0, 6),
+    evidence: CATALOGUE.slice(0, 7),
     gates: ['entry', 'body', 'room', 'lighter', 'stairs'],
     bagged: [],
   }
@@ -833,7 +875,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   d = await getDiagnostics(page)
   expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie'])
   expect(d.gateCount).toBe(6)
-  expect(d.evidence).toHaveLength(6)
+  expect(d.evidence).toHaveLength(7)
   await pressKey(page, 'Escape')
   await expectDialogueClosed(page)
   d = await getDiagnostics(page)
@@ -881,19 +923,19 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
 
   // Step 6: diary. Examine first; Tag appears only after examine.
   await clickTarget(page, 'lodge.diary')
-  await expectLookLine(page, EVIDENCE[6].look)
+  await expectLookLine(page, EVIDENCE[7].look)
   await expectActionLabel(page, 'Examine')
   await pressKey(page, 'e')
   await pressKey(page, 'e')
   let result = await stepUntil(page, 'examineDone')
   expect(result.ok, `examine diary: ${JSON.stringify(result)}`).toBe(true)
   d = await getDiagnostics(page)
-  expect(d.evidence).toEqual([...CATALOGUE.slice(0, 7)])
-  expect(d.filedCount).toBe(7)
+  expect(d.evidence).toEqual([...CATALOGUE.slice(0, 8)])
+  expect(d.filedCount).toBe(8)
   expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie'])
   expect(d.bagged).toEqual([])
   expect(d.complete).toBe(false)
-  await expectLookLine(page, EVIDENCE[6].examine, true)
+  await expectLookLine(page, EVIDENCE[7].examine, true)
   await expectActionLabel(page, 'Tag')
   expect(await page.evaluate(() => typeof (window as WindowWithExtras).__GAME__.moretti.sendTo)).toBe('function')
   const diaryBeforeTag = await page.evaluate(() => {
@@ -951,7 +993,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary'])
   expect(d.gateCount).toBe(7)
   expect(await eventPayloads(page, 'tag:bagged')).toEqual([{ objectId: 'lodge.diary' }])
-  expect(d.evidence).toEqual([...CATALOGUE.slice(0, 7)])
+  expect(d.evidence).toEqual([...CATALOGUE.slice(0, 8)])
   expect(d.complete).toBe(false)
   expect(d.dialogue).toEqual({ active: true, graphId: 'moretti.bag.diary', nodeId: 'bagged' })
   await expectDialogueOpen(page, 'moretti.bag.diary', 'bagged')
@@ -1032,8 +1074,34 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(d.storey).toBe(0)
   expect(Math.abs(d.player.position.y + 0.15)).toBeLessThan(0.2)
 
+  // Step 7b: the back gate, standing open. It files evidence, not a bag.
+  for (const [x, z] of [
+    [5.0, 13.0],
+    [2.0, 17.0],
+    [1.45, 19.0],
+  ] as const) {
+    walk = await floorClick(page, x, z)
+    expectArrived(walk, x, z)
+  }
+  await clickTarget(page, 'yard.gate')
+  await expectLookLine(page, EVIDENCE[8].look)
+  await expectActionLabel(page, 'Examine')
+  await pressKey(page, 'e')
+  await pressKey(page, 'e')
+  result = await stepUntil(page, 'examineDone')
+  expect(result.ok, `examine gate: ${JSON.stringify(result)}`).toBe(true)
+  d = await getDiagnostics(page)
+  expect(d.evidence).toEqual([...CATALOGUE.slice(0, 9)])
+  expect(d.filedCount).toBe(9)
+  expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary', 'gate'])
+  expect(d.gateCount).toBe(8)
+  expect(d.bagged).toEqual(['lodge.diary'])
+  expect(d.complete).toBe(false)
+  await expectLookLine(page, EVIDENCE[8].examine, true)
+  await expectActionLabel(page, 'Look')
+
   await clickTarget(page, 'yard.hammer')
-  await expectLookLine(page, EVIDENCE[7].look)
+  await expectLookLine(page, EVIDENCE[9].look)
   await expectActionLabel(page, 'Examine')
   await pressKey(page, 'e')
   await pressKey(page, 'e')
@@ -1041,11 +1109,11 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(result.ok, `examine hammer: ${JSON.stringify(result)}`).toBe(true)
   d = await getDiagnostics(page)
   expect(d.evidence).toEqual([...CATALOGUE])
-  expect(d.filedCount).toBe(8)
-  expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary'])
+  expect(d.filedCount).toBe(10)
+  expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary', 'gate'])
   expect(d.bagged).toEqual(['lodge.diary'])
   expect(d.complete).toBe(false)
-  await expectLookLine(page, EVIDENCE[7].examine, true)
+  await expectLookLine(page, EVIDENCE[9].examine, true)
   await expectActionLabel(page, 'Tag')
   expect(await page.evaluate(() => {
     const entry = (window as WindowWithExtras).__GAME__.registry.get('yard.hammer')
@@ -1067,7 +1135,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   await tick(page, 4)
   d = await getDiagnostics(page)
   expect(d.bagged).toEqual(['lodge.diary'])
-  expect(d.gates).toHaveLength(7)
+  expect(d.gates).toHaveLength(8)
   expect(d.dialogue.active).toBe(false)
   expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.tagInProgressId)).toBe('yard.hammer')
   expect(await eventPayloads(page, 'tag:requested')).toEqual([
@@ -1093,10 +1161,10 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
     { objectId: 'yard.hammer' },
   ])
   await expectAllGates(page)
-  expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary', 'hammer'])
-  expect(d.gateCount).toBe(8)
+  expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary', 'gate', 'hammer'])
+  expect(d.gateCount).toBe(9)
   expect(d.evidence).toEqual([...CATALOGUE])
-  expect(d.filedCount).toBe(8)
+  expect(d.filedCount).toBe(10)
   expect(d.complete).toBe(false)
   expect(d.dialogue).toEqual({ active: true, graphId: 'moretti.bag.hammer', nodeId: 'bagged' })
   await expectDialogueOpen(page, 'moretti.bag.hammer', 'bagged')
@@ -1128,7 +1196,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   await expectDialogueClosed(page)
   d = await getDiagnostics(page)
   expect(d.bagged).toEqual(['lodge.diary', 'yard.hammer'])
-  expect(d.gates).toHaveLength(8)
+  expect(d.gates).toHaveLength(9)
   expect(d.complete).toBe(false)
 
   // Step 8b: all gates open. Theory wait branch returns to play without ending.
@@ -1227,7 +1295,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(d.completedSceneId).toBeNull()
   expect(d.interactionState).toBe('idle')
   expect(d.evidence).toEqual([...CATALOGUE])
-  expect(d.gates).toHaveLength(8)
+  expect(d.gates).toHaveLength(9)
   expect((await page.evaluate(() => (window as WindowWithExtras).__GAME__.runner.lastEndReason))).toBe('cancel')
   await expect(page.locator('.scene-fade')).not.toHaveClass(/is-out/)
   expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBeNull()
@@ -1282,17 +1350,20 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
     { gateId: 'stairs' },
     { gateId: 'rosie' },
     { gateId: 'diary' },
+    { gateId: 'gate' },
     { gateId: 'hammer' },
   ])
   expect(await eventPayloads(page, 'evidence:filed')).toEqual(
     EVIDENCE.map((entry) => ({ evidenceId: entry.id, sourceObject: entry.objectId })),
   )
-  expect(await eventPayloads(page, 'examine:start')).toEqual(
-    EVIDENCE.map((entry) => ({ objectId: entry.objectId })),
-  )
-  expect(await eventPayloads(page, 'examine:complete')).toEqual(
-    EVIDENCE.map((entry) => ({ objectId: entry.objectId })),
-  )
+  expect(await eventPayloads(page, 'examine:start')).toEqual([
+    { objectId: '1a.body' },
+    ...EVIDENCE.map((entry) => ({ objectId: entry.objectId })),
+  ])
+  expect(await eventPayloads(page, 'examine:complete')).toEqual([
+    { objectId: '1a.body' },
+    ...EVIDENCE.map((entry) => ({ objectId: entry.objectId })),
+  ])
   expect(await eventPayloads(page, 'tag:requested')).toEqual([
     { objectId: 'lodge.diary' },
     { objectId: 'yard.hammer' },
@@ -1324,7 +1395,9 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
     'lodge.parlour-table',
     'verandah.stairs',
     'lodge.diary',
+    'yard.gate',
     'yard.hammer',
+    '1a.body',
   ]) {
     expect(lookExits).toContainEqual({ objectId: id })
   }
@@ -1332,13 +1405,13 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   d = await getDiagnostics(page)
   expect(d.complete).toBe(true)
   expect(d.completedSceneId).toBe('scene1')
-  expect(d.score).toBe(8)
+  expect(d.score).toBe(9)
   expect(d.score).toBe(d.gateCount)
-  expect(d.targetScore).toBe(8)
+  expect(d.targetScore).toBe(9)
   expect(d.targetScore).toBe(d.targetGateCount)
-  expect(d.gateCount).toBe(8)
-  expect(d.targetGateCount).toBe(8)
-  expect(d.filedCount).toBe(8)
+  expect(d.gateCount).toBe(9)
+  expect(d.targetGateCount).toBe(9)
+  expect(d.filedCount).toBe(10)
   expect(d.inRange).toBe(false)
   const unlock = await waitForAudioUnlock(page)
   if (unlock.state === 'unavailable') {
@@ -1350,9 +1423,9 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
     expect(unlock.state, `AudioContext did not start (${unlock.error ?? 'no error'})`).toBe('running')
     expect(d.audioUnlocked).toBe(true)
   }
-  expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.gateTracker.total)).toBe(8)
+  expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.gateTracker.total)).toBe(9)
   expect(d.evidence).toEqual([...CATALOGUE])
-  expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary', 'hammer'])
+  expect(d.gates).toEqual(['entry', 'body', 'room', 'lighter', 'stairs', 'rosie', 'diary', 'gate', 'hammer'])
   expect(d.bagged).toEqual(['lodge.diary', 'yard.hammer'])
   expect(d.dialogue).toEqual({ active: false, graphId: null, nodeId: null })
   expect(d.notebookOpen).toBe(false)
@@ -1425,7 +1498,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(d.focusedId).toBeNull()
   expect(d.interactionState).toBe('blocked')
   expect(d.evidence).toEqual([...CATALOGUE])
-  expect(d.gates).toHaveLength(8)
+  expect(d.gates).toHaveLength(9)
   expect(d.player.position.x).toBeCloseTo(beforeLock.x, 5)
   expect(d.player.position.y).toBeCloseTo(beforeLock.y, 5)
   expect(d.player.position.z).toBeCloseTo(beforeLock.z, 5)
@@ -1541,7 +1614,7 @@ async function playScene1ToEnding(page: Page): Promise<void> {
     expectArrived(walk, x, z)
   }
   // Exercise a different Room 1A clue order: the gates must not lock the room.
-  const clues = [...EVIDENCE.slice(0, 6)].reverse()
+  const clues = [...EVIDENCE.slice(0, 7)].reverse()
   for (const clue of clues) {
     await clickTarget(page, clue.objectId)
     await pressKey(page, 'e')
@@ -1624,6 +1697,19 @@ async function playScene1ToEnding(page: Page): Promise<void> {
     expectArrived(walk, x, z)
   }
 
+  for (const [x, z] of [
+    [5.0, 13.0],
+    [2.0, 17.0],
+    [1.45, 19.0],
+  ] as const) {
+    walk = await floorClick(page, x, z)
+    expectArrived(walk, x, z)
+  }
+  await clickTarget(page, 'yard.gate')
+  await pressKey(page, 'e')
+  result = await stepUntil(page, 'examineDone')
+  expect(result.ok, `examine gate: ${JSON.stringify(result)}`).toBe(true)
+
   await clickTarget(page, 'yard.hammer')
   await pressKey(page, 'e')
   result = await stepUntil(page, 'examineDone')
@@ -1635,6 +1721,7 @@ async function playScene1ToEnding(page: Page): Promise<void> {
   await expectDialogueClosed(page)
 
   // Moretti is off screen from the yard, so walk back into the hall first.
+  // The way in is the kitchen back door.
   walk = await floorClick(page, 0, 3)
   expectArrived(walk, 0, 3)
 
@@ -1700,14 +1787,15 @@ test('Scene 1: blocked storage still finishes the scene', async ({ page }) => {
   const d = await getDiagnostics(page)
   expect(d.complete).toBe(true)
   expect(d.completedSceneId).toBe('scene1')
-  expect(d.score).toBe(8)
-  expect(d.gateCount).toBe(8)
-  expect(d.filedCount).toBe(8)
+  expect(d.score).toBe(9)
+  expect(d.gateCount).toBe(9)
+  expect(d.filedCount).toBe(10)
   expect(d.evidence).toEqual([...CATALOGUE])
   expect([...d.gates].sort()).toEqual([
     'body',
     'diary',
     'entry',
+    'gate',
     'hammer',
     'lighter',
     'room',
