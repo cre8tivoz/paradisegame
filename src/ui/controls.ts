@@ -6,7 +6,7 @@
  * keyboard focus. The zoom buttons only show on touch screens.
  */
 
-export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk' | 'Get in'
+export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk' | 'Get in' | 'Search'
 
 export interface ControlCallbacks {
   onAction: () => void
@@ -28,6 +28,7 @@ export class ActionControls {
   private actionLabel: ActionLabel | null = null
   private worldHidden = false
   private notebookOpen = false
+  private chapterMode = false
 
   constructor(hudRoot: HTMLElement, callbacks: ControlCallbacks) {
     this.hudRoot = hudRoot
@@ -99,8 +100,15 @@ export class ActionControls {
   setWorldHidden(hidden: boolean): void {
     this.worldHidden = hidden
     this.actionButton.hidden = hidden || this.actionLabel === null
-    this.notebookButton.hidden = hidden
+    this.notebookButton.hidden = hidden || this.chapterMode
     this.zoomControls.hidden = hidden || this.notebookOpen
+  }
+
+  /** Chapter 2 has no notebook and no scene 1 HUD controls. */
+  setChapterMode(on: boolean): void {
+    this.chapterMode = on
+    this.notebookButton.hidden = this.worldHidden || this.chapterMode
+    this.refreshHint()
   }
 
   setNotebookOpen(open: boolean): void {
@@ -117,7 +125,9 @@ export class ActionControls {
     this.hudRoot.classList.toggle('is-touch', touch)
     this.hint.textContent = touch
       ? 'Tap floor to move · Tap a thing to look · Drag to orbit · Pinch to zoom · Tap the action button'
-      : 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · E act · N notebook'
+      : this.chapterMode
+        ? 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · E act'
+        : 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · E act · N notebook'
   }
 
   private makeZoomButton(

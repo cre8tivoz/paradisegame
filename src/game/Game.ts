@@ -10,7 +10,8 @@ import { createHitProxy } from '../world/hitProxy.ts'
 import { BoxCollisionSolver } from '../world/collision.ts'
 import type { WalkableRegion } from '../world/collision.ts'
 import { Player } from '../player/player.ts'
-import type { Billboard } from '../sprites/billboard.ts'
+import { Billboard } from '../sprites/billboard.ts'
+import { Chapter2Opening } from '../chapter2/Chapter2Opening.ts'
 import { EXTERIOR } from '../materials/palette.ts'
 import { PLAYER } from '../core/config.ts'
 import { emit, on } from '../core/events.ts'
@@ -227,6 +228,9 @@ export class Game {
   /** True once the theory has played to its last line. Unlocks the car exit. */
   private theoryDone = false
   private sceneEnded = false
+  /** Chapter 2 opening, mounted after the scene 1 ending fade. */
+  private chapter2: Chapter2Opening | null = null
+  private chapter2Starting = false
   private rosieMoved = false
   private frameCount = 0
   private disposed = false
@@ -250,6 +254,20 @@ export class Game {
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.ctrlKey || event.metaKey || event.altKey) {
+      return
+    }
+    // DialoguePanel handles its own keys first and prevents their default. Do
+    // not let the same keydown close a record or fire an action on the frame a
+    // conversation ends.
+    if (event.defaultPrevented) {
+      return
+    }
+    if (this.chapter2 !== null) {
+      // DialoguePanel owns keys while a conversation is open.
+      if (this.runner.isActive) {
+        return
+      }
+      this.chapter2.handleKeyDown(event)
       return
     }
     if (this.sceneEnded) {
@@ -387,7 +405,7 @@ export class Game {
     this.hudRoot.className = 'hud'
     document.body.appendChild(this.hudRoot)
 
-    this.hud = new Hud(this.hudRoot, (objectId) => this.registry.get(objectId)?.description)
+    this.hud = new Hud(this.hudRoot, (objectId) => this.chapter2?.describe(objectId) ?? this.registry.get(objectId)?.description)
     this.panel = new DialoguePanel(this.hudRoot, this.runner)
     this.notebook = new Notebook(this.hudRoot, this.caseFile)
     this.soundControls = new SoundControls(this.hudRoot, {
@@ -403,18 +421,30 @@ export class Game {
         this.toggleNotebook()
       },
       onZoomIn: () => {
-        if (!this.isWorldBlocked()) this.iso.zoomIn()
+        if (this.chapter2 !== null) {
+          this.chapter2.zoomIn()
+        } else if (!this.isWorldBlocked()) {
+          this.iso.zoomIn()
+        }
       },
       onZoomOut: () => {
-        if (!this.isWorldBlocked()) this.iso.zoomOut()
+        if (this.chapter2 !== null) {
+          this.chapter2.zoomOut()
+        } else if (!this.isWorldBlocked()) {
+          this.iso.zoomOut()
+        }
       },
     })
 
     this.caseFile.clear()
     this.gateTracker = new GateTracker(this.caseFile)
-    this.sceneManager = new SceneManager(this.hudRoot, {
-      listIds: () => this.caseFile.listIds(),
-    })
+    this.sceneManager = new SceneManager(
+      this.hudRoot,
+      { listIds: () => this.caseFile.listIds() },
+      () => {
+        void this.enterChapter2()
+      },
+    )
     this.titleCard = new TitleCard(document.body)
 
     this.unsubscribes.push(
@@ -1288,10 +1318,18 @@ export class Game {
   }
 
   private updateAction(): void {
+    if (this.chapter2 !== null) {
+      this.chapter2.refreshAction()
+      return
+    }
     this.controls.setAction(this.currentActionLabel())
   }
 
   private runAction(): void {
+    if (this.chapter2 !== null) {
+      this.chapter2.runAction()
+      return
+    }
     if (this.isWorldBlocked() || this.selected === null || this.interactionState !== 'inRange') {
       return
     }
@@ -1359,6 +1397,13 @@ export class Game {
   private handleDialogueEnd(nodeId: string): void {
     const ended = this.activeDialogueGraph
     this.activeDialogueGraph = null
+    if (this.chapter2 !== null) {
+      this.controls.setWorldHidden(false)
+      this.chapter2.handleDialogueEnd(ended?.id ?? null, nodeId, this.runner.lastEndReason)
+      this.updateAction()
+      this.publishDiagnostics()
+      return
+    }
     if (
       ended?.id === MORETTI_THEORISE.id &&
       nodeId === THEORISE_LAST_NODE &&
@@ -1560,9 +1605,88 @@ export class Game {
     this.renderer.domElement.focus({ preventScroll: true })
   }
 
+  // === Chapter 2 opening ===
+
+  /**
+   * Mount the St Kilda Police Station opening behind the ending fade. The
+   * fade then lifts to show the room and the intro conversation.
+   */
+  private async enterChapter2(): Promise<void> {
+    if (this.chapter2 !== null || this.chapter2Starting || this.disposed) {
+      return
+    }
+    this.chapter2Starting = true
+    try {
+      const [miller, moretti] = await Promise.all([
+        Billboard.create('miller', { height: 1.85, scale: 1 }),
+        Billboard.create('moretti', { height: 1.82, scale: 1 }),
+      ])
+      if (this.disposed || this.chapter2 !== null) {
+        return
+      }
+      const chapter2 = new Chapter2Opening(miller, moretti, {
+        hudRoot: this.hudRoot,
+        controls: this.controls,
+        runner: this.runner,
+        startDialogue: (graph) => {
+          this.startDialogue(graph)
+        },
+      })
+      this.chapter2 = chapter2
+      ;(window as unknown as { __CHAPTER2__?: unknown }).__CHAPTER2__ = chapter2
+      this.renderer.domElement.style.display = 'none'
+      this.hudRoot.classList.add('is-chapter2')
+      this.controls.setChapterMode(true)
+      if (!this.runner.isActive) {
+        this.controls.setWorldHidden(false)
+      }
+      this.controls.setNotebookOpen(false)
+      this.soundControls.setHidden(true)
+      this.sceneManager.revealNextScene()
+      this.updateAction()
+      this.publishDiagnostics()
+    } catch (err) {
+      console.error('Chapter 2 failed to start', err)
+    } finally {
+      this.chapter2Starting = false
+    }
+  }
+
+  private teardownChapter2(): void {
+    if (this.chapter2 === null) {
+      return
+    }
+    this.chapter2.dispose()
+    this.chapter2 = null
+    this.renderer.domElement.style.display = ''
+    this.hudRoot.classList.remove('is-chapter2')
+    this.controls.setChapterMode(false)
+    delete (window as unknown as { __CHAPTER2__?: unknown }).__CHAPTER2__
+  }
+
+  /** Test hook: skip the ending fade and mount the Chapter 2 opening now. */
+  startChapter2ForTest(): void {
+    if (this.chapter2 !== null) {
+      return
+    }
+    this.titleCard.skip()
+    if (!this.sceneEnded) {
+      this.completeScene()
+    }
+    this.sceneManager.settleFade()
+    void this.enterChapter2()
+  }
+
   // === Frame ===
 
   private update(delta: number, elapsed: number): void {
+    if (this.chapter2 !== null) {
+      this.frameCount += 1
+      this.elapsedTime = elapsed
+      this.chapter2.update(delta, elapsed)
+      this.publishDiagnostics()
+      return
+    }
     if (this.pausedForScreenshot) {
       this.render()
       return
@@ -1699,6 +1823,8 @@ export class Game {
       elapsed: this.elapsedTime,
       complete: this.sceneManager.isComplete,
       completedSceneId: this.sceneManager.isComplete ? this.sceneManager.currentId : null,
+      chapter: this.chapter2 === null ? 'scene1' : 'chapter2',
+      chapter2: this.chapter2?.debugState() ?? null,
       score: gates.length,
       targetScore: targetGates,
       player: {
@@ -1775,6 +1901,7 @@ export class Game {
     if (this.notebook.isOpen) {
       this.closeNotebook()
     }
+    this.teardownChapter2()
     if (this.runner.isActive) {
       this.runner.cancel()
     }
@@ -1855,6 +1982,9 @@ export class Game {
       settleTitleCard: () => {
         this.settleTitleCard()
       },
+      startChapter2: () => {
+        this.startChapter2ForTest()
+      },
     }
   }
 
@@ -1881,6 +2011,7 @@ export class Game {
     window.removeEventListener('pointerdown', this.handleAudioGesture, true)
     window.removeEventListener('keydown', this.handleAudioGesture, true)
     this.pointer.dispose()
+    this.teardownChapter2()
     for (const off of this.unsubscribes) {
       off()
     }

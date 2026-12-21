@@ -1,0 +1,879 @@
+import * as THREE from 'three'
+import { PLAYER } from '../core/config.ts'
+import { emit } from '../core/events.ts'
+import type { DialogueEndReason, DialogueRunner } from '../dialogue/runner.ts'
+import type { DialogueGraph } from '../dialogue/graph.ts'
+import {
+  CHAPTER2_INTRO,
+  CHAPTER2_MORETTI_WAIT,
+  CHAPTER2_MORETTI_WRAP,
+  CHAPTER2_SEARCH_CRYSTAL,
+  CHAPTER2_SEARCH_RAKOV,
+} from '../dialogue/graphs/chapter2.ts'
+import type { ActionControls, ActionLabel } from '../ui/controls.ts'
+import { InteractableRegistry, distanceToProxy, type Interactable } from '../game/interactables.ts'
+import { PointerControl } from '../game/pointer.ts'
+import { Player } from '../player/player.ts'
+import type { Billboard } from '../sprites/billboard.ts'
+import { IsoCamera } from '../systems/iso-camera.ts'
+import { BoxCollisionSolver } from '../world/collision.ts'
+import { createHitProxy } from '../world/hitProxy.ts'
+import { buildPoliceStation, type PoliceStation } from '../world/police-station.ts'
+
+/**
+ * Chapter 2 opening, at St Kilda Police Station after hours.
+ *
+ * The room is its own small diorama with its own WebGL renderer, camera,
+ * collision and hit registry. It borrows the running game's HUD, action button,
+ * dialogue panel and dialogue runner so the controls, focus flow and text
+ * styling stay identical across the chapter boundary.
+ */
+
+export interface Chapter2Deps {
+  readonly hudRoot: HTMLElement
+  readonly controls: ActionControls
+  readonly runner: DialogueRunner
+  readonly startDialogue: (graph: DialogueGraph) => void
+}
+
+type InteractionState = 'idle' | 'walking' | 'inRange'
+type DialogueKind = 'intro' | 'crystal' | 'rakov' | 'morettiWait' | 'morettiWrap'
+
+const DIALOGUE_KIND_BY_GRAPH: Readonly<Record<string, DialogueKind>> = {
+  [CHAPTER2_INTRO.id]: 'intro',
+  [CHAPTER2_SEARCH_CRYSTAL.id]: 'crystal',
+  [CHAPTER2_SEARCH_RAKOV.id]: 'rakov',
+  [CHAPTER2_MORETTI_WAIT.id]: 'morettiWait',
+  [CHAPTER2_MORETTI_WRAP.id]: 'morettiWrap',
+}
+
+const MORETTI_POSITION = new THREE.Vector3(3.12, 0, 1.3)
+const MORETTI_FACING = 2.58
+
+export class Chapter2Opening {
+  readonly isActive = true
+  readonly registry = new InteractableRegistry()
+  readonly station: PoliceStation
+  readonly player: Player
+  readonly iso: IsoCamera
+  readonly renderer: THREE.WebGLRenderer
+  readonly moretti: Billboard
+
+  private readonly scene = new THREE.Scene()
+  private readonly deps: Chapter2Deps
+  private readonly solver: BoxCollisionSolver
+  private readonly pointer: PointerControl
+  private readonly canvas: HTMLCanvasElement
+  private readonly locationEl: HTMLDivElement
+  private readonly recordEl: HTMLDivElement
+  private readonly recordClose: HTMLButtonElement
+  private readonly raycaster = new THREE.Raycaster()
+  private readonly tmpPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+  private readonly tmpHit = new THREE.Vector3()
+  private readonly tmpBox = new THREE.Box3()
+  private readonly tmpCenter = new THREE.Vector3()
+  private readonly tmpRoutePoint = new THREE.Vector3()
+  private route: Array<{ x: number; z: number }> = []
+
+  private selected: Interactable | null = null
+  private lookId: string | null = null
+  private state: InteractionState = 'idle'
+  private stageValue: 0 | 1 | 2 = 0
+  private introDone = false
+  private openingDone = false
+  private recordOpen = false
+  private pendingDialogue: DialogueKind | null = null
+  private lastActionLabel: ActionLabel | null = null
+  private frameCount = 0
+  private disposed = false
+
+  constructor(miller: Billboard, moretti: Billboard, deps: Chapter2Deps) {
+    this.deps = deps
+    this.moretti = moretti
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true })
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.setSize(window.innerWidth, window.innerHeight)
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFShadowMap
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.05
+    renderer.domElement.id = 'chapter2-canvas'
+    renderer.domElement.tabIndex = -1
+    document.body.appendChild(renderer.domElement)
+    this.renderer = renderer
+    this.canvas = renderer.domElement
+    this.scene.background = new THREE.Color(0x0a1015)
+
+    // Lights: cool overhead fluorescent key, soft fill, a green wash from the
+    // tube that is the only thing lighting the desk from the front.
+    const key = new THREE.DirectionalLight(0xdbe8f2, 2.25)
+    key.position.set(3.5, 7.5, -3)
+    key.castShadow = true
+    key.shadow.mapSize.set(1024, 1024)
+    key.shadow.camera.left = -8
+    key.shadow.camera.right = 8
+    key.shadow.camera.top = 8
+    key.shadow.camera.bottom = -8
+    key.shadow.bias = -0.0006
+    this.scene.add(key)
+    const fill = new THREE.DirectionalLight(0xffe4bc, 0.55)
+    fill.position.set(-4, 3, 5)
+    this.scene.add(fill)
+    this.scene.add(new THREE.AmbientLight(0xb8c9d2, 0.72))
+    this.scene.add(new THREE.HemisphereLight(0xd4e0ea, 0x4c4a3e, 0.8))
+
+    const aspect = window.innerWidth / window.innerHeight
+    const distance = Math.min(34, 13.5 * Math.max(1, 0.72 / aspect))
+    this.iso = new IsoCamera(aspect, {
+      azimuth: Math.PI,
+      polar: Math.PI * 0.3,
+      distance,
+      target: new THREE.Vector3(0, 0.85, 0.45),
+      minDistance: 7,
+      maxDistance: 34,
+      azimuthClamp: [Math.PI * 0.72, Math.PI * 1.28],
+      polarClamp: [Math.PI * 0.14, Math.PI * 0.42],
+    })
+    this.iso.apply()
+
+    this.station = buildPoliceStation()
+    this.scene.add(this.station.group)
+
+    this.player = new Player(miller)
+    this.scene.add(this.player.root)
+    moretti.facing = MORETTI_FACING
+    moretti.setPosition(MORETTI_POSITION.x, MORETTI_POSITION.y, MORETTI_POSITION.z)
+    this.scene.add(moretti.root)
+
+    const solids = [...this.station.solids, new THREE.Box3(
+      new THREE.Vector3(MORETTI_POSITION.x - 0.28, 0, MORETTI_POSITION.z - 0.28),
+      new THREE.Vector3(MORETTI_POSITION.x + 0.28, 1.82, MORETTI_POSITION.z + 0.28),
+    )]
+    this.solver = new BoxCollisionSolver(solids, this.station.floors)
+    this.player.setSolver(this.solver)
+    this.player.spawn(this.station.spawn.x, this.station.spawn.y, this.station.spawn.z, this.station.spawnYaw)
+
+    this.registerInteractables()
+
+    this.pointer = new PointerControl(this.canvas, this.iso, {
+      onClick: (clientX, clientY) => {
+        this.handleClick(clientX, clientY)
+      },
+      onHover: (clientX, clientY) => {
+        this.handleHover(clientX, clientY)
+      },
+      onHoverEnd: () => {
+        this.canvas.style.cursor = 'default'
+      },
+      onPrimaryDown: () => {},
+      isBlocked: () => this.isBlocked(),
+    })
+
+    // Location caption, quiet and out of the way.
+    this.locationEl = document.createElement('div')
+    this.locationEl.className = 'c2-location'
+    this.locationEl.innerHTML = '<span>St Kilda Police Station</span><span>26 February 1994</span>'
+    deps.hudRoot.appendChild(this.locationEl)
+
+    // Record printout overlay: the payoff of the opening.
+    this.recordEl = document.createElement('div')
+    this.recordEl.className = 'c2-record'
+    this.recordEl.setAttribute('role', 'dialog')
+    this.recordEl.setAttribute('aria-label', 'V. Rakov criminal record')
+    this.recordEl.setAttribute('aria-hidden', 'true')
+    this.recordEl.inert = true
+    this.recordEl.innerHTML = `
+      <div class="c2-record-sheet">
+        <p class="c2-record-kicker">Victoria Police &mdash; Criminal Record</p>
+        <div class="c2-record-body">
+          <figure class="c2-record-photo">
+            <img src="/textures/victor-record.jpg" alt="V. Rakov, 1993" width="1024" height="1024" />
+            <figcaption>V. Rakov &middot; 1993</figcaption>
+          </figure>
+          <dl class="c2-record-fields">
+            <div><dt>Name</dt><dd>Victor Rakov</dd></div>
+            <div><dt>Born</dt><dd>1946</dd></div>
+            <div><dt>Record</dt><dd>Assault. Armed robbery.</dd></div>
+            <div><dt>Released</dt><dd>1993</dd></div>
+            <div><dt>Associate</dt><dd>Crystal. Complaint withdrawn, 1993.</dd></div>
+          </dl>
+        </div>
+        <button type="button" class="c2-record-close" id="c2-record-close">Close record</button>
+      </div>
+    `
+    deps.hudRoot.appendChild(this.recordEl)
+    const closeButton = this.recordEl.querySelector<HTMLButtonElement>('#c2-record-close')
+    if (closeButton === null) {
+      throw new Error('Chapter 2 record overlay is missing its close button')
+    }
+    this.recordClose = closeButton
+    this.recordClose.addEventListener('click', this.handleRecordClose)
+
+    window.addEventListener('resize', this.handleResize)
+
+    // The opening starts with Moretti bringing Miller up to speed.
+    this.stageValue = 0
+    this.station.setTerminalStage(0)
+    this.startPending(CHAPTER2_INTRO, 'intro')
+    this.syncAction()
+  }
+
+  get isRecordOpen(): boolean {
+    return this.recordOpen
+  }
+
+  get currentStage(): 0 | 1 | 2 {
+    return this.stageValue
+  }
+
+  describe(objectId: string): string | undefined {
+    return this.registry.get(objectId)?.description
+  }
+
+  handleKeyDown(event: KeyboardEvent): void {
+    if (this.deps.runner.isActive) {
+      return
+    }
+    if (this.recordOpen) {
+      if (event.code === 'Escape' || event.code === 'KeyE' || event.code === 'Enter' || event.code === 'Space') {
+        event.preventDefault()
+        this.closeRecord()
+      }
+      return
+    }
+    if (event.code === 'KeyE') {
+      event.preventDefault()
+      this.runAction()
+      return
+    }
+    if (event.code === 'Escape' && this.selected !== null) {
+      event.preventDefault()
+      this.player.stop()
+      this.cancelSelection()
+    }
+  }
+
+  handleDialogueEnd(graphId: string | null, _nodeId: string, reason: DialogueEndReason | undefined): void {
+    const kind = graphId === null ? undefined : DIALOGUE_KIND_BY_GRAPH[graphId]
+    if (kind === undefined || kind !== this.pendingDialogue) {
+      this.pendingDialogue = null
+      this.syncAction()
+      return
+    }
+    this.pendingDialogue = null
+    const finished = reason === 'advance'
+    if (kind === 'intro') {
+      this.introDone = true
+    } else if (kind === 'crystal' && finished) {
+      this.setStage(1)
+    } else if (kind === 'rakov' && finished) {
+      this.setStage(2)
+      this.openingDone = true
+      this.openRecord()
+    }
+    this.syncAction()
+  }
+
+  refreshAction(): void {
+    const label = this.currentActionLabel()
+    this.lastActionLabel = label
+    this.deps.controls.setAction(label)
+  }
+
+  zoomIn(): void {
+    if (this.recordOpen) return
+    this.iso.zoomIn()
+  }
+
+  zoomOut(): void {
+    if (this.recordOpen) return
+    this.iso.zoomOut()
+  }
+
+  project(x: number, y: number, z: number): { x: number; y: number } {
+    this.iso.camera.updateMatrixWorld()
+    const v = new THREE.Vector3(x, y, z).project(this.iso.camera)
+    const rect = this.canvas.getBoundingClientRect()
+    return {
+      x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-v.y * 0.5 + 0.5) * rect.height,
+    }
+  }
+
+  debugState(): Chapter2Diagnostics {
+    return {
+      active: true,
+      stage: this.stageValue,
+      introDone: this.introDone,
+      openingDone: this.openingDone,
+      recordOpen: this.recordOpen,
+      selectedId: this.selected?.id ?? null,
+      interactionState: this.state,
+      frame: this.frameCount,
+      player: {
+        x: this.player.position.x,
+        y: this.player.position.y,
+        z: this.player.position.z,
+      },
+      dialogue: {
+        active: this.deps.runner.isActive,
+        graphId: this.deps.runner.graphId ?? null,
+        nodeId: this.deps.runner.current?.id ?? null,
+      },
+    }
+  }
+
+  update(delta: number, elapsed: number): void {
+    if (this.disposed) {
+      return
+    }
+    this.frameCount += 1
+    this.player.cameraYaw = this.iso.yaw
+    this.station.update(elapsed)
+    this.player.update(delta)
+    this.updateWalk()
+    this.moretti.update(this.iso.yaw)
+    this.iso.setTarget(0, 0.85, 0.45)
+    this.iso.apply()
+    this.renderer.render(this.scene, this.iso.camera)
+    this.syncAction()
+  }
+
+  dispose(): void {
+    if (this.disposed) {
+      return
+    }
+    this.disposed = true
+    window.removeEventListener('resize', this.handleResize)
+    this.pointer.dispose()
+    this.recordClose.removeEventListener('click', this.handleRecordClose)
+    this.locationEl.remove()
+    this.recordEl.remove()
+    this.renderer.dispose()
+    this.canvas.remove()
+  }
+
+  // --- Interactables ---
+
+  private registerInteractables(): void {
+    const add = (
+      id: string,
+      object: THREE.Object3D,
+      proxy: THREE.Object3D,
+      description: string,
+      stand: readonly [number, number, number],
+      range: number,
+    ): Interactable => {
+      const entry: Interactable = {
+        id,
+        object,
+        proxy,
+        description,
+        standPoint: new THREE.Vector3(stand[0], stand[1], stand[2]),
+        range,
+        storey: 0,
+        active: true,
+        npc: id === 'ps.moretti' ? 'moretti' : undefined,
+        dynamicStand: true,
+      }
+      this.registry.add(entry)
+      return entry
+    }
+
+    const proxy = (
+      id: string,
+      size: readonly [number, number, number],
+      position: readonly [number, number, number],
+      parent: THREE.Object3D = this.station.group,
+    ): THREE.Mesh => createHitProxy(id, size, position, 0, parent)
+
+    add(
+      'ps.terminal',
+      this.station.props.terminal,
+      proxy('ps.terminal', [0.98, 0.95, 0.66], [1.12, 1.15, 2.18]),
+      'A police terminal, green text on a black screen.',
+      [0.55, 0, 1.26],
+      1.45,
+    )
+    add(
+      'ps.moretti',
+      this.moretti.root,
+      createHitProxy('ps.moretti', [0.95, 2.05, 0.95], [0, 1.02, 0], 0, this.moretti.root),
+      'Constable Moretti, at the next desk.',
+      [2.48, 0, 0.62],
+      2.0,
+    )
+    add(
+      'ps.files',
+      this.station.props.files,
+      proxy('ps.files', [0.62, 1.46, 1.9], [-4.86, 0.7, 1.35]),
+      'Filing cabinets along the wall, drawers shut.',
+      [-4.12, 0, 1.35],
+      1.35,
+    )
+    add(
+      'ps.board',
+      this.station.props.board,
+      proxy('ps.board', [1.74, 1.08, 0.24], [-1.35, 1.98, 3.67]),
+      'A noticeboard, mostly memos.',
+      [-1.35, 0, 3.02],
+      1.25,
+    )
+    add(
+      'ps.window',
+      this.station.props.window,
+      proxy('ps.window', [1.72, 1.42, 0.24], [-3.55, 1.97, 3.67]),
+      'A sash window. The blinds are shut against the night.',
+      [-3.55, 0, 3.02],
+      1.35,
+    )
+    add(
+      'ps.printer',
+      this.station.props.printer,
+      proxy('ps.printer', [0.96, 0.76, 0.62], [4.0, 1.0, 3.25]),
+      'A dot matrix printer, idle.',
+      [3.98, 0, 2.38],
+      1.4,
+    )
+    add(
+      'ps.clock',
+      this.station.props.clock,
+      proxy('ps.clock', [0.66, 0.66, 0.24], [0.42, 2.58, 3.65]),
+      'A station clock. Nearly ten.',
+      [0.42, 0, 3.02],
+      1.3,
+    )
+  }
+
+  private setStage(stage: 0 | 1 | 2): void {
+    this.stageValue = stage
+    this.station.setTerminalStage(stage)
+    const terminal = this.registry.get('ps.terminal')
+    if (terminal !== undefined) {
+      terminal.description =
+        stage === 0
+          ? 'A police terminal, green text on a black screen.'
+          : stage === 1
+            ? 'The terminal is pulling V. Rakov’s record.'
+            : 'V. Rakov’s record is on the screen. A 1993 charge sheet and a photograph.'
+    }
+    if (this.lookId === 'ps.terminal') {
+      emit('look:enter', { objectId: 'ps.terminal' })
+    }
+  }
+
+  // --- Selection and walking ---
+
+  private isBlocked(): boolean {
+    return this.recordOpen || this.deps.runner.isActive || !this.introDone
+  }
+
+  private setRay(clientX: number, clientY: number): void {
+    const rect = this.canvas.getBoundingClientRect()
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1
+    const ny = -((clientY - rect.top) / rect.height) * 2 + 1
+    this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.iso.camera)
+  }
+
+  private pickEntryAt(clientX: number, clientY: number): Interactable | undefined {
+    this.setRay(clientX, clientY)
+    const proxies = this.registry.activeProxies(0)
+    if (proxies.length === 0) {
+      return undefined
+    }
+    const hits = this.raycaster.intersectObjects(proxies, false)
+    if (hits.length === 0) {
+      return undefined
+    }
+    return this.registry.fromProxy(hits[0]!.object)
+  }
+
+  private pickFloorAt(clientX: number, clientY: number): THREE.Vector3 | null {
+    this.setRay(clientX, clientY)
+    const hit = this.raycaster.ray.intersectPlane(this.tmpPlane, this.tmpHit)
+    if (hit === null) {
+      return null
+    }
+    if (hit.x < -4.95 || hit.x > 4.95 || hit.z < -3.0 || hit.z > 3.25) {
+      return null
+    }
+    const point = hit.clone()
+    if (!this.solver.isClear(point, PLAYER.radius)) {
+      return null
+    }
+    return point
+  }
+
+  private handleClick(clientX: number, clientY: number): void {
+    if (this.isBlocked()) {
+      return
+    }
+    const entry = this.pickEntryAt(clientX, clientY)
+    if (entry !== undefined) {
+      this.selectEntry(entry)
+      return
+    }
+    const floorPoint = this.pickFloorAt(clientX, clientY)
+    if (floorPoint === null) {
+      return
+    }
+    this.player.stop()
+    this.cancelSelection()
+    const route = this.buildRoute(floorPoint.x, floorPoint.z)
+    if (route.length === 0) {
+      this.state = 'idle'
+      this.syncAction()
+      return
+    }
+    this.route = route.slice(1)
+    this.player.moveTo(route[0]!.x, route[0]!.z)
+    this.state = 'walking'
+    this.syncAction()
+  }
+
+  private handleHover(clientX: number, clientY: number): void {
+    if (this.isBlocked()) {
+      this.canvas.style.cursor = 'default'
+      return
+    }
+    this.canvas.style.cursor = this.pickEntryAt(clientX, clientY) !== undefined ? 'pointer' : 'default'
+  }
+
+  private clearLook(): void {
+    if (this.lookId !== null) {
+      emit('look:exit', { objectId: this.lookId })
+      this.lookId = null
+    }
+  }
+
+  private cancelSelection(): void {
+    this.clearLook()
+    this.selected = null
+    this.route = []
+    if (this.state === 'inRange') {
+      this.state = 'idle'
+    }
+    this.syncAction()
+  }
+
+  private selectEntry(entry: Interactable): void {
+    if (!entry.active) {
+      return
+    }
+    this.player.stop()
+    this.clearLook()
+    this.selected = entry
+    this.route = []
+    const stand = entry.standPoint
+    const gap = Math.hypot(this.player.position.x - stand.x, this.player.position.z - stand.z)
+    if (gap < 0.12) {
+      this.arriveAtSelected()
+      return
+    }
+    const route = this.buildRoute(stand.x, stand.z)
+    if (route.length === 0) {
+      this.player.moveTo(stand.x, stand.z)
+    } else {
+      this.route = route.slice(1)
+      this.player.moveTo(route[0]!.x, route[0]!.z)
+    }
+    this.state = 'walking'
+    this.syncAction()
+  }
+
+  private updateWalk(): void {
+    if (this.state !== 'walking' || this.player.isMoving) {
+      return
+    }
+    const next = this.route.shift()
+    if (next !== undefined) {
+      this.player.moveTo(next.x, next.z)
+      return
+    }
+    if (this.selected !== null) {
+      this.arriveAtSelected()
+    } else {
+      this.state = 'idle'
+      this.syncAction()
+    }
+  }
+
+  // --- Routing ---
+
+  /** Straight walk with body radius, staying on the squad-room floor. */
+  private straightReachable(fromX: number, fromZ: number, toX: number, toZ: number): boolean {
+    const dx = toX - fromX
+    const dz = toZ - fromZ
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.08))
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps
+      const x = fromX + dx * t
+      const z = fromZ + dz * t
+      this.tmpRoutePoint.set(x, 0, z)
+      if (this.solver.groundAt(x, z, 0) === undefined) {
+        return false
+      }
+      if (!this.solver.isClear(this.tmpRoutePoint, PLAYER.radius)) {
+        return false
+      }
+    }
+    return true
+  }
+
+  /**
+   * Shortest walkable polyline across the room, simplified to waypoints. A
+   * straight line is used when clear; otherwise a small grid search routes
+   * around the desk, chairs and cabinets like the lodge's hub route.
+   */
+  private buildRoute(targetX: number, targetZ: number): Array<{ x: number; z: number }> {
+    const startX = this.player.position.x
+    const startZ = this.player.position.z
+    if (Math.hypot(targetX - startX, targetZ - startZ) < 0.05) {
+      return []
+    }
+    if (this.straightReachable(startX, startZ, targetX, targetZ)) {
+      return [{ x: targetX, z: targetZ }]
+    }
+
+    const step = 0.2
+    const minX = -4.9
+    const minZ = -3.0
+    const cols = Math.round((4.9 - minX) / step) + 1
+    const rows = Math.round((3.32 - minZ) / step) + 1
+    const total = cols * rows
+    const cells = new Uint8Array(total)
+    const clearance = PLAYER.radius + 0.04
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const x = minX + c * step
+        const z = minZ + r * step
+        this.tmpRoutePoint.set(x, 0, z)
+        if (this.solver.groundAt(x, z, 0) === undefined) continue
+        if (this.solver.isClear(this.tmpRoutePoint, clearance)) {
+          cells[r * cols + c] = 1
+        }
+      }
+    }
+    const nearestCell = (x: number, z: number): number => {
+      let best = -1
+      let bestDist = Infinity
+      for (let r = 0; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          if (cells[r * cols + c] === 0) continue
+          const dx = minX + c * step - x
+          const dz = minZ + r * step - z
+          const dist = dx * dx + dz * dz
+          if (dist < bestDist) {
+            bestDist = dist
+            best = r * cols + c
+          }
+        }
+      }
+      return best
+    }
+    const startCell = nearestCell(startX, startZ)
+    const targetCell = nearestCell(targetX, targetZ)
+    if (startCell === -1 || targetCell === -1) {
+      return [{ x: targetX, z: targetZ }]
+    }
+
+    const parent = new Int32Array(total).fill(-1)
+    const queue = new Int32Array(total)
+    let head = 0
+    let tail = 0
+    queue[tail++] = startCell
+    parent[startCell] = startCell
+    while (head < tail && parent[targetCell] === -1) {
+      const current = queue[head++]!
+      const cr = Math.floor(current / cols)
+      const cc = current % cols
+      const neighbours: Array<[number, number]> = [
+        [cr + 1, cc],
+        [cr - 1, cc],
+        [cr, cc + 1],
+        [cr, cc - 1],
+      ]
+      for (const [nr, nc] of neighbours) {
+        if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue
+        const ni = nr * cols + nc
+        if (cells[ni] === 0 || parent[ni] !== -1) continue
+        parent[ni] = current
+        queue[tail++] = ni
+      }
+    }
+    if (parent[targetCell] === -1) {
+      return [{ x: targetX, z: targetZ }]
+    }
+
+    const raw: Array<{ x: number; z: number }> = [{ x: targetX, z: targetZ }]
+    let cursor = targetCell
+    while (cursor !== startCell) {
+      const r = Math.floor(cursor / cols)
+      const c = cursor % cols
+      raw.push({ x: minX + c * step, z: minZ + r * step })
+      cursor = parent[cursor]!
+    }
+    raw.reverse()
+
+    const points: Array<{ x: number; z: number }> = []
+    let fromX = startX
+    let fromZ = startZ
+    while (raw.length > 0) {
+      let chosen = 0
+      for (let i = raw.length - 1; i >= 0; i -= 1) {
+        if (this.straightReachable(fromX, fromZ, raw[i]!.x, raw[i]!.z)) {
+          chosen = i
+          break
+        }
+      }
+      const next = raw[chosen]!
+      raw.splice(0, chosen + 1)
+      points.push(next)
+      fromX = next.x
+      fromZ = next.z
+    }
+    return points
+  }
+
+  private arriveAtSelected(): void {
+    const entry = this.selected
+    if (entry === null) {
+      this.state = 'idle'
+      this.syncAction()
+      return
+    }
+    this.player.stop()
+    const inRange =
+      Math.abs(this.player.position.y - entry.standPoint.y) < 1.0 &&
+      distanceToProxy(this.player.position, entry.proxy) <= entry.range
+    if (!inRange) {
+      this.cancelSelection()
+      return
+    }
+    this.tmpBox.setFromObject(entry.proxy)
+    this.tmpBox.getCenter(this.tmpCenter)
+    const dx = this.tmpCenter.x - this.player.position.x
+    const dz = this.tmpCenter.z - this.player.position.z
+    if (Math.hypot(dx, dz) > 1e-3) {
+      this.player.facing = Math.atan2(dx, dz)
+      this.player.billboard.facing = this.player.facing
+    }
+    this.state = 'inRange'
+    this.lookId = entry.id
+    emit('look:enter', { objectId: entry.id })
+    this.syncAction()
+  }
+
+  // --- Actions ---
+
+  private currentActionLabel(): ActionLabel | null {
+    if (this.recordOpen || this.deps.runner.isActive) {
+      return null
+    }
+    const entry = this.selected
+    if (entry === null || this.state !== 'inRange') {
+      return null
+    }
+    if (entry.id === 'ps.moretti') {
+      return 'Talk'
+    }
+    if (entry.id === 'ps.terminal' && this.stageValue < 2) {
+      return 'Search'
+    }
+    return 'Look'
+  }
+
+  private syncAction(): void {
+    const label = this.currentActionLabel()
+    if (label !== this.lastActionLabel) {
+      this.lastActionLabel = label
+      this.deps.controls.setAction(label)
+    }
+  }
+
+  runAction(): void {
+    if (this.isBlocked()) {
+      return
+    }
+    const entry = this.selected
+    const label = this.currentActionLabel()
+    if (entry === null || this.state !== 'inRange' || label === null) {
+      return
+    }
+    if (entry.id === 'ps.moretti' && label === 'Talk') {
+      this.startPending(
+        this.stageValue === 2 ? CHAPTER2_MORETTI_WRAP : CHAPTER2_MORETTI_WAIT,
+        this.stageValue === 2 ? 'morettiWrap' : 'morettiWait',
+      )
+      return
+    }
+    if (entry.id === 'ps.terminal' && label === 'Search') {
+      if (this.stageValue === 0) {
+        this.startPending(CHAPTER2_SEARCH_CRYSTAL, 'crystal')
+      } else {
+        this.startPending(CHAPTER2_SEARCH_RAKOV, 'rakov')
+      }
+      return
+    }
+    if (label === 'Look') {
+      emit('look:enter', { objectId: entry.id })
+    }
+  }
+
+  private startPending(graph: DialogueGraph, kind: DialogueKind): void {
+    this.pendingDialogue = kind
+    this.deps.startDialogue(graph)
+  }
+
+  // --- Record overlay ---
+
+  private readonly handleRecordClose = (): void => {
+    this.closeRecord()
+  }
+
+  private openRecord(): void {
+    if (this.recordOpen) {
+      return
+    }
+    this.recordOpen = true
+    this.recordEl.classList.add('is-open')
+    this.recordEl.setAttribute('aria-hidden', 'false')
+    this.recordEl.inert = false
+    this.deps.controls.setWorldHidden(true)
+    this.clearLook()
+    this.syncAction()
+    // Do not focus the Close button here: this runs on the same Space keydown
+    // that closed the last dialogue line, and focus would let the keyup press
+    // the button and dismiss the record straight away.
+  }
+
+  private closeRecord(): void {
+    if (!this.recordOpen) {
+      return
+    }
+    this.recordOpen = false
+    this.recordEl.classList.remove('is-open')
+    this.recordEl.setAttribute('aria-hidden', 'true')
+    this.recordEl.inert = true
+    this.deps.controls.setWorldHidden(false)
+    if (this.selected !== null && this.state === 'inRange') {
+      this.lookId = this.selected.id
+      emit('look:enter', { objectId: this.selected.id })
+    }
+    this.syncAction()
+    this.canvas.focus({ preventScroll: true })
+  }
+
+  private readonly handleResize = (): void => {
+    const aspect = window.innerWidth / window.innerHeight
+    this.iso.resize(aspect)
+    this.renderer.setSize(window.innerWidth, window.innerHeight)
+  }
+
+  // Test hook: close the record overlay without a click.
+  closeRecordForTest(): void {
+    this.closeRecord()
+  }
+}

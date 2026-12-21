@@ -6,6 +6,17 @@ interface Diagnostics {
   elapsed: number
   complete: boolean
   completedSceneId: string | null
+  chapter: 'scene1' | 'chapter2'
+  chapter2: {
+    active: boolean
+    stage: 0 | 1 | 2
+    introDone: boolean
+    openingDone: boolean
+    recordOpen: boolean
+    selectedId: string | null
+    interactionState: string
+    dialogue: { active: boolean; graphId: string | null; nodeId: string | null }
+  } | null
   score: number
   targetScore: number
   player: { position: { x: number; y: number; z: number }; speed: number; surface: string }
@@ -305,8 +316,8 @@ async function stepUntil(page: Page, mode: StepMode, arg: string | null = null, 
   }, { mode, arg, maxSteps })
 }
 
-async function clickTarget(page: Page, id: string) {
-  const point = await page.evaluate((id) => {
+async function findClickPoint(page: Page, id: string) {
+  return page.evaluate((id) => {
     const win = window as WindowWithExtras
     const g = win.__GAME__
     if (!g) return { ok: false as const, reason: 'missing-game' }
@@ -346,6 +357,19 @@ async function clickTarget(page: Page, id: string) {
       focusedId: g.selected?.id ?? null,
     }
   }, id)
+}
+
+async function clickTarget(page: Page, id: string) {
+  let point = await findClickPoint(page, id)
+  // Narrow portrait screens crop the far side of the yard. Tap the touch
+  // zoom-out button (a real control a phone player uses) until the target is
+  // on screen and pickable.
+  for (let attempt = 0; !point.ok && attempt < 4; attempt += 1) {
+    const zoomOut = page.locator('#zoom-out')
+    if (!(await zoomOut.isVisible().catch(() => false))) break
+    await zoomOut.click()
+    point = await findClickPoint(page, id)
+  }
   expect(point.ok, `click point for ${id}: ${JSON.stringify(point)}`).toBe(true)
   if (!point.ok) throw new Error(`No click point for ${id}`)
 
@@ -1398,133 +1422,83 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   await pressKey(page, 'e')
   await pressKey(page, 'Space')
 
-  const writes = await page.evaluate(() => (window as WindowWithExtras).__saveWrites ?? [])
-  expect(writes).toHaveLength(1)
-  expect(writes[0]).toBe(EXPECTED_SAVE_JSON)
-  expect(JSON.parse(writes[0]!)).toEqual(EXPECTED_SAVE)
-  expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBe(EXPECTED_SAVE_JSON)
-
-  // Event wiring: one exact event per filed clue, examine, tag, gate and ending.
-  expect(await eventPayloads(page, 'scene:complete')).toEqual([{ id: 'scene1' }])
-  expect(await eventPayloads(page, 'gate:unlocked')).toEqual([
-    { gateId: 'entry' },
-    { gateId: 'body' },
-    { gateId: 'room' },
-    { gateId: 'lighter' },
-    { gateId: 'stairs' },
-    { gateId: 'gate' },
-    { gateId: 'hammer' },
-    { gateId: 'rosie' },
-    { gateId: 'diary' },
-  ])
-  const evidenceObjectId = (id: string): string => {
-    const entry = EVIDENCE.find((item) => item.id === id)
-    if (entry === undefined) throw new Error(`missing evidence ${id}`)
-    return entry.objectId
-  }
-  expect(await eventPayloads(page, 'evidence:filed')).toEqual(
-    FILED_ORDER.map((id) => ({ evidenceId: id, sourceObject: evidenceObjectId(id) })),
-  )
-  expect(await eventPayloads(page, 'examine:start')).toEqual([
-    { objectId: '1a.body' },
-    ...FILED_ORDER.map((id) => ({ objectId: evidenceObjectId(id) })),
-  ])
-  expect(await eventPayloads(page, 'examine:complete')).toEqual([
-    { objectId: '1a.body' },
-    ...FILED_ORDER.map((id) => ({ objectId: evidenceObjectId(id) })),
-  ])
-  expect(await eventPayloads(page, 'tag:requested')).toEqual([
-    { objectId: 'yard.hammer' },
-    { objectId: 'lodge.diary' },
-  ])
-  expect(await eventPayloads(page, 'tag:bagged')).toEqual([
-    { objectId: 'yard.hammer' },
-    { objectId: 'lodge.diary' },
-  ])
-  const dialogueStarts = await eventPayloads(page, 'dialogue:start')
-  expect(dialogueStarts.filter((payload) => payload.nodeId === 'found')).toHaveLength(3)
-  expect(dialogueStarts.filter((payload) => payload.nodeId === 'bang')).toEqual([
-    { nodeId: 'bang', speaker: 'Rosie' },
-    { nodeId: 'bang', speaker: 'Rosie' },
-    { nodeId: 'bang', speaker: 'Rosie' },
-  ])
-  expect(dialogueStarts.filter((payload) => payload.nodeId === 'wait')).toEqual([
-    { nodeId: 'wait', speaker: 'Moretti' },
-  ])
-  expect(dialogueStarts.filter((payload) => payload.nodeId === 'bagged')).toHaveLength(2)
-  expect(dialogueStarts.filter((payload) => payload.nodeId === 'ready')).toHaveLength(3)
-  expect(dialogueStarts.filter((payload) => payload.nodeId === 'car')).toEqual([
-    { nodeId: 'car', speaker: 'Moretti' },
-  ])
-  const dialogueEnds = await eventPayloads(page, 'dialogue:end')
-  expect(dialogueEnds.filter((payload) => payload.nodeId === 'sir')).toHaveLength(2)
-  expect(dialogueEnds.at(-1)).toEqual({ nodeId: 'car' })
-  const lookExits = await eventPayloads(page, 'look:exit')
-  for (const id of [
-    'lodge.commodore',
-    'lodge.ashtray',
-    'lodge.desk',
-    'lodge.phone',
-    'lodge.parlour-table',
-    'verandah.stairs',
-    'lodge.diary',
-    'yard.gate',
-    'yard.hammer',
-    '1a.body',
-  ]) {
-    expect(lookExits).toContainEqual({ objectId: id })
-  }
-
-  d = await getDiagnostics(page)
-  expect(d.complete).toBe(true)
-  expect(d.completedSceneId).toBe('scene1')
-  expect(d.score).toBe(9)
-  expect(d.score).toBe(d.gateCount)
-  expect(d.targetScore).toBe(9)
-  expect(d.targetScore).toBe(d.targetGateCount)
-  expect(d.gateCount).toBe(9)
-  expect(d.targetGateCount).toBe(9)
-  expect(d.filedCount).toBe(10)
-  expect(d.inRange).toBe(false)
-  const unlock = await waitForAudioUnlock(page)
-  if (unlock.state === 'unavailable') {
-    test.info().annotations.push({
-      type: 'note',
-      description: `Audio unlock check skipped: ${unlock.error ?? 'no audio device'}`,
-    })
-  } else {
-    expect(unlock.state, `AudioContext did not start (${unlock.error ?? 'no error'})`).toBe('running')
-    expect(d.audioUnlocked).toBe(true)
-  }
-  expect(await page.evaluate(() => (window as WindowWithExtras).__GAME__.gateTracker.total)).toBe(9)
-  expect(d.evidence).toEqual([...CATALOGUE])
-  expect(d.gates).toEqual([...ALL_GATES])
-  expect(d.bagged).toEqual(['yard.hammer', 'lodge.diary'])
-  expect(d.dialogue).toEqual({ active: false, graphId: null, nodeId: null })
-  expect(d.notebookOpen).toBe(false)
-  expect(d.focusedId).toBeNull()
-  expect(d.interactionState).toBe('blocked')
-  expect(d.rosieStation).toBe('parlour')
-  expect(await page.evaluate(() => {
-    const g = (window as WindowWithExtras).__GAME__
-    return {
-      currentId: g.sceneManager.currentId,
-      isComplete: g.sceneManager.isComplete,
-      stored: g.sceneManager.stored,
-      sceneEnded: g.sceneEnded,
+  // Snapshot the ending immediately: the fade runs on real time and mounts the
+  // Chapter 2 opening about a second after the Get in.
+  type EventEntry = { name: string; payload: any }
+  const endingState = await page.evaluate((saveKey) => {
+    const win = window as WindowWithExtras & { __events?: EventEntry[] }
+    const g = win.__GAME__
+    const log = win.__events ?? []
+    const events: Record<string, any[]> = {}
+    for (const entry of log) {
+      ;(events[entry.name] ??= []).push(entry.payload)
     }
-  })).toEqual({
-    currentId: 'scene1',
-    isComplete: true,
-    stored: EXPECTED_SAVE,
-    sceneEnded: true,
-  })
-  await expect(page.locator('#notebook-button')).toBeHidden()
-  await expect(page.locator('#action-button')).toBeHidden()
+    const fade = document.querySelector('.scene-fade')
+    const style = fade instanceof HTMLElement ? getComputedStyle(fade) : null
+    return {
+      writes: [...(win.__saveWrites ?? [])],
+      stored: localStorage.getItem(saveKey),
+      events,
+      diag: JSON.parse(JSON.stringify(win.__THREE_GAME_DIAGNOSTICS__)),
+      gateTotal: g.gateTracker.total,
+      scene: {
+        currentId: g.sceneManager.currentId,
+        isComplete: g.sceneManager.isComplete,
+        stored: g.sceneManager.stored ?? null,
+        sceneEnded: g.sceneEnded,
+      },
+      fadeIsOut: fade?.classList.contains('is-out') ?? false,
+      fadeOpacity: style === null ? null : Number(style.opacity),
+      titleCards: document.querySelectorAll('.title-card').length,
+      chapter2Canvas: document.querySelectorAll('#chapter2-canvas').length,
+    }
+  }, SAVE_KEY)
+  expect(endingState.fadeIsOut).toBe(true)
+  expect(endingState.chapter2Canvas).toBe(0)
 
-  // Ending fade reaches black and holds.
-  const fade = page.locator('.scene-fade')
-  await expect(fade).toHaveClass(/is-out/)
+  // Input lock while the ending fade rises: real keys and real mouse clicks do
+  // nothing, and no save write or title card appears.
+  const beforeLock = endingState.diag.player.position
+  for (const key of ['n', 'e', 'Escape', 'Space']) {
+    await pressKey(page, key)
+  }
+  await page.mouse.click(640, 360)
+  await page.mouse.click(320, 480)
+  await tick(page, 3)
+  const lockedState = await page.evaluate((saveKey) => {
+    const win = window as WindowWithExtras & { __events?: EventEntry[] }
+    const g = win.__GAME__
+    return {
+      writes: [...(win.__saveWrites ?? [])],
+      stored: localStorage.getItem(saveKey),
+      diag: JSON.parse(JSON.stringify(win.__THREE_GAME_DIAGNOSTICS__)),
+      chapter2Canvas: document.querySelectorAll('#chapter2-canvas').length,
+      titleCards: document.querySelectorAll('.title-card').length,
+      fadeIsOut: document.querySelector('.scene-fade')?.classList.contains('is-out') ?? false,
+      currentId: g.sceneManager.currentId,
+    }
+  }, SAVE_KEY)
+  expect(lockedState.chapter2Canvas).toBe(0)
+  expect(lockedState.titleCards).toBe(0)
+  expect(lockedState.currentId).toBe('scene1')
+  expect(lockedState.fadeIsOut).toBe(true)
+  expect(lockedState.diag.chapter).toBe('scene1')
+  expect(lockedState.diag.chapter2).toBeNull()
+  expect(lockedState.diag.complete).toBe(true)
+  expect(lockedState.diag.completedSceneId).toBe('scene1')
+  expect(lockedState.diag.dialogue.active).toBe(false)
+  expect(lockedState.diag.notebookOpen).toBe(false)
+  expect(lockedState.diag.focusedId).toBeNull()
+  expect(lockedState.diag.interactionState).toBe('blocked')
+  expect(lockedState.diag.evidence).toEqual([...CATALOGUE])
+  expect(lockedState.diag.gates).toHaveLength(9)
+  expect(lockedState.diag.player.position.x).toBeCloseTo(beforeLock.x, 5)
+  expect(lockedState.diag.player.position.y).toBeCloseTo(beforeLock.y, 5)
+  expect(lockedState.diag.player.position.z).toBeCloseTo(beforeLock.z, 5)
+  expect(lockedState.writes).toEqual([EXPECTED_SAVE_JSON])
+  expect(lockedState.stored).toBe(EXPECTED_SAVE_JSON)
+
+  // Ending fade reaches black and holds before the next scene mounts.
   await page.waitForFunction(() => {
     const el = document.querySelector('.scene-fade')
     if (!(el instanceof HTMLElement)) return false
@@ -1553,59 +1527,194 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(finalFade!.pointerEvents).toBe('auto')
   expect(finalFade!.isOut).toBe(true)
 
-  // Input lock: real keys and real mouse clicks over the ending screen do
-  // nothing. The black screen holds; no title card or Scene 2 starts.
-  const beforeLock = (await getDiagnostics(page)).player.position
-  for (const key of ['n', 'e', 'Escape', 'Space']) {
-    await pressKey(page, key)
-  }
-  await page.mouse.click(640, 360)
-  await page.mouse.click(320, 480)
-  await tick(page, 3)
+  // The ending fades into the Chapter 2 opening at St Kilda Police Station.
+  await page.waitForFunction(() => {
+    const win = window as WindowWithExtras & { __CHAPTER2__?: unknown }
+    return (
+      win.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter2' &&
+      win.__CHAPTER2__ !== undefined &&
+      document.querySelector('#chapter2-canvas') !== null
+    )
+  }, null, { timeout: 10_000 })
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.scene-fade')
+    if (!(el instanceof HTMLElement)) return false
+    return !el.classList.contains('is-out') && Number(getComputedStyle(el).opacity) < 0.05
+  }, null, { timeout: 5_000 })
+  const chapterTwo = await page.evaluate(() => JSON.parse(JSON.stringify((window as WindowWithExtras).__THREE_GAME_DIAGNOSTICS__)))
+  expect(chapterTwo.chapter).toBe('chapter2')
+  expect(chapterTwo.complete).toBe(true)
+  expect(chapterTwo.completedSceneId).toBe('scene1')
+  expect(chapterTwo.chapter2).toMatchObject({
+    active: true,
+    stage: 0,
+    introDone: false,
+    openingDone: false,
+    recordOpen: false,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: true, graphId: 'chapter2.intro', nodeId: 'terminal' },
+  })
+  await expect(page.locator('#game-canvas')).toBeHidden()
+  await expect(page.locator('#chapter2-canvas')).toBeVisible()
+  const c2Box = await page.locator('#chapter2-canvas').boundingBox()
+  const viewport = page.viewportSize()
+  expect(c2Box).not.toBeNull()
+  expect(viewport).not.toBeNull()
+  expect(Math.abs(c2Box!.width - viewport!.width)).toBeLessThanOrEqual(2)
+  expect(Math.abs(c2Box!.height - viewport!.height)).toBeLessThanOrEqual(2)
+  await expect(page.locator('.scene-fade')).not.toHaveClass(/is-out/)
+  await expect(page.locator('.dialogue')).toHaveClass(/is-open/)
+  await expect(page.locator('.dialogue-speaker')).toHaveText('Moretti')
+  await expect(page.locator('.dialogue-line')).toHaveText(
+    "Forensics won't have the hammer till morning. I got the station terminal up and pulled what we had on her.",
+  )
+  await expect(page.locator('#notebook-button')).toBeHidden()
+  await expect(page.locator('#action-button')).toBeHidden()
+  await expect(page.locator('.c2-location')).toBeVisible()
+  await expect(page.locator('.c2-location')).toContainText('St Kilda Police Station')
+  await expect(page.locator('.c2-location')).toContainText('26 February 1994')
+  expect(await page.locator('.title-card').count()).toBe(0)
+  expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBe(EXPECTED_SAVE_JSON)
 
-  d = await getDiagnostics(page)
+  // The Chapter 2 opening uses the same HUD: the intro can be dismissed and
+  // the terminal becomes the first thing to search.
+  await page.evaluate(() => {
+    const g = (window as WindowWithExtras).__GAME__
+    g.chapter2.renderer.render = () => {}
+    g.chapter2.iso.apply = () => {}
+  })
+  for (let i = 0; i < 4; i += 1) {
+    await pressKey(page, 'Space')
+  }
+  const afterIntro = await page.evaluate(() => JSON.parse(JSON.stringify((window as WindowWithExtras).__THREE_GAME_DIAGNOSTICS__)))
+  expect(afterIntro.chapter2).toMatchObject({
+    active: true,
+    stage: 0,
+    introDone: true,
+    openingDone: false,
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#notebook-button')).toBeHidden()
+  await expect(page.locator('#action-button')).toBeHidden()
+
+  const writes = endingState.writes
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toBe(EXPECTED_SAVE_JSON)
+  expect(JSON.parse(writes[0]!)).toEqual(EXPECTED_SAVE)
+  expect(endingState.stored).toBe(EXPECTED_SAVE_JSON)
+
+  // Event wiring: one exact event per filed clue, examine, tag, gate and ending.
+  const ev = (name: string): any[] => endingState.events[name] ?? []
+  expect(ev('scene:complete')).toEqual([{ id: 'scene1' }])
+  expect(ev('gate:unlocked')).toEqual([
+    { gateId: 'entry' },
+    { gateId: 'body' },
+    { gateId: 'room' },
+    { gateId: 'lighter' },
+    { gateId: 'stairs' },
+    { gateId: 'gate' },
+    { gateId: 'hammer' },
+    { gateId: 'rosie' },
+    { gateId: 'diary' },
+  ])
+  const evidenceObjectId = (id: string): string => {
+    const entry = EVIDENCE.find((item) => item.id === id)
+    if (entry === undefined) throw new Error(`missing evidence ${id}`)
+    return entry.objectId
+  }
+  expect(ev('evidence:filed')).toEqual(
+    FILED_ORDER.map((id) => ({ evidenceId: id, sourceObject: evidenceObjectId(id) })),
+  )
+  expect(ev('examine:start')).toEqual([
+    { objectId: '1a.body' },
+    ...FILED_ORDER.map((id) => ({ objectId: evidenceObjectId(id) })),
+  ])
+  expect(ev('examine:complete')).toEqual([
+    { objectId: '1a.body' },
+    ...FILED_ORDER.map((id) => ({ objectId: evidenceObjectId(id) })),
+  ])
+  expect(ev('tag:requested')).toEqual([
+    { objectId: 'yard.hammer' },
+    { objectId: 'lodge.diary' },
+  ])
+  expect(ev('tag:bagged')).toEqual([
+    { objectId: 'yard.hammer' },
+    { objectId: 'lodge.diary' },
+  ])
+  const dialogueStarts = ev('dialogue:start')
+  expect(dialogueStarts.filter((payload) => payload.nodeId === 'found')).toHaveLength(3)
+  expect(dialogueStarts.filter((payload) => payload.nodeId === 'bang')).toEqual([
+    { nodeId: 'bang', speaker: 'Rosie' },
+    { nodeId: 'bang', speaker: 'Rosie' },
+    { nodeId: 'bang', speaker: 'Rosie' },
+  ])
+  expect(dialogueStarts.filter((payload) => payload.nodeId === 'wait')).toEqual([
+    { nodeId: 'wait', speaker: 'Moretti' },
+  ])
+  expect(dialogueStarts.filter((payload) => payload.nodeId === 'bagged')).toHaveLength(2)
+  expect(dialogueStarts.filter((payload) => payload.nodeId === 'ready')).toHaveLength(3)
+  expect(dialogueStarts.filter((payload) => payload.nodeId === 'car')).toEqual([
+    { nodeId: 'car', speaker: 'Moretti' },
+  ])
+  const dialogueEnds = ev('dialogue:end')
+  expect(dialogueEnds.filter((payload) => payload.nodeId === 'sir')).toHaveLength(2)
+  expect(dialogueEnds.at(-1)).toEqual({ nodeId: 'car' })
+  const lookExits = ev('look:exit')
+  for (const id of [
+    'lodge.commodore',
+    'lodge.ashtray',
+    'lodge.desk',
+    'lodge.phone',
+    'lodge.parlour-table',
+    'verandah.stairs',
+    'lodge.diary',
+    'yard.gate',
+    'yard.hammer',
+    '1a.body',
+  ]) {
+    expect(lookExits).toContainEqual({ objectId: id })
+  }
+
+  d = endingState.diag
   expect(d.complete).toBe(true)
   expect(d.completedSceneId).toBe('scene1')
-  expect(d.dialogue.active).toBe(false)
+  expect(d.chapter).toBe('scene1')
+  expect(d.chapter2).toBeNull()
+  expect(d.score).toBe(9)
+  expect(d.score).toBe(d.gateCount)
+  expect(d.targetScore).toBe(9)
+  expect(d.targetScore).toBe(d.targetGateCount)
+  expect(d.gateCount).toBe(9)
+  expect(d.targetGateCount).toBe(9)
+  expect(d.filedCount).toBe(10)
+  expect(d.inRange).toBe(false)
+  expect(endingState.gateTotal).toBe(9)
+  expect(d.evidence).toEqual([...CATALOGUE])
+  expect(d.gates).toEqual([...ALL_GATES])
+  expect(d.bagged).toEqual(['yard.hammer', 'lodge.diary'])
+  expect(d.dialogue).toEqual({ active: false, graphId: null, nodeId: null })
   expect(d.notebookOpen).toBe(false)
   expect(d.focusedId).toBeNull()
   expect(d.interactionState).toBe('blocked')
-  expect(d.evidence).toEqual([...CATALOGUE])
-  expect(d.gates).toHaveLength(9)
-  expect(d.player.position.x).toBeCloseTo(beforeLock.x, 5)
-  expect(d.player.position.y).toBeCloseTo(beforeLock.y, 5)
-  expect(d.player.position.z).toBeCloseTo(beforeLock.z, 5)
-  await expect(page.locator('#notebook-button')).toBeHidden()
-  await expect(page.locator('#action-button')).toBeHidden()
-  expect(await page.evaluate(() => (window as WindowWithExtras).__saveWrites ?? [])).toEqual([EXPECTED_SAVE_JSON])
-  expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBe(EXPECTED_SAVE_JSON)
-  expect(await page.locator('.title-card').count()).toBe(0)
-  expect(await page.evaluate(() => {
-    const g = (window as WindowWithExtras).__GAME__
-    const el = document.querySelector('.scene-fade')
-    if (!(el instanceof HTMLElement)) return null
-    const style = getComputedStyle(el)
-    return {
-      opacity: Number(style.opacity),
-      isOut: el.classList.contains('is-out'),
-      currentId: g.sceneManager.currentId,
-      titleCards: document.querySelectorAll('.title-card').length,
-    }
-  })).toMatchObject({ isOut: true, currentId: 'scene1', titleCards: 0 })
-  const heldFade = await page.evaluate(() => {
-    const el = document.querySelector('.scene-fade')
-    if (!(el instanceof HTMLElement)) return null
-    const style = getComputedStyle(el)
-    return {
-      opacity: Number(style.opacity),
-      visibility: style.visibility,
-      pointerEvents: style.pointerEvents,
-    }
+  expect(d.rosieStation).toBe('parlour')
+  expect(endingState.scene).toEqual({
+    currentId: 'scene1',
+    isComplete: true,
+    stored: EXPECTED_SAVE,
+    sceneEnded: true,
   })
-  expect(heldFade).not.toBeNull()
-  expect(heldFade!.opacity).toBeGreaterThan(0.95)
-  expect(heldFade!.visibility).toBe('visible')
-  expect(heldFade!.pointerEvents).toBe('auto')
+  const unlock = await waitForAudioUnlock(page)
+  if (unlock.state === 'unavailable') {
+    test.info().annotations.push({
+      type: 'note',
+      description: `Audio unlock check skipped: ${unlock.error ?? 'no audio device'}`,
+    })
+  } else {
+    expect(unlock.state, `AudioContext did not start (${unlock.error ?? 'no error'})`).toBe('running')
+    expect(await page.evaluate(() => (window as WindowWithExtras).__THREE_GAME_DIAGNOSTICS__?.audioUnlocked)).toBe(true)
+  }
 
   // Reload keeps the save and boots Scene 1 fresh, ready for replay.
   await page.reload()
@@ -1616,6 +1725,12 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   d = await getDiagnostics(page)
   expect(d.complete).toBe(false)
   expect(d.completedSceneId).toBeNull()
+  expect(d.chapter).toBe('scene1')
+  expect(d.chapter2).toBeNull()
+  expect(await page.locator('#chapter2-canvas').count()).toBe(0)
+  expect(await page.locator('.c2-location').count()).toBe(0)
+  expect(await page.evaluate(() => (window as WindowWithExtras & { __CHAPTER2__?: unknown }).__CHAPTER2__)).toBeUndefined()
+  await expect(page.locator('#game-canvas')).toBeVisible()
   expect(d.score).toBe(0)
   expect(d.gateCount).toBe(0)
   expect(d.filedCount).toBe(0)

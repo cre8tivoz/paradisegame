@@ -69,6 +69,38 @@ export const ROOM_1A = {
 } as const
 
 /**
+ * St Kilda Police Station, after hours. A 1994 squad room under fluorescent
+ * light: green-grey lino, cream walls with a dark dado, timber desks and beige
+ * computer plastic. Scene 2 assumptions, kept together so the room can be
+ * regraded in one place.
+ */
+export const POLICE = {
+  floor: 0x5a675f,
+  floorDark: 0x4c5851,
+  floorLine: 0x6b7a71,
+  wall: 0xc2bfa9,
+  wainscot: 0x4d5e57,
+  trim: 0x45352a,
+  desk: 0x6d533c,
+  deskEdge: 0x543e2c,
+  metal: 0x727b78,
+  cabinet: 0x68736e,
+  beige: 0xc9c2ae,
+  beigeDark: 0xa69f8d,
+  screen: 0x03140b,
+  phosphor: 0x8dff9e,
+  night: 0x0d1830,
+  lampGreen: 0x1f4a36,
+  paper: 0xe4dcc4,
+  cork: 0x9a7b55,
+  chair: 0x533b36,
+  bin: 0x343b39,
+  copBlue: 0x1e3f66,
+  glass: 0x9eb5a8,
+  warmGlow: 0xffd9a0,
+} as const
+
+/**
  * Miller's hands. The only part of him the player sees until the last shot.
  *
  * ASSETS.md gives no glove colour and the palette has no token for one, so

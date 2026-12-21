@@ -5,6 +5,8 @@ interface ThreeGameDiagnostics {
   elapsed: number;
   complete: boolean;
   completedSceneId: string | null;
+  chapter: 'scene1' | 'chapter2';
+  chapter2: Chapter2Diagnostics | null;
   score: number;
   targetScore: number;
   player: {
@@ -46,6 +48,23 @@ interface ThreeGameDiagnostics {
   };
 }
 
+interface Chapter2Diagnostics {
+  active: boolean;
+  stage: number;
+  introDone: boolean;
+  openingDone: boolean;
+  recordOpen: boolean;
+  selectedId: string | null;
+  interactionState: string;
+  frame: number;
+  player: { x: number; y: number; z: number };
+  dialogue: {
+    active: boolean;
+    graphId: string | null;
+    nodeId: string | null;
+  };
+}
+
 interface ThreeGameTestHooks {
   /** Re-seed the game RNG; all gameplay randomness must flow through it. */
   seed(value: number): void;
@@ -61,6 +80,8 @@ interface ThreeGameTestHooks {
   skipTitleCard(): void;
   /** Settle the opening title card immediately. */
   settleTitleCard(): void;
+  /** Skip the ending fade and mount the Chapter 2 opening. */
+  startChapter2(): void;
 }
 
 interface Window {

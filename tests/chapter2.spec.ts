@@ -1,0 +1,553 @@
+import { expect, test, type Page } from '@playwright/test'
+
+interface Chapter2State {
+  active: boolean
+  stage: 0 | 1 | 2
+  introDone: boolean
+  openingDone: boolean
+  recordOpen: boolean
+  selectedId: string | null
+  interactionState: string
+  frame: number
+  player: { x: number; y: number; z: number }
+  dialogue: { active: boolean; graphId: string | null; nodeId: string | null }
+}
+
+interface Diagnostics {
+  frame: number
+  complete: boolean
+  completedSceneId: string | null
+  chapter: 'scene1' | 'chapter2'
+  chapter2: Chapter2State | null
+  evidence: string[]
+  audioUnlocked: boolean
+}
+
+type WindowWithExtras = Window & {
+  __CHAPTER2__?: {
+    project: (x: number, y: number, z: number) => { x: number; y: number }
+    debugState: () => Chapter2State
+    pickEntryAt: (clientX: number, clientY: number) => { id: string } | undefined
+    renderer: { render: () => void }
+    iso: { apply: () => void }
+    tmpBox: any
+    registry: { get: (id: string) => any }
+  }
+  __GAME__?: any
+  __THREE_GAME_DIAGNOSTICS__?: any
+  __THREE_GAME_TEST_HOOKS__?: any
+  __testElapsed?: number
+}
+
+const SAVE_KEY = 'paradise-lodge.save'
+
+const MORETTI_LOOK = 'Constable Moretti, at the next desk.'
+const TERMINAL_LOOK = [
+  'A police terminal, green text on a black screen.',
+  'The terminal is pulling V. Rakov’s record.',
+  'V. Rakov’s record is on the screen. A 1993 charge sheet and a photograph.',
+] as const
+
+const LOOK_PROPS = {
+  'ps.files': 'Filing cabinets along the wall, drawers shut.',
+  'ps.board': 'A noticeboard, mostly memos.',
+  'ps.window': 'A sash window. The blinds are shut against the night.',
+  'ps.printer': 'A dot matrix printer, idle.',
+  'ps.clock': 'A station clock. Nearly ten.',
+} as const
+
+const INTRO_LINES = [
+  {
+    node: 'terminal',
+    speaker: 'Moretti',
+    line: "Forensics won't have the hammer till morning. I got the station terminal up and pulled what we had on her.",
+  },
+  { node: 'and', speaker: 'Miller', line: 'And?' },
+  {
+    node: 'clean',
+    speaker: 'Moretti',
+    line: 'Crystal. No middle name on the register. No licence. No priors. Nothing on the police index.',
+  },
+  {
+    node: 'widen',
+    speaker: 'Miller',
+    line: 'Then widen it. Every complaint, every address, every name next to hers. Start at the terminal.',
+  },
+] as const
+
+const SEARCH_CRYSTAL_LINES = [
+  {
+    node: 'index',
+    speaker: 'Moretti',
+    line: 'Police index. Crystal. One entry, 1993. A complaint she made, then withdrew.',
+  },
+  { node: 'kind', speaker: 'Miller', line: 'What kind?' },
+  {
+    node: 'assault',
+    speaker: 'Moretti',
+    line: 'Assault. The other party is named V. Rakov. No charges laid.',
+  },
+  { node: 'pull', speaker: 'Miller', line: 'Pull his record.' },
+] as const
+
+const SEARCH_RAKOV_LINES = [
+  {
+    node: 'record',
+    speaker: 'Moretti',
+    line: 'Victor Rakov. Born 1946. Assault. Armed robbery. Released in 1993.',
+  },
+  { node: 'photo', speaker: 'Miller', line: "There's a photograph on the file." },
+  {
+    node: 'man',
+    speaker: 'Moretti',
+    line: "Black shirt. Ponytail. That's the man in Crystal's photo.",
+  },
+  {
+    node: 'print',
+    speaker: 'Miller',
+    line: "Print it. Then get me everything with Rakov's name on it.",
+  },
+] as const
+
+async function getDiagnostics(page: Page): Promise<Diagnostics> {
+  return page.evaluate(() => {
+    const win = window as WindowWithExtras
+    if (!win.__THREE_GAME_DIAGNOSTICS__) throw new Error('diagnostics not ready')
+    return JSON.parse(JSON.stringify(win.__THREE_GAME_DIAGNOSTICS__)) as Diagnostics
+  })
+}
+
+async function tick(page: Page, count = 1): Promise<void> {
+  await page.evaluate((count) => {
+    const win = window as WindowWithExtras
+    const g = win.__GAME__
+    if (!g) throw new Error('missing game')
+    let elapsed = typeof g.__testElapsed === 'number' ? g.__testElapsed : 0
+    for (let i = 0; i < count; i += 1) {
+      elapsed += 0.05
+      g.update(0.05, elapsed)
+    }
+    g.__testElapsed = elapsed
+  }, count)
+}
+
+async function pressKey(page: Page, key: string): Promise<void> {
+  await page.keyboard.press(key)
+  await tick(page, 1)
+}
+
+async function stopAndPrepare(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const win = window as WindowWithExtras
+    const g = win.__GAME__
+    if (!g) throw new Error('missing game')
+    g.loop.stop()
+    g.renderer.render = () => {}
+    if (typeof g.__testElapsed !== 'number') g.__testElapsed = 0
+  })
+}
+
+async function bootChapter2(page: Page): Promise<void> {
+  await page.goto('/')
+  await expect(page.locator('#game-canvas')).toBeVisible()
+  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
+  await page.evaluate(() => (window as WindowWithExtras).__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.())
+  await expect(page.locator('.title-card')).toHaveCount(0)
+  await stopAndPrepare(page)
+
+  await page.evaluate(() => (window as WindowWithExtras).__THREE_GAME_TEST_HOOKS__?.startChapter2())
+  await page.waitForFunction(() => {
+    const win = window as WindowWithExtras
+    return (
+      win.__CHAPTER2__ !== undefined &&
+      win.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter2' &&
+      document.querySelector('#chapter2-canvas') !== null
+    )
+  }, null, { timeout: 10_000 })
+
+  // Keep the scene render-free for deterministic manual ticks.
+  await page.evaluate(() => {
+    const c2 = (window as WindowWithExtras).__CHAPTER2__
+    if (!c2) throw new Error('missing chapter 2')
+    c2.renderer.render = () => {}
+    c2.iso.apply = () => {}
+  })
+
+  // The ending fade lifts to show the room.
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.scene-fade')
+    if (!(el instanceof HTMLElement)) return false
+    return !el.classList.contains('is-out') && Number(getComputedStyle(el).opacity) < 0.05
+  }, null, { timeout: 5_000 })
+}
+
+async function stepUntil(
+  page: Page,
+  mode: 'arrived' | 'recordOpen' | 'dialogueClosed' | 'stage',
+  arg: string | number | null = null,
+  maxSteps = 4000,
+) {
+  return page.evaluate(({ mode, arg, maxSteps }) => {
+    const win = window as WindowWithExtras
+    const g = win.__GAME__
+    const c2 = win.__CHAPTER2__
+    if (!g || !c2) throw new Error('missing chapter 2')
+    let elapsed = typeof win.__testElapsed === 'number' ? win.__testElapsed : 0
+    const done = (): boolean => {
+      const state = c2.debugState()
+      switch (mode) {
+        case 'arrived':
+          return state.selectedId === arg && state.interactionState === 'inRange'
+        case 'recordOpen':
+          return state.recordOpen
+        case 'dialogueClosed':
+          return !g.runner.isActive
+        case 'stage':
+          return state.stage === arg
+        default:
+          throw new Error(`unknown step mode ${mode}`)
+      }
+    }
+    let steps = 0
+    while (steps < maxSteps && !done()) {
+      elapsed += 0.05
+      g.update(0.05, elapsed)
+      steps += 1
+    }
+    win.__testElapsed = elapsed
+    const state = c2.debugState()
+    return {
+      ok: steps < maxSteps,
+      steps,
+      selectedId: state.selectedId,
+      interactionState: state.interactionState,
+      stage: state.stage,
+      recordOpen: state.recordOpen,
+      x: state.player.x,
+      z: state.player.z,
+    }
+  }, { mode, arg, maxSteps })
+}
+
+async function clickChapter2Target(page: Page, id: string) {
+  const point = await page.evaluate((id) => {
+    const win = window as WindowWithExtras
+    const c2 = win.__CHAPTER2__
+    if (!c2) return { ok: false as const, reason: 'missing-chapter2' }
+    const entry = c2.registry.get(id)
+    if (!entry) return { ok: false as const, reason: 'missing-entry' }
+    entry.proxy.updateWorldMatrix(true, false)
+    c2.tmpBox.setFromObject(entry.proxy)
+    const wx = (c2.tmpBox.min.x + c2.tmpBox.max.x) / 2
+    const wy = (c2.tmpBox.min.y + c2.tmpBox.max.y) / 2
+    const wz = (c2.tmpBox.min.z + c2.tmpBox.max.z) / 2
+    const p = c2.project(wx, wy, wz)
+    const offsets: Array<[number, number]> = [[0, 0]]
+    for (let r = 4; r <= 80; r += 4) {
+      for (let i = 0; i < 16; i += 1) {
+        const angle = (i * Math.PI * 2) / 16
+        offsets.push([Math.cos(angle) * r, Math.sin(angle) * r])
+      }
+    }
+    for (const [ox, oy] of offsets) {
+      const cx = Math.round(p.x + ox)
+      const cy = Math.round(p.y + oy)
+      if (cx < 1 || cy < 1 || cx > window.innerWidth - 1 || cy > window.innerHeight - 1) continue
+      if (c2.pickEntryAt(cx, cy)?.id !== id) continue
+      if (document.elementFromPoint(cx, cy)?.id !== 'chapter2-canvas') continue
+      return { ok: true as const, x: cx, y: cy }
+    }
+    return { ok: false as const, reason: 'no-pixel', screenX: p.x, screenY: p.y }
+  }, id)
+  expect(point.ok, `click point for ${id}: ${JSON.stringify(point)}`).toBe(true)
+  if (!point.ok) throw new Error(`No click point for ${id}`)
+
+  await page.mouse.click(point.x, point.y)
+  await tick(page, 1)
+  const clicked = await page.evaluate(() => {
+    const c2 = (window as WindowWithExtras).__CHAPTER2__
+    if (!c2) throw new Error('missing chapter 2')
+    return c2.debugState()
+  })
+  expect(clicked.selectedId, `click selected ${id}`).toBe(id)
+  if (clicked.interactionState !== 'inRange') {
+    const walk = await stepUntil(page, 'arrived', id)
+    expect(walk.ok, `walk to ${id}: ${JSON.stringify(walk)}`).toBe(true)
+    expect(walk.interactionState, `arrive at ${id}: ${JSON.stringify(walk)}`).toBe('inRange')
+    expect(walk.selectedId, `focused after arriving at ${id}: ${JSON.stringify(walk)}`).toBe(id)
+  }
+}
+
+async function expectDialogue(
+  page: Page,
+  graphId: string,
+  nodeId: string,
+  speaker: string,
+  line: string,
+): Promise<void> {
+  const d = await getDiagnostics(page)
+  expect(d.chapter).toBe('chapter2')
+  expect(d.chapter2?.dialogue).toEqual({ active: true, graphId, nodeId })
+  await expect(page.locator('.dialogue')).toHaveClass(/is-open/)
+  await expect(page.locator('.dialogue')).toHaveAttribute('aria-hidden', 'false')
+  await expect(page.locator('.dialogue-speaker')).toHaveText(speaker)
+  await expect(page.locator('.dialogue-line')).toHaveText(line)
+  await expect(page.locator('#notebook-button')).toBeHidden()
+  await expect(page.locator('#action-button')).toBeHidden()
+}
+
+test('Chapter 2 opening: police terminal search, Rakov record, Moretti and look-only props', async ({ page, isMobile }) => {
+  test.setTimeout(120_000)
+
+  const errors: string[] = []
+  page.on('pageerror', (err) => {
+    errors.push(`pageerror: ${err.message}`)
+  })
+  page.on('console', (msg) => {
+    if (msg.type() !== 'error') return
+    const text = msg.text()
+    if (text.includes('favicon.ico')) return
+    errors.push(`console: ${text}`)
+  })
+
+  await bootChapter2(page)
+  const savedAtStart = await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)
+  expect(savedAtStart).not.toBeNull()
+  expect(JSON.parse(savedAtStart!)).toMatchObject({
+    version: 1,
+    current: 'scene1',
+    completed: ['scene1'],
+  })
+
+  // The opening mounts at St Kilda Police Station with the intro running.
+  let d = await getDiagnostics(page)
+  expect(d.chapter).toBe('chapter2')
+  expect(d.complete).toBe(true)
+  expect(d.completedSceneId).toBe('scene1')
+  expect(d.chapter2).toMatchObject({
+    active: true,
+    stage: 0,
+    introDone: false,
+    openingDone: false,
+    recordOpen: false,
+    selectedId: null,
+    interactionState: 'idle',
+  })
+  await expect(page.locator('#game-canvas')).toBeHidden()
+  await expect(page.locator('#chapter2-canvas')).toBeVisible()
+  await expect(page.locator('.c2-location')).toBeVisible()
+  await expect(page.locator('.c2-location')).toContainText('St Kilda Police Station')
+  await expect(page.locator('.c2-location')).toContainText('26 February 1994')
+  await expect(page.locator('#notebook-button')).toBeHidden()
+  await expect(page.locator('#action-button')).toBeHidden()
+  await expect(page.locator('.c2-record')).toHaveAttribute('aria-hidden', 'true')
+  await expect(page.locator('.c2-record')).toBeHidden()
+
+  // Intro: Moretti brings Miller up to speed, then Miller sets the task.
+  for (let i = 0; i < INTRO_LINES.length; i += 1) {
+    const entry = INTRO_LINES[i]!
+    await expectDialogue(page, 'chapter2.intro', entry.node, entry.speaker, entry.line)
+    if (i === 0) {
+      await expect(page.locator('.dialogue-hint')).toHaveText(isMobile ? /tap to continue/i : /space or f continue/i)
+    }
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    introDone: true,
+    stage: 0,
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#action-button')).toBeHidden()
+
+  // Moretti before the search: just one line, then back to play.
+  await clickChapter2Target(page, 'ps.moretti')
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.moretti.wait',
+    'wait',
+    'Moretti',
+    "Terminal's up, Detective. I'll be here.",
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    selectedId: 'ps.moretti',
+    interactionState: 'inRange',
+    stage: 0,
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // First search: the police index returns one withdrawn 1993 complaint.
+  await clickChapter2Target(page, 'ps.terminal')
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(TERMINAL_LOOK[0])
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Search')
+  await pressKey(page, 'e')
+  for (let i = 0; i < SEARCH_CRYSTAL_LINES.length; i += 1) {
+    const entry = SEARCH_CRYSTAL_LINES[i]!
+    await expectDialogue(page, 'chapter2.search.crystal', entry.node, entry.speaker, entry.line)
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    stage: 1,
+    openingDone: false,
+    recordOpen: false,
+    selectedId: 'ps.terminal',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#look-line')).toHaveText(TERMINAL_LOOK[1])
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Search')
+
+  // Second search: Rakov's record and photograph come up, then the printout.
+  await pressKey(page, 'e')
+  for (let i = 0; i < SEARCH_RAKOV_LINES.length; i += 1) {
+    const entry = SEARCH_RAKOV_LINES[i]!
+    await expectDialogue(page, 'chapter2.search.rakov', entry.node, entry.speaker, entry.line)
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    stage: 2,
+    introDone: true,
+    openingDone: true,
+    recordOpen: true,
+    selectedId: 'ps.terminal',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+
+  // Record overlay: photograph, fields, and the HUD steps out of its way.
+  const record = page.locator('.c2-record')
+  await expect(record).toHaveClass(/is-open/)
+  await expect(record).toBeVisible()
+  await expect(record).toHaveAttribute('aria-hidden', 'false')
+  await expect(record).toHaveAttribute('role', 'dialog')
+  await expect(record).toHaveAttribute('aria-label', 'V. Rakov criminal record')
+  await expect(page.locator('.c2-record-kicker')).toHaveText('Victoria Police — Criminal Record')
+  const photo = page.locator('.c2-record-photo img')
+  await expect(photo).toHaveAttribute('src', '/textures/victor-record.jpg')
+  await expect(photo).toHaveAttribute('alt', 'V. Rakov, 1993')
+  await expect(page.locator('.c2-record-photo figcaption')).toHaveText('V. Rakov · 1993')
+  await page.waitForFunction(() => {
+    const img = document.querySelector('.c2-record-photo img')
+    return img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0
+  })
+  expect(await page.locator('.c2-record-fields dt').allTextContents()).toEqual([
+    'Name',
+    'Born',
+    'Record',
+    'Released',
+    'Associate',
+  ])
+  expect(await page.locator('.c2-record-fields dd').allTextContents()).toEqual([
+    'Victor Rakov',
+    '1946',
+    'Assault. Armed robbery.',
+    '1993',
+    'Crystal. Complaint withdrawn, 1993.',
+  ])
+  await expect(page.locator('#c2-record-close')).toBeVisible()
+  await expect(page.locator('#c2-record-close')).toHaveText('Close record')
+  await expect(page.locator('#action-button')).toBeHidden()
+  await expect(page.locator('#notebook-button')).toBeHidden()
+  await expect(page.locator('#look-line')).not.toHaveClass(/is-visible/)
+
+  // Close it with the button: the terminal look returns and offers Look.
+  await page.locator('#c2-record-close').click()
+  await tick(page, 1)
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    stage: 2,
+    openingDone: true,
+    recordOpen: false,
+    selectedId: 'ps.terminal',
+    interactionState: 'inRange',
+  })
+  await expect(record).not.toHaveClass(/is-open/)
+  await expect(record).toHaveAttribute('aria-hidden', 'true')
+  await expect(record).toBeHidden()
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(TERMINAL_LOOK[2])
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Look')
+
+  // The record does not reopen: the terminal is now a look-only object.
+  await pressKey(page, 'e')
+  await tick(page, 3)
+  d = await getDiagnostics(page)
+  expect(d.chapter2?.recordOpen).toBe(false)
+  await expect(record).toBeHidden()
+  await expect(page.locator('#look-line')).toHaveText(TERMINAL_LOOK[2])
+
+  // Moretti after the record: he will have everything on Miller's desk.
+  await clickChapter2Target(page, 'ps.moretti')
+  await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.moretti.wrap',
+    'wrap',
+    'Moretti',
+    "I'll get everything with Rakov's name on it. It'll be on your desk by morning.",
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    stage: 2,
+    selectedId: 'ps.moretti',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Look-only props around the squad room: plain description and Look only.
+  const propIds: Array<keyof typeof LOOK_PROPS> = isMobile
+    ? ['ps.board', 'ps.window', 'ps.clock']
+    : ['ps.files', 'ps.board', 'ps.window', 'ps.printer', 'ps.clock']
+  for (const id of propIds) {
+    await clickChapter2Target(page, id)
+    await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+    await expect(page.locator('#look-line')).toHaveText(LOOK_PROPS[id])
+    await expect(page.locator('#action-button')).toBeVisible()
+    await expect(page.locator('#action-button')).toHaveText('Look')
+    await pressKey(page, 'e')
+    d = await getDiagnostics(page)
+    expect(d.chapter2).toMatchObject({
+      stage: 2,
+      openingDone: true,
+      recordOpen: false,
+      selectedId: id,
+      interactionState: 'inRange',
+      dialogue: { active: false, graphId: null, nodeId: null },
+    })
+    await expect(page.locator('#look-line')).toHaveText(LOOK_PROPS[id])
+    await expect(page.locator('#action-button')).toHaveText('Look')
+  }
+
+  // Chapter 2 does not touch the Scene 1 save, and the opening stays stable.
+  expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBe(savedAtStart)
+  d = await getDiagnostics(page)
+  expect(d.chapter).toBe('chapter2')
+  expect(d.complete).toBe(true)
+  expect(d.completedSceneId).toBe('scene1')
+  expect(errors).toEqual([])
+})
