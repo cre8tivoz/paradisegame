@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 interface Chapter2State {
   active: boolean
-  phase: 'opening' | 'morning' | 'bar'
+  phase: 'opening' | 'morning' | 'bar' | 'lodge'
   transitioning: boolean
   stage: 0 | 1 | 2
   introDone: boolean
@@ -14,6 +14,9 @@ interface Chapter2State {
   leadDone: boolean
   barIntroDone: boolean
   barmanTalked: boolean
+  lodgeIntroDone: boolean
+  rosieTalked: boolean
+  markTalked: boolean
   selectedId: string | null
   interactionState: string
   frame: number
@@ -240,6 +243,164 @@ const BARMAN_WRAP_LINE = {
   speaker: 'Barman',
   line: "That's all I know. Now, unless you're buying lunch, I've glasses to polish.",
 } as const
+
+const LODGE_MORETTI_LOOK = 'Constable Moretti, by the door.'
+const LODGE_ROSIE_LOOK = 'Rosie, behind the reception desk.'
+const LODGE_ROSIE_LOOK_TALKED = 'Rosie, watching the stairs.'
+const LODGE_MARK_LOOK = 'Mark, by the stairs with a packed bag.'
+const LODGE_MARK_LOOK_TALKED = 'Mark, waiting by his bag.'
+const LODGE_REGISTER_LOOK = "The guest register. Room 4 is signed 'M.' in a hard hand."
+const LODGE_REGISTER_LOOK_TALKED =
+  "The guest register. Room 4: 'M.', paid by the week in cash. Room 1A: Crystal, four years."
+const LODGE_LEDGER_LOOK = "Rosie's rent book. Every room has a line and a date."
+const LODGE_LEDGER_LOOK_TALKED = "Crystal's rent came from a solicitor's account: Sterling & Co."
+const LODGE_KEYS_LOOK = "Pigeonholes for nine rooms. Room 1A's key is gone; Room 4's is still on its hook."
+const LODGE_WINDOW_LOOK = 'Lace curtains over the front window. Fitzroy Street on a quiet afternoon.'
+const LODGE_STAIRS_LOOK = 'The main stairs. Room 1A is up on the first floor.'
+const LODGE_STAIRS_LOOK_TALKED = 'The main stairs. Room 1A is sealed off with police tape.'
+const LODGE_PARLOUR_LOOK = 'The parlour door. Crystal wrote in her notebook at the table inside.'
+const LODGE_CLOCK_LOOK = 'The hall clock. Ten to two.'
+const LODGE_CASE_LOOK = "Mark's suitcase, packed."
+const LODGE_CASE_LOOK_TALKED = "Mark's suitcase, still packed. He's staying put for now."
+
+const LODGE_LOOK_PROPS_AFTER = {
+  'pl.register': LODGE_REGISTER_LOOK_TALKED,
+  'pl.ledger': LODGE_LEDGER_LOOK_TALKED,
+  'pl.keys': LODGE_KEYS_LOOK,
+  'pl.window': LODGE_WINDOW_LOOK,
+  'pl.stairs': LODGE_STAIRS_LOOK_TALKED,
+  'pl.parlour': LODGE_PARLOUR_LOOK,
+  'pl.clock': LODGE_CLOCK_LOOK,
+  'pl.case': LODGE_CASE_LOOK_TALKED,
+} as const
+
+const LODGE_INTRO_LINES = [
+  { node: 'door', speaker: 'Moretti', line: 'The Paradise Lodge. Back where it all started.' },
+  {
+    node: 'man',
+    speaker: 'Miller',
+    line: "And there's our man. Big bloke, black shirt, packed bag.",
+  },
+  { node: 'mark', speaker: 'Moretti', line: 'Mark?' },
+  { node: 'ask', speaker: 'Miller', line: "Let's ask Rosie first. Then we'll have a word with him." },
+] as const
+
+const LODGE_ROSIE_TALK_LINES = [
+  {
+    node: 'open',
+    speaker: 'Rosie',
+    line: "Back again, Detective? And you've brought the constable this time.",
+  },
+  { node: 'mark', speaker: 'Miller', line: "We're looking for a guest. Mark." },
+  { node: 'room', speaker: 'Rosie', line: 'Room 4. Three weeks now, paid cash every Friday.' },
+  { node: 'close', speaker: 'Moretti', line: 'Was he close to Crystal?' },
+  {
+    node: 'parlour',
+    speaker: 'Rosie',
+    line: "Close enough. He'd walk her to the parlour after dinner. She'd been brighter since he came.",
+  },
+  { node: 'leaving', speaker: 'Miller', line: "He's packing his bag." },
+  {
+    node: 'leaving2',
+    speaker: 'Rosie',
+    line: "I noticed. He paid up this morning and said he'd be gone by two. I don't like it either.",
+  },
+  { node: 'older', speaker: 'Moretti', line: 'Did anyone else ask after Crystal?' },
+  {
+    node: 'sterling',
+    speaker: 'Rosie',
+    line: 'An older gentleman. Blue shirt, good watch. Mr Sterling. Said he was her solicitor.',
+  },
+  { node: 'when', speaker: 'Miller', line: 'When was this?' },
+  {
+    node: 'tuesday',
+    speaker: 'Rosie',
+    line: 'Tuesday afternoon. I told him she was out. Next I knew, he was coming down the side stairs.',
+  },
+  {
+    node: 'rent',
+    speaker: 'Rosie',
+    line: 'And her rent comes from his account. Sterling and Company, every month, regular as clockwork.',
+  },
+  { node: 'done', speaker: 'Miller', line: "Let's have a word with Mark." },
+] as const
+
+const LODGE_MARK_TALK_LINES = [
+  { node: 'open', speaker: 'Mark', line: 'Help you?' },
+  { node: 'police', speaker: 'Moretti', line: "Police. You're Mark." },
+  { node: 'name', speaker: 'Mark', line: "Mark, yeah. What's this about?" },
+  { node: 'crystal', speaker: 'Miller', line: 'You knew Crystal.' },
+  { node: 'leaving', speaker: 'Mark', line: 'We were leaving together. She had a ticket for the sixth.' },
+  {
+    node: 'bar',
+    speaker: 'Moretti',
+    line: "You met her at Mahoney's. The barman knows you as M.",
+  },
+  {
+    node: 'tuesday',
+    speaker: 'Mark',
+    line: "Three o'clock, Tuesdays. Last Tuesday she never showed. I waited till four.",
+  },
+  { node: 'back', speaker: 'Mark', line: "Then I came back here. That's when I saw him." },
+  { node: 'saw', speaker: 'Miller', line: 'Saw who?' },
+  {
+    node: 'sterling',
+    speaker: 'Mark',
+    line: 'An older bloke, blue shirt, coming down the side stairs from the verandah. Sterling. Her solicitor.',
+  },
+  {
+    node: 'money',
+    speaker: 'Mark',
+    line: 'He handles her money. She found something in the accounts. She was going to fly out on the sixth and not come back.',
+  },
+  { node: 'scared', speaker: 'Moretti', line: 'Did she tell you she was scared of him?' },
+  {
+    node: 'scared2',
+    speaker: 'Mark',
+    line: "She said if Sterling found out she was leaving, he'd make her pay. I thought she meant the fare.",
+  },
+  { node: 'rakov', speaker: 'Miller', line: 'What about Victor Rakov?' },
+  {
+    node: 'rakov2',
+    speaker: 'Mark',
+    line: "Rakov? He's a nuisance. He'd hang round Mahoney's asking for money. She laughed at him.",
+  },
+  { node: 'bag', speaker: 'Moretti', line: 'So why the packed bag?' },
+  { node: 'bag2', speaker: 'Mark', line: "Because she's dead and I'm not sticking round to be next." },
+  { node: 'stay', speaker: 'Miller', line: "Don't leave town, Mark." },
+  { node: 'done', speaker: 'Mark', line: "I'm not going anywhere. Not now." },
+] as const
+
+const LODGE_ROSIE_WRAP_LINE = {
+  node: 'keep',
+  speaker: 'Rosie',
+  line: "I'll be here, Detective. Try not to scare the rest of my guests.",
+} as const
+
+const LODGE_MARK_WRAP_LINE = {
+  node: 'stay',
+  speaker: 'Mark',
+  line: "That's all I know. I want to be out before dark.",
+} as const
+
+const LODGE_MORETTI_WAIT_LINE = {
+  node: 'wait',
+  speaker: 'Moretti',
+  line: "Rosie will know which room is his. I'll keep the door, Detective.",
+} as const
+
+const LODGE_MORETTI_WRAP_LINES = [
+  {
+    node: 'sterling',
+    speaker: 'Moretti',
+    line: 'Sterling. A solicitor with his hand on her rent, and on the side stairs the day she went missing.',
+  },
+  {
+    node: 'get',
+    speaker: 'Miller',
+    line: "Find out where he works. We're going to see Mr Sterling.",
+  },
+] as const
 
 const INTRO_LINES = [
   {
@@ -481,8 +642,8 @@ async function expectDialogue(
   await expect(page.locator('#action-button')).toBeHidden()
 }
 
-test('Chapter 2: police terminal search, Rakov record, next-morning complaint and Mahoney\'s Bar', async ({ page, isMobile }) => {
-  test.setTimeout(150_000)
+test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Bar and the Paradise Lodge', async ({ page, isMobile }) => {
+  test.setTimeout(200_000)
 
   const errors: string[] = []
   page.on('pageerror', (err) => {
@@ -1122,29 +1283,7 @@ test('Chapter 2: police terminal search, Rakov record, next-morning complaint an
   })
   await expect(page.locator('#action-button')).toHaveText('Talk')
 
-  // Moretti has the next stop now: the Paradise Lodge.
-  await clickChapter2Target(page, 'mb.moretti')
-  await expect(page.locator('#look-line')).toHaveText(BAR_MORETTI_LOOK)
-  await expect(page.locator('#action-button')).toHaveText('Talk')
-  await pressKey(page, 'e')
-  await expectDialogue(
-    page,
-    'chapter2.bar.moretti.wrap',
-    BAR_MORETTI_WRAP_LINE.node,
-    BAR_MORETTI_WRAP_LINE.speaker,
-    BAR_MORETTI_WRAP_LINE.line,
-  )
-  await pressKey(page, 'Space')
-  d = await getDiagnostics(page)
-  expect(d.chapter2).toMatchObject({
-    phase: 'bar',
-    barmanTalked: true,
-    selectedId: 'mb.moretti',
-    interactionState: 'inRange',
-    dialogue: { active: false, graphId: null, nodeId: null },
-  })
-
-  // Look-only props around Mahoney's Bar.
+  // Look-only props around Mahoney's Bar, before they leave for the lodge.
   const barPropIds: Array<keyof typeof BAR_LOOK_PROPS> = isMobile
     ? ['mb.shelves', 'mb.window', 'mb.booth']
     : ['mb.counter', 'mb.shelves', 'mb.window', 'mb.booth', 'mb.jukebox', 'mb.till', 'mb.photos', 'mb.dartboard']
@@ -1165,6 +1304,281 @@ test('Chapter 2: police terminal search, Rakov record, next-morning complaint an
       dialogue: { active: false, graphId: null, nodeId: null },
     })
     await expect(page.locator('#look-line')).toHaveText(BAR_LOOK_PROPS[id])
+    await expect(page.locator('#action-button')).toHaveText('Look')
+  }
+
+  // Moretti has the next stop now: the Paradise Lodge.
+  await clickChapter2Target(page, 'mb.moretti')
+  await expect(page.locator('#look-line')).toHaveText(BAR_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.bar.moretti.wrap',
+    BAR_MORETTI_WRAP_LINE.node,
+    BAR_MORETTI_WRAP_LINE.speaker,
+    BAR_MORETTI_WRAP_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bar',
+    transitioning: true,
+    barmanTalked: true,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.c2-fade')).toHaveClass(/is-out/)
+  await expect(page.locator('#action-button')).toBeHidden()
+
+  // Input is locked while the fade runs to the lodge.
+  await pressKey(page, 'e')
+  expect((await getDiagnostics(page)).chapter2?.phase).toBe('bar')
+
+  // The fade swaps Mahoney's Bar for the Paradise Lodge.
+  await page.waitForFunction(() => {
+    const win = window as WindowWithExtras
+    const state = win.__CHAPTER2__?.debugState()
+    if (state?.phase !== 'lodge') return false
+    const fade = document.querySelector('.c2-fade')
+    if (!(fade instanceof HTMLElement)) return false
+    return !fade.classList.contains('is-out') && Number(getComputedStyle(fade).opacity) < 0.05
+  }, null, { timeout: 5_000 })
+  await tick(page, 1)
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'lodge',
+    transitioning: false,
+    barmanTalked: true,
+    lodgeIntroDone: false,
+    rosieTalked: false,
+    markTalked: false,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: true, graphId: 'chapter2.lodge.intro', nodeId: 'door' },
+  })
+  await expect(page.locator('.c2-fade')).not.toHaveClass(/is-out/)
+  await expect(page.locator('.c2-location')).toBeVisible()
+  await expect(page.locator('.c2-location')).toContainText('Paradise Lodge')
+  await expect(page.locator('.c2-location')).toContainText('Fitzroy Street')
+  await expect(page.locator('#action-button')).toBeHidden()
+  await expect(page.locator('.dialogue')).toHaveClass(/is-open/)
+
+  // Lodge intro: Miller and Moretti arrive back at the Paradise Lodge.
+  for (let i = 0; i < LODGE_INTRO_LINES.length; i += 1) {
+    const entry = LODGE_INTRO_LINES[i]!
+    await expectDialogue(page, 'chapter2.lodge.intro', entry.node, entry.speaker, entry.line)
+    if (i === 0) {
+      await expect(page.locator('.dialogue-hint')).toHaveText(isMobile ? /tap to continue/i : /space or f continue/i)
+    }
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'lodge',
+    lodgeIntroDone: true,
+    rosieTalked: false,
+    markTalked: false,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#action-button')).toBeHidden()
+
+  // Before anyone talks: the open books read as ordinary desk clutter.
+  await clickChapter2Target(page, 'pl.register')
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(LODGE_REGISTER_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Look')
+  await pressKey(page, 'e')
+  await expect(page.locator('#look-line')).toHaveText(LODGE_REGISTER_LOOK)
+  await clickChapter2Target(page, 'pl.ledger')
+  await expect(page.locator('#look-line')).toHaveText(LODGE_LEDGER_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Look')
+
+  // Before anyone talks: Mark's suitcase is just a packed bag.
+  await clickChapter2Target(page, 'pl.case')
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(LODGE_CASE_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Look')
+  await pressKey(page, 'e')
+  await expect(page.locator('#look-line')).toHaveText(LODGE_CASE_LOOK)
+
+  // Moretti in the lodge: he waits by the door until Mark has talked.
+  await clickChapter2Target(page, 'pl.moretti')
+  await expect(page.locator('#look-line')).toHaveText(LODGE_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.lodge.moretti.wait',
+    LODGE_MORETTI_WAIT_LINE.node,
+    LODGE_MORETTI_WAIT_LINE.speaker,
+    LODGE_MORETTI_WAIT_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'lodge',
+    lodgeIntroDone: true,
+    selectedId: 'pl.moretti',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Rosie at reception: Mark, Crystal, and Mr Sterling on the side stairs.
+  await clickChapter2Target(page, 'pl.rosie')
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(LODGE_ROSIE_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (let i = 0; i < LODGE_ROSIE_TALK_LINES.length; i += 1) {
+    const entry = LODGE_ROSIE_TALK_LINES[i]!
+    await expectDialogue(page, 'chapter2.lodge.rosie.talk', entry.node, entry.speaker, entry.line)
+    if (i === 0) {
+      await expect(page.locator('.dialogue-hint')).toHaveText(isMobile ? /tap to continue/i : /space or f continue/i)
+    }
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'lodge',
+    lodgeIntroDone: true,
+    rosieTalked: true,
+    markTalked: false,
+    selectedId: 'pl.rosie',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#look-line')).toHaveText(LODGE_ROSIE_LOOK_TALKED)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Rosie again gives her wrap line.
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.lodge.rosie.wrap',
+    LODGE_ROSIE_WRAP_LINE.node,
+    LODGE_ROSIE_WRAP_LINE.speaker,
+    LODGE_ROSIE_WRAP_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'lodge',
+    rosieTalked: true,
+    markTalked: false,
+    selectedId: 'pl.rosie',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Before Mark talks: the stairs are just the way up to 1A.
+  await clickChapter2Target(page, 'pl.stairs')
+  await expect(page.locator('#look-line')).toHaveText(LODGE_STAIRS_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Look')
+  await pressKey(page, 'e')
+  await expect(page.locator('#look-line')).toHaveText(LODGE_STAIRS_LOOK)
+
+  // Mark by the stairs: he is M, and he puts Sterling on the side stairs.
+  await clickChapter2Target(page, 'pl.mark')
+  await expect(page.locator('#look-line')).toHaveText(LODGE_MARK_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (let i = 0; i < LODGE_MARK_TALK_LINES.length; i += 1) {
+    const entry = LODGE_MARK_TALK_LINES[i]!
+    await expectDialogue(page, 'chapter2.lodge.mark.talk', entry.node, entry.speaker, entry.line)
+    if (i === 0) {
+      await expect(page.locator('.dialogue-hint')).toHaveText(isMobile ? /tap to continue/i : /space or f continue/i)
+    }
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'lodge',
+    lodgeIntroDone: true,
+    rosieTalked: true,
+    markTalked: true,
+    selectedId: 'pl.mark',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#look-line')).toHaveText(LODGE_MARK_LOOK_TALKED)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Mark's wrap line.
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.lodge.mark.wrap',
+    LODGE_MARK_WRAP_LINE.node,
+    LODGE_MARK_WRAP_LINE.speaker,
+    LODGE_MARK_WRAP_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'lodge',
+    markTalked: true,
+    selectedId: 'pl.mark',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Moretti has the new name now: Sterling.
+  await clickChapter2Target(page, 'pl.moretti')
+  await expect(page.locator('#look-line')).toHaveText(LODGE_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (const entry of LODGE_MORETTI_WRAP_LINES) {
+    await expectDialogue(page, 'chapter2.lodge.moretti.wrap', entry.node, entry.speaker, entry.line)
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'lodge',
+    transitioning: false,
+    lodgeIntroDone: true,
+    rosieTalked: true,
+    markTalked: true,
+    selectedId: 'pl.moretti',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Look-only props around the Paradise Lodge, after the talks update them.
+  const lodgePropIds: Array<keyof typeof LODGE_LOOK_PROPS_AFTER> = isMobile
+    ? ['pl.keys', 'pl.window', 'pl.stairs', 'pl.case']
+    : ['pl.register', 'pl.ledger', 'pl.keys', 'pl.window', 'pl.stairs', 'pl.parlour', 'pl.clock', 'pl.case']
+  for (const id of lodgePropIds) {
+    await clickChapter2Target(page, id)
+    await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+    await expect(page.locator('#look-line')).toHaveText(LODGE_LOOK_PROPS_AFTER[id])
+    await expect(page.locator('#action-button')).toBeVisible()
+    await expect(page.locator('#action-button')).toHaveText('Look')
+    await pressKey(page, 'e')
+    d = await getDiagnostics(page)
+    expect(d.chapter2).toMatchObject({
+      phase: 'lodge',
+      lodgeIntroDone: true,
+      rosieTalked: true,
+      markTalked: true,
+      selectedId: id,
+      interactionState: 'inRange',
+      dialogue: { active: false, graphId: null, nodeId: null },
+    })
+    await expect(page.locator('#look-line')).toHaveText(LODGE_LOOK_PROPS_AFTER[id])
     await expect(page.locator('#action-button')).toHaveText('Look')
   }
 

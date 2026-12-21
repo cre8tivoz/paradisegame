@@ -136,6 +136,43 @@ export const BAR = {
 } as const
 
 /**
+ * The Paradise Lodge, Fitzroy Street, reception and stair hall. Chapter 2,
+ * scene 4. A warm Edwardian guesthouse lobby: sage-cream striped wallpaper
+ * over a dark timber dado, oak boards under a burgundy rug, a polished
+ * reception desk and key rack, and afternoon light through lace curtains.
+ * Scene 4 assumptions, kept together so the room can be regraded in one place.
+ */
+export const LODGE = {
+  floor: 0x6a4a2f,
+  wall: 0xb1a584,
+  wallDark: 0x9d9173,
+  wainscot: 0x4a3626,
+  trim: 0x35261a,
+  timber: 0x6b4b2f,
+  timberDark: 0x3e2b1c,
+  deskTop: 0x704d2f,
+  brass: 0xb48a46,
+  carpet: 0x5c2730,
+  carpetDark: 0x3f1a21,
+  carpetGold: 0xb08a52,
+  cream: 0xe8dfca,
+  lace: 0xf2eee2,
+  paper: 0xe9e0c8,
+  black: 0x1b1612,
+  leather: 0x6e3b25,
+  leatherDark: 0x4a2517,
+  green: 0x2f4a3b,
+  plant: 0x3f5f3a,
+  pot: 0x8a5a32,
+  lampShade: 0xf0d49a,
+  lampWarm: 0xffd08a,
+  key: 0xc9a85a,
+  glass: 0xbfd0cf,
+  maroon: 0x5c3038,
+  olive: 0x5f5a3e,
+} as const
+
+/**
  * Miller's hands. The only part of him the player sees until the last shot.
  *
  * ASSETS.md gives no glove colour and the palette has no token for one, so

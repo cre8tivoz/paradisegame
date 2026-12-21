@@ -11,6 +11,13 @@ import {
   CHAPTER2_BAR_MORETTI_WAIT,
   CHAPTER2_BAR_MORETTI_WRAP,
   CHAPTER2_INTRO,
+  CHAPTER2_LODGE_INTRO,
+  CHAPTER2_LODGE_MARK_TALK,
+  CHAPTER2_LODGE_MARK_WRAP,
+  CHAPTER2_LODGE_MORETTI_WAIT,
+  CHAPTER2_LODGE_MORETTI_WRAP,
+  CHAPTER2_LODGE_ROSIE_TALK,
+  CHAPTER2_LODGE_ROSIE_WRAP,
   CHAPTER2_MORETTI_LEAD,
   CHAPTER2_MORETTI_MORNING_WAIT,
   CHAPTER2_MORETTI_MORNING_WRAP,
@@ -36,10 +43,21 @@ import {
   buildMahoneysBar,
   type MahoneysBar,
 } from '../world/mahoneys-bar.ts'
+import {
+  LODGE_MARK_FACING,
+  LODGE_MARK_POSITION,
+  LODGE_MORETTI_FACING,
+  LODGE_MORETTI_POSITION,
+  LODGE_ROSIE_FACING,
+  LODGE_ROSIE_POSITION,
+  buildParadiseLodge,
+  type ParadiseLodge,
+} from '../world/paradise-lodge.ts'
 import { buildPoliceStation, type PoliceStation } from '../world/police-station.ts'
 
 /**
- * Chapter 2, at St Kilda Police Station and Mahoney's Bar. Three scenes:
+ * Chapter 2, at St Kilda Police Station, Mahoney's Bar and the Paradise
+ * Lodge. Four scenes:
  *
  * 1. Opening, after hours. Search the records terminal for Crystal, then pull
  *    V. Rakov's record and read the printout.
@@ -47,6 +65,8 @@ import { buildPoliceStation, type PoliceStation } from '../world/police-station.
  *    1993 complaint, then work out the next lead with Moretti.
  * 3. Mahoney's Bar, before the lunch crowd. Question the barman about Crystal,
  *    Rakov and the M in her diary.
+ * 4. The Paradise Lodge, the same afternoon. Question Rosie and Mark, who
+ *    names Sterling and puts him on the side stairs.
  *
  * The rooms are small dioramas with their own collision, props and hit
  * registry. The chapter shares one WebGL renderer, camera and HUD, and borrows
@@ -62,7 +82,7 @@ export interface Chapter2Deps {
 }
 
 type InteractionState = 'idle' | 'walking' | 'inRange'
-type ScenePhase = 'opening' | 'morning' | 'bar'
+type ScenePhase = 'opening' | 'morning' | 'bar' | 'lodge'
 type DialogueKind =
   | 'intro'
   | 'crystal'
@@ -78,6 +98,13 @@ type DialogueKind =
   | 'barMorettiWrap'
   | 'barmanTalk'
   | 'barmanWrap'
+  | 'lodgeIntro'
+  | 'lodgeRosieTalk'
+  | 'lodgeRosieWrap'
+  | 'lodgeMarkTalk'
+  | 'lodgeMarkWrap'
+  | 'lodgeMorettiWait'
+  | 'lodgeMorettiWrap'
 
 const DIALOGUE_KIND_BY_GRAPH: Readonly<Record<string, DialogueKind>> = {
   [CHAPTER2_INTRO.id]: 'intro',
@@ -94,6 +121,13 @@ const DIALOGUE_KIND_BY_GRAPH: Readonly<Record<string, DialogueKind>> = {
   [CHAPTER2_BAR_MORETTI_WRAP.id]: 'barMorettiWrap',
   [CHAPTER2_BAR_BARMAN_TALK.id]: 'barmanTalk',
   [CHAPTER2_BAR_BARMAN_WRAP.id]: 'barmanWrap',
+  [CHAPTER2_LODGE_INTRO.id]: 'lodgeIntro',
+  [CHAPTER2_LODGE_ROSIE_TALK.id]: 'lodgeRosieTalk',
+  [CHAPTER2_LODGE_ROSIE_WRAP.id]: 'lodgeRosieWrap',
+  [CHAPTER2_LODGE_MARK_TALK.id]: 'lodgeMarkTalk',
+  [CHAPTER2_LODGE_MARK_WRAP.id]: 'lodgeMarkWrap',
+  [CHAPTER2_LODGE_MORETTI_WAIT.id]: 'lodgeMorettiWait',
+  [CHAPTER2_LODGE_MORETTI_WRAP.id]: 'lodgeMorettiWrap',
 }
 
 const MORETTI_POSITION = new THREE.Vector3(3.12, 0, 1.3)
@@ -114,6 +148,25 @@ const BAR_BOOTH_LOOK = 'A red vinyl booth by the window.'
 const BAR_BOOTH_LOOK_TALKED = "Crystal's booth. From it she could watch the door."
 const BAR_TILL_LOOK = 'A brass till. Bar tabs are clipped to the side.'
 const BAR_TILL_LOOK_TALKED = "Mark's open tab. 'M. — Tuesdays.' He never came back to settle it."
+const LODGE_CAPTION = '<span>Paradise Lodge</span><span>Fitzroy Street &middot; 27 February 1994</span>'
+const LODGE_ROSIE_LOOK = 'Rosie, behind the reception desk.'
+const LODGE_ROSIE_LOOK_TALKED = 'Rosie, watching the stairs.'
+const LODGE_MARK_LOOK = 'Mark, by the stairs with a packed bag.'
+const LODGE_MARK_LOOK_TALKED = 'Mark, waiting by his bag.'
+const LODGE_MORETTI_LOOK = 'Constable Moretti, by the door.'
+const LODGE_REGISTER_LOOK = "The guest register. Room 4 is signed 'M.' in a hard hand."
+const LODGE_REGISTER_LOOK_TALKED =
+  "The guest register. Room 4: 'M.', paid by the week in cash. Room 1A: Crystal, four years."
+const LODGE_LEDGER_LOOK = "Rosie's rent book. Every room has a line and a date."
+const LODGE_LEDGER_LOOK_TALKED = "Crystal's rent came from a solicitor's account: Sterling & Co."
+const LODGE_KEYS_LOOK = "Pigeonholes for nine rooms. Room 1A's key is gone; Room 4's is still on its hook."
+const LODGE_WINDOW_LOOK = 'Lace curtains over the front window. Fitzroy Street on a quiet afternoon.'
+const LODGE_STAIRS_LOOK = 'The main stairs. Room 1A is up on the first floor.'
+const LODGE_STAIRS_LOOK_TALKED = 'The main stairs. Room 1A is sealed off with police tape.'
+const LODGE_PARLOUR_LOOK = 'The parlour door. Crystal wrote in her notebook at the table inside.'
+const LODGE_CLOCK_LOOK = 'The hall clock. Ten to two.'
+const LODGE_CASE_LOOK = "Mark's suitcase, packed."
+const LODGE_CASE_LOOK_TALKED = "Mark's suitcase, still packed. He's staying put for now."
 
 export class Chapter2Opening {
   readonly isActive = true
@@ -124,11 +177,14 @@ export class Chapter2Opening {
   readonly renderer: THREE.WebGLRenderer
   readonly moretti: Billboard
   readonly barman: Billboard
+  readonly rosie: Billboard
+  readonly mark: Billboard
 
   private readonly scene = new THREE.Scene()
   private readonly deps: Chapter2Deps
   private solver: BoxCollisionSolver
   private bar: MahoneysBar | null = null
+  private lodge: ParadiseLodge | null = null
   private readonly pointer: PointerControl
   private readonly canvas: HTMLCanvasElement
   private readonly locationEl: HTMLDivElement
@@ -166,15 +222,27 @@ export class Chapter2Opening {
   private leadDone = false
   private barIntroDone = false
   private barmanTalked = false
+  private lodgeIntroDone = false
+  private rosieTalked = false
+  private markTalked = false
   private pendingDialogue: DialogueKind | null = null
   private lastActionLabel: ActionLabel | null = null
   private frameCount = 0
   private disposed = false
 
-  constructor(miller: Billboard, moretti: Billboard, barman: Billboard, deps: Chapter2Deps) {
+  constructor(
+    miller: Billboard,
+    moretti: Billboard,
+    barman: Billboard,
+    rosie: Billboard,
+    mark: Billboard,
+    deps: Chapter2Deps,
+  ) {
     this.deps = deps
     this.moretti = moretti
     this.barman = barman
+    this.rosie = rosie
+    this.mark = mark
 
     const renderer = new THREE.WebGLRenderer({ antialias: true })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -241,6 +309,19 @@ export class Chapter2Opening {
     barman.root.name = 'barman'
     barman.root.visible = false
     this.scene.add(barman.root)
+
+    // Rosie and Mark wait out of sight until the Paradise Lodge. Rosie stays
+    // behind reception and Mark stands by the stairs with his suitcase.
+    rosie.facing = LODGE_ROSIE_FACING
+    rosie.setPosition(LODGE_ROSIE_POSITION.x, LODGE_ROSIE_POSITION.y, LODGE_ROSIE_POSITION.z)
+    rosie.root.name = 'rosie'
+    rosie.root.visible = false
+    this.scene.add(rosie.root)
+    mark.facing = LODGE_MARK_FACING
+    mark.setPosition(LODGE_MARK_POSITION.x, LODGE_MARK_POSITION.y, LODGE_MARK_POSITION.z)
+    mark.root.name = 'mark'
+    mark.root.visible = false
+    this.scene.add(mark.root)
 
     const solids = [...this.station.solids, new THREE.Box3(
       new THREE.Vector3(MORETTI_POSITION.x - 0.28, 0, MORETTI_POSITION.z - 0.28),
@@ -422,6 +503,14 @@ export class Chapter2Opening {
       this.barIntroDone = true
     } else if (kind === 'barmanTalk' && finished) {
       this.finishBarmanTalk()
+    } else if (kind === 'barMorettiWrap' && finished) {
+      this.beginLodgeTransition()
+    } else if (kind === 'lodgeIntro') {
+      this.lodgeIntroDone = true
+    } else if (kind === 'lodgeRosieTalk' && finished) {
+      this.finishRosieTalk()
+    } else if (kind === 'lodgeMarkTalk' && finished) {
+      this.finishMarkTalk()
     }
     this.syncAction()
   }
@@ -467,6 +556,9 @@ export class Chapter2Opening {
       leadDone: this.leadDone,
       barIntroDone: this.barIntroDone,
       barmanTalked: this.barmanTalked,
+      lodgeIntroDone: this.lodgeIntroDone,
+      rosieTalked: this.rosieTalked,
+      markTalked: this.markTalked,
       selectedId: this.selected?.id ?? null,
       interactionState: this.state,
       frame: this.frameCount,
@@ -491,9 +583,12 @@ export class Chapter2Opening {
     this.player.cameraYaw = this.iso.yaw
     this.station.update(elapsed)
     this.bar?.update(elapsed)
+    this.lodge?.update(elapsed)
     this.player.update(delta)
     this.updateWalk()
     this.moretti.update(this.iso.yaw)
+    this.rosie.update(this.iso.yaw)
+    this.mark.update(this.iso.yaw)
     this.iso.setTarget(0, 0.85, 0.45)
     this.iso.apply()
     this.renderer.render(this.scene, this.iso.camera)
@@ -735,6 +830,131 @@ export class Chapter2Opening {
       'A dartboard on the side wall. The chalk score is half rubbed out.',
       [-4.5, 0, 0.7],
       1.35,
+    )
+  }
+
+  private registerLodgeInteractables(): void {
+    const lodge = this.lodge
+    if (lodge === null) {
+      throw new Error('The Paradise Lodge is not built')
+    }
+    const add = (
+      id: string,
+      object: THREE.Object3D,
+      proxy: THREE.Object3D,
+      description: string,
+      stand: readonly [number, number, number],
+      range: number,
+    ): Interactable => {
+      const entry: Interactable = {
+        id,
+        object,
+        proxy,
+        description,
+        standPoint: new THREE.Vector3(stand[0], stand[1], stand[2]),
+        range,
+        storey: 0,
+        active: true,
+        dynamicStand: false,
+      }
+      this.registry.add(entry)
+      return entry
+    }
+    const proxy = (
+      id: string,
+      size: readonly [number, number, number],
+      position: readonly [number, number, number],
+    ): THREE.Mesh => createHitProxy(id, size, position, 0, lodge.group)
+
+    // The three people to talk to. Rosie is behind the desk and Mark stands by
+    // the stairs, so their hit proxies ride on their billboard roots.
+    add(
+      'pl.rosie',
+      this.rosie.root,
+      createHitProxy('pl.rosie', [0.95, 2.0, 0.62], [0, 1.0, 0], 0, this.rosie.root),
+      LODGE_ROSIE_LOOK,
+      [-0.35, 0, 1.55],
+      2.0,
+    )
+    add(
+      'pl.mark',
+      this.mark.root,
+      createHitProxy('pl.mark', [1.0, 2.05, 0.8], [0, 1.02, 0], 0, this.mark.root),
+      LODGE_MARK_LOOK,
+      [2.45, 0, 0.95],
+      2.0,
+    )
+    add(
+      'pl.moretti',
+      this.moretti.root,
+      createHitProxy('pl.moretti', [0.95, 2.05, 0.95], [0, 1.02, 0], 0, this.moretti.root),
+      LODGE_MORETTI_LOOK,
+      [3.5, 0, 0.15],
+      1.8,
+    )
+    add(
+      'pl.register',
+      lodge.props.register,
+      proxy('pl.register', [0.68, 0.2, 0.5], [-1.05, 1.14, 2.61]),
+      LODGE_REGISTER_LOOK,
+      [-1.05, 0, 1.68],
+      1.5,
+    )
+    add(
+      'pl.ledger',
+      lodge.props.ledger,
+      proxy('pl.ledger', [0.52, 0.2, 0.44], [-0.35, 1.14, 2.61]),
+      LODGE_LEDGER_LOOK,
+      [0.15, 0, 1.68],
+      1.55,
+    )
+    add(
+      'pl.keys',
+      lodge.props.keys,
+      proxy('pl.keys', [2.34, 1.3, 0.24], [-0.2, 2.11, 3.58]),
+      LODGE_KEYS_LOOK,
+      [-0.2, 0, 1.55],
+      2.5,
+    )
+    add(
+      'pl.window',
+      lodge.props.window,
+      proxy('pl.window', [1.95, 1.56, 0.26], [-3.02, 1.97, 3.58]),
+      LODGE_WINDOW_LOOK,
+      [-3.0, 0, 2.7],
+      1.85,
+    )
+    add(
+      'pl.stairs',
+      lodge.props.stairs,
+      proxy('pl.stairs', [3.5, 1.95, 1.05], [3.15, 1.1, 3.0]),
+      LODGE_STAIRS_LOOK,
+      [3.55, 0, 1.85],
+      2.0,
+    )
+    add(
+      'pl.parlour',
+      lodge.props.parlour,
+      proxy('pl.parlour', [1.0, 2.24, 0.24], [-4.58, 1.12, 3.58]),
+      LODGE_PARLOUR_LOOK,
+      [-4.55, 0, 2.78],
+      1.55,
+    )
+    add(
+      'pl.clock',
+      lodge.props.clock,
+      proxy('pl.clock', [0.42, 0.42, 0.22], [-0.2, 2.97, 3.6]),
+      LODGE_CLOCK_LOOK,
+      [-0.2, 0, 1.55],
+      2.65,
+    )
+    add(
+      'pl.case',
+      lodge.props.case,
+      proxy('pl.case', [0.64, 0.5, 0.42], [1.84, 0.26, 1.48]),
+      LODGE_CASE_LOOK,
+      [1.85, 0, 0.9],
+      1.4,
     )
   }
 
@@ -1076,7 +1296,14 @@ export class Chapter2Opening {
     if (entry === null || this.state !== 'inRange') {
       return null
     }
-    if (entry.id === 'ps.moretti' || entry.id === 'mb.moretti' || entry.id === 'mb.barman') {
+    if (
+      entry.id === 'ps.moretti' ||
+      entry.id === 'mb.moretti' ||
+      entry.id === 'mb.barman' ||
+      entry.id === 'pl.moretti' ||
+      entry.id === 'pl.rosie' ||
+      entry.id === 'pl.mark'
+    ) {
       return 'Talk'
     }
     if (this.phase === 'opening' && entry.id === 'ps.terminal' && this.stageValue < 2) {
@@ -1116,6 +1343,27 @@ export class Chapter2Opening {
       this.startPending(
         this.barmanTalked ? CHAPTER2_BAR_MORETTI_WRAP : CHAPTER2_BAR_MORETTI_WAIT,
         this.barmanTalked ? 'barMorettiWrap' : 'barMorettiWait',
+      )
+      return
+    }
+    if (entry.id === 'pl.moretti' && label === 'Talk') {
+      this.startPending(
+        this.markTalked ? CHAPTER2_LODGE_MORETTI_WRAP : CHAPTER2_LODGE_MORETTI_WAIT,
+        this.markTalked ? 'lodgeMorettiWrap' : 'lodgeMorettiWait',
+      )
+      return
+    }
+    if (entry.id === 'pl.rosie' && label === 'Talk') {
+      this.startPending(
+        this.rosieTalked ? CHAPTER2_LODGE_ROSIE_WRAP : CHAPTER2_LODGE_ROSIE_TALK,
+        this.rosieTalked ? 'lodgeRosieWrap' : 'lodgeRosieTalk',
+      )
+      return
+    }
+    if (entry.id === 'pl.mark' && label === 'Talk') {
+      this.startPending(
+        this.markTalked ? CHAPTER2_LODGE_MARK_WRAP : CHAPTER2_LODGE_MARK_TALK,
+        this.markTalked ? 'lodgeMarkWrap' : 'lodgeMarkTalk',
       )
       return
     }
@@ -1298,6 +1546,18 @@ export class Chapter2Opening {
     this.playFadeThrough(() => this.applyBarScene())
   }
 
+  private beginLodgeTransition(): void {
+    if (this.phase !== 'bar' || this.transitioning) {
+      return
+    }
+    this.transitioning = true
+    this.player.stop()
+    this.cancelSelection()
+    this.deps.controls.setWorldHidden(true)
+    this.syncAction()
+    this.playFadeThrough(() => this.applyLodgeScene())
+  }
+
   /** Swap the squad room to the next morning and open on Moretti's file. */
   private applyMorningScene(): void {
     this.phase = 'morning'
@@ -1395,6 +1655,67 @@ export class Chapter2Opening {
     this.hemiLight.intensity = 0.72
   }
 
+  /** Swap Mahoney's Bar for the Paradise Lodge and open on the arrival talk. */
+  private applyLodgeScene(): void {
+    this.phase = 'lodge'
+    this.transitioning = false
+    if (this.lodge === null) {
+      this.lodge = buildParadiseLodge()
+    }
+    const lodge = this.lodge
+    if (this.bar !== null) {
+      this.scene.remove(this.bar.group)
+    }
+    this.scene.add(lodge.group)
+    this.barman.root.visible = false
+    const morettiSolid = new THREE.Box3(
+      new THREE.Vector3(LODGE_MORETTI_POSITION.x - 0.28, 0, LODGE_MORETTI_POSITION.z - 0.28),
+      new THREE.Vector3(LODGE_MORETTI_POSITION.x + 0.28, 1.82, LODGE_MORETTI_POSITION.z + 0.28),
+    )
+    const markSolid = new THREE.Box3(
+      new THREE.Vector3(LODGE_MARK_POSITION.x - 0.3, 0, LODGE_MARK_POSITION.z - 0.3),
+      new THREE.Vector3(LODGE_MARK_POSITION.x + 0.3, 1.9, LODGE_MARK_POSITION.z + 0.3),
+    )
+    this.solver = new BoxCollisionSolver([...lodge.solids, morettiSolid, markSolid], lodge.floors)
+    this.player.setSolver(this.solver)
+    this.locationEl.innerHTML = LODGE_CAPTION
+    this.applyLodgeLights()
+    this.background.setHex(0x2c231c)
+    this.renderer.toneMappingExposure = 1.03
+    this.player.stop()
+    this.player.spawn(lodge.spawn.x, lodge.spawn.y, lodge.spawn.z, lodge.spawnYaw)
+    this.moretti.facing = LODGE_MORETTI_FACING
+    this.moretti.setPosition(LODGE_MORETTI_POSITION.x, LODGE_MORETTI_POSITION.y, LODGE_MORETTI_POSITION.z)
+    this.rosie.facing = LODGE_ROSIE_FACING
+    this.rosie.setPosition(LODGE_ROSIE_POSITION.x, LODGE_ROSIE_POSITION.y, LODGE_ROSIE_POSITION.z)
+    this.rosie.root.visible = true
+    this.mark.facing = LODGE_MARK_FACING
+    this.mark.setPosition(LODGE_MARK_POSITION.x, LODGE_MARK_POSITION.y, LODGE_MARK_POSITION.z)
+    this.mark.root.visible = true
+    this.selected = null
+    this.lookId = null
+    this.route = []
+    this.state = 'idle'
+    this.registry.clear()
+    this.registerLodgeInteractables()
+    this.startPending(CHAPTER2_LODGE_INTRO, 'lodgeIntro')
+    this.syncAction()
+  }
+
+  private applyLodgeLights(): void {
+    this.keyLight.color.setHex(0xfff0d8)
+    this.keyLight.intensity = 2.75
+    this.keyLight.position.set(-4.2, 7.4, -3.6)
+    this.fillLight.color.setHex(0xffd9ac)
+    this.fillLight.intensity = 0.85
+    this.fillLight.position.set(4.2, 3.4, -4.2)
+    this.ambientLight.color.setHex(0xdcc6a2)
+    this.ambientLight.intensity = 0.86
+    this.hemiLight.color.setHex(0xfff0d6)
+    this.hemiLight.groundColor.setHex(0x3d2c1c)
+    this.hemiLight.intensity = 0.78
+  }
+
   /** The barman has named Mark and the Paradise Lodge. Update the props. */
   private finishBarmanTalk(): void {
     if (this.barmanTalked) {
@@ -1404,6 +1725,37 @@ export class Chapter2Opening {
     this.setDescription('mb.barman', BARMAN_LOOK_TALKED)
     this.setDescription('mb.booth', BAR_BOOTH_LOOK_TALKED)
     this.setDescription('mb.till', BAR_TILL_LOOK_TALKED)
+    if (this.lookId !== null) {
+      emit('look:enter', { objectId: this.lookId })
+    }
+  }
+
+  /** Rosie has talked: the rent book and register now give up Sterling. */
+  private finishRosieTalk(): void {
+    if (this.rosieTalked) {
+      return
+    }
+    this.rosieTalked = true
+    this.refreshLodgeClues()
+  }
+
+  /** Mark has talked: he is M, and the suitcase and stairs read differently. */
+  private finishMarkTalk(): void {
+    if (this.markTalked) {
+      return
+    }
+    this.markTalked = true
+    this.refreshLodgeClues()
+  }
+
+  private refreshLodgeClues(): void {
+    const sterlingKnown = this.rosieTalked || this.markTalked
+    this.setDescription('pl.rosie', this.rosieTalked ? LODGE_ROSIE_LOOK_TALKED : LODGE_ROSIE_LOOK)
+    this.setDescription('pl.mark', this.markTalked ? LODGE_MARK_LOOK_TALKED : LODGE_MARK_LOOK)
+    this.setDescription('pl.register', this.rosieTalked ? LODGE_REGISTER_LOOK_TALKED : LODGE_REGISTER_LOOK)
+    this.setDescription('pl.ledger', sterlingKnown ? LODGE_LEDGER_LOOK_TALKED : LODGE_LEDGER_LOOK)
+    this.setDescription('pl.case', this.markTalked ? LODGE_CASE_LOOK_TALKED : LODGE_CASE_LOOK)
+    this.setDescription('pl.stairs', this.markTalked ? LODGE_STAIRS_LOOK_TALKED : LODGE_STAIRS_LOOK)
     if (this.lookId !== null) {
       emit('look:enter', { objectId: this.lookId })
     }

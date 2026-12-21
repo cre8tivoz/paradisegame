@@ -18,6 +18,10 @@ import type { DialogueGraph } from '../graph.ts'
  * Crystal's Tuesday appointments, Rakov's drunken grab, and the man she called
  * M. He has a name from an open tab: Mark, staying at the Paradise Lodge.
  *
+ * Scene 4: the Paradise Lodge, the same afternoon. Rosie and Mark fill in the
+ * rest: Mark is M, Crystal was leaving with him, and her solicitor Sterling
+ * handled her money and came down the side stairs the day she went missing.
+ *
  * Short and plain. The scenes stop where the evidence stops.
  */
 
@@ -416,6 +420,299 @@ export const CHAPTER2_BAR_BARMAN_WRAP: DialogueGraph = {
       id: 'polish',
       speaker: 'Barman',
       line: "That's all I know. Now, unless you're buying lunch, I've glasses to polish.",
+    },
+  },
+}
+
+/** The Paradise Lodge, the same afternoon. Mark is by the stairs with a bag. */
+export const CHAPTER2_LODGE_INTRO: DialogueGraph = {
+  id: 'chapter2.lodge.intro',
+  start: 'door',
+  nodes: {
+    door: {
+      id: 'door',
+      speaker: 'Moretti',
+      line: 'The Paradise Lodge. Back where it all started.',
+      next: 'man',
+    },
+    man: {
+      id: 'man',
+      speaker: 'Miller',
+      line: "And there's our man. Big bloke, black shirt, packed bag.",
+      next: 'mark',
+    },
+    mark: {
+      id: 'mark',
+      speaker: 'Moretti',
+      line: 'Mark?',
+      next: 'ask',
+    },
+    ask: {
+      id: 'ask',
+      speaker: 'Miller',
+      line: "Let's ask Rosie first. Then we'll have a word with him.",
+    },
+  },
+}
+
+/** Rosie at reception on Mark, Crystal and the man from the side stairs. */
+export const CHAPTER2_LODGE_ROSIE_TALK: DialogueGraph = {
+  id: 'chapter2.lodge.rosie.talk',
+  start: 'open',
+  nodes: {
+    open: {
+      id: 'open',
+      speaker: 'Rosie',
+      line: "Back again, Detective? And you've brought the constable this time.",
+      next: 'mark',
+    },
+    mark: {
+      id: 'mark',
+      speaker: 'Miller',
+      line: "We're looking for a guest. Mark.",
+      next: 'room',
+    },
+    room: {
+      id: 'room',
+      speaker: 'Rosie',
+      line: 'Room 4. Three weeks now, paid cash every Friday.',
+      next: 'close',
+    },
+    close: {
+      id: 'close',
+      speaker: 'Moretti',
+      line: 'Was he close to Crystal?',
+      next: 'parlour',
+    },
+    parlour: {
+      id: 'parlour',
+      speaker: 'Rosie',
+      line: "Close enough. He'd walk her to the parlour after dinner. She'd been brighter since he came.",
+      next: 'leaving',
+    },
+    leaving: {
+      id: 'leaving',
+      speaker: 'Miller',
+      line: "He's packing his bag.",
+      next: 'leaving2',
+    },
+    leaving2: {
+      id: 'leaving2',
+      speaker: 'Rosie',
+      line: "I noticed. He paid up this morning and said he'd be gone by two. I don't like it either.",
+      next: 'older',
+    },
+    older: {
+      id: 'older',
+      speaker: 'Moretti',
+      line: 'Did anyone else ask after Crystal?',
+      next: 'sterling',
+    },
+    sterling: {
+      id: 'sterling',
+      speaker: 'Rosie',
+      line: 'An older gentleman. Blue shirt, good watch. Mr Sterling. Said he was her solicitor.',
+      next: 'when',
+    },
+    when: {
+      id: 'when',
+      speaker: 'Miller',
+      line: 'When was this?',
+      next: 'tuesday',
+    },
+    tuesday: {
+      id: 'tuesday',
+      speaker: 'Rosie',
+      line: 'Tuesday afternoon. I told him she was out. Next I knew, he was coming down the side stairs.',
+      next: 'rent',
+    },
+    rent: {
+      id: 'rent',
+      speaker: 'Rosie',
+      line: 'And her rent comes from his account. Sterling and Company, every month, regular as clockwork.',
+      next: 'done',
+    },
+    done: {
+      id: 'done',
+      speaker: 'Miller',
+      line: "Let's have a word with Mark.",
+    },
+  },
+}
+
+export const CHAPTER2_LODGE_ROSIE_WRAP: DialogueGraph = {
+  id: 'chapter2.lodge.rosie.wrap',
+  start: 'keep',
+  nodes: {
+    keep: {
+      id: 'keep',
+      speaker: 'Rosie',
+      line: "I'll be here, Detective. Try not to scare the rest of my guests.",
+    },
+  },
+}
+
+/** Mark by the stairs: he is M, and he puts Sterling on the side stairs. */
+export const CHAPTER2_LODGE_MARK_TALK: DialogueGraph = {
+  id: 'chapter2.lodge.mark.talk',
+  start: 'open',
+  nodes: {
+    open: {
+      id: 'open',
+      speaker: 'Mark',
+      line: 'Help you?',
+      next: 'police',
+    },
+    police: {
+      id: 'police',
+      speaker: 'Moretti',
+      line: "Police. You're Mark.",
+      next: 'name',
+    },
+    name: {
+      id: 'name',
+      speaker: 'Mark',
+      line: "Mark, yeah. What's this about?",
+      next: 'crystal',
+    },
+    crystal: {
+      id: 'crystal',
+      speaker: 'Miller',
+      line: 'You knew Crystal.',
+      next: 'leaving',
+    },
+    leaving: {
+      id: 'leaving',
+      speaker: 'Mark',
+      line: 'We were leaving together. She had a ticket for the sixth.',
+      next: 'bar',
+    },
+    bar: {
+      id: 'bar',
+      speaker: 'Moretti',
+      line: "You met her at Mahoney's. The barman knows you as M.",
+      next: 'tuesday',
+    },
+    tuesday: {
+      id: 'tuesday',
+      speaker: 'Mark',
+      line: "Three o'clock, Tuesdays. Last Tuesday she never showed. I waited till four.",
+      next: 'back',
+    },
+    back: {
+      id: 'back',
+      speaker: 'Mark',
+      line: "Then I came back here. That's when I saw him.",
+      next: 'saw',
+    },
+    saw: {
+      id: 'saw',
+      speaker: 'Miller',
+      line: 'Saw who?',
+      next: 'sterling',
+    },
+    sterling: {
+      id: 'sterling',
+      speaker: 'Mark',
+      line: 'An older bloke, blue shirt, coming down the side stairs from the verandah. Sterling. Her solicitor.',
+      next: 'money',
+    },
+    money: {
+      id: 'money',
+      speaker: 'Mark',
+      line: 'He handles her money. She found something in the accounts. She was going to fly out on the sixth and not come back.',
+      next: 'scared',
+    },
+    scared: {
+      id: 'scared',
+      speaker: 'Moretti',
+      line: 'Did she tell you she was scared of him?',
+      next: 'scared2',
+    },
+    scared2: {
+      id: 'scared2',
+      speaker: 'Mark',
+      line: "She said if Sterling found out she was leaving, he'd make her pay. I thought she meant the fare.",
+      next: 'rakov',
+    },
+    rakov: {
+      id: 'rakov',
+      speaker: 'Miller',
+      line: 'What about Victor Rakov?',
+      next: 'rakov2',
+    },
+    rakov2: {
+      id: 'rakov2',
+      speaker: 'Mark',
+      line: "Rakov? He's a nuisance. He'd hang round Mahoney's asking for money. She laughed at him.",
+      next: 'bag',
+    },
+    bag: {
+      id: 'bag',
+      speaker: 'Moretti',
+      line: 'So why the packed bag?',
+      next: 'bag2',
+    },
+    bag2: {
+      id: 'bag2',
+      speaker: 'Mark',
+      line: "Because she's dead and I'm not sticking round to be next.",
+      next: 'stay',
+    },
+    stay: {
+      id: 'stay',
+      speaker: 'Miller',
+      line: "Don't leave town, Mark.",
+      next: 'done',
+    },
+    done: {
+      id: 'done',
+      speaker: 'Mark',
+      line: "I'm not going anywhere. Not now.",
+    },
+  },
+}
+
+export const CHAPTER2_LODGE_MARK_WRAP: DialogueGraph = {
+  id: 'chapter2.lodge.mark.wrap',
+  start: 'stay',
+  nodes: {
+    stay: {
+      id: 'stay',
+      speaker: 'Mark',
+      line: "That's all I know. I want to be out before dark.",
+    },
+  },
+}
+
+/** In the lodge, before Mark has been questioned. */
+export const CHAPTER2_LODGE_MORETTI_WAIT: DialogueGraph = {
+  id: 'chapter2.lodge.moretti.wait',
+  start: 'wait',
+  nodes: {
+    wait: {
+      id: 'wait',
+      speaker: 'Moretti',
+      line: "Rosie will know which room is his. I'll keep the door, Detective.",
+    },
+  },
+}
+
+/** After Mark names Sterling. The scene stops on the new name. */
+export const CHAPTER2_LODGE_MORETTI_WRAP: DialogueGraph = {
+  id: 'chapter2.lodge.moretti.wrap',
+  start: 'sterling',
+  nodes: {
+    sterling: {
+      id: 'sterling',
+      speaker: 'Moretti',
+      line: 'Sterling. A solicitor with his hand on her rent, and on the side stairs the day she went missing.',
+      next: 'get',
+    },
+    get: {
+      id: 'get',
+      speaker: 'Miller',
+      line: "Find out where he works. We're going to see Mr Sterling.",
     },
   },
 }

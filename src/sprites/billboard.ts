@@ -30,10 +30,13 @@ export const SPRITE_PATHS: Record<string, SpriteViews> = {
     threequarter: '/sprites/moretti-threequarter-clean.png',
     profile: '/sprites/moretti-profile-clean.png',
   },
+  // Rosie and Mark use clean cut-outs too, so the torn-paper corners of the
+  // sheets do not show in the lodge lobby. Rosie's glasses on top of her head
+  // are kept.
   rosie: {
-    front: '/sprites/rosie-front.webp',
-    threequarter: '/sprites/rosie-threequarter.webp',
-    profile: '/sprites/rosie-profile.webp',
+    front: '/sprites/rosie-front-clean.png',
+    threequarter: '/sprites/rosie-threequarter-clean.png',
+    profile: '/sprites/rosie-profile-clean.png',
   },
   crystal: {
     front: '/sprites/crystal-front.webp',
@@ -41,9 +44,9 @@ export const SPRITE_PATHS: Record<string, SpriteViews> = {
     profile: '/sprites/crystal-profile.webp',
   },
   mark: {
-    front: '/sprites/mark-front.webp',
-    threequarter: '/sprites/mark-threequarter.webp',
-    profile: '/sprites/mark-profile.webp',
+    front: '/sprites/mark-front-clean.png',
+    threequarter: '/sprites/mark-threequarter-clean.png',
+    profile: '/sprites/mark-profile-clean.png',
   },
   sterling: {
     front: '/sprites/sterling-front.webp',

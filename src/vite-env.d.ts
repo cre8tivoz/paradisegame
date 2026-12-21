@@ -52,9 +52,10 @@ interface Chapter2Diagnostics {
   active: boolean;
   /**
    * 'opening' is the night squad room, 'morning' is the next-morning squad
-   * room, and 'bar' is Mahoney's Bar before the lunch crowd.
+   * room, 'bar' is Mahoney's Bar before the lunch crowd, and 'lodge' is the
+   * Paradise Lodge reception and stair hall.
    */
-  phase: 'opening' | 'morning' | 'bar';
+  phase: 'opening' | 'morning' | 'bar' | 'lodge';
   transitioning: boolean;
   stage: number;
   introDone: boolean;
@@ -66,6 +67,9 @@ interface Chapter2Diagnostics {
   leadDone: boolean;
   barIntroDone: boolean;
   barmanTalked: boolean;
+  lodgeIntroDone: boolean;
+  rosieTalked: boolean;
+  markTalked: boolean;
   selectedId: string | null;
   interactionState: string;
   frame: number;
