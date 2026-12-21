@@ -2,10 +2,16 @@ import { expect, test, type Page } from '@playwright/test'
 
 interface Chapter2State {
   active: boolean
+  phase: 'opening' | 'morning'
+  transitioning: boolean
   stage: 0 | 1 | 2
   introDone: boolean
   openingDone: boolean
+  morningIntroDone: boolean
   recordOpen: boolean
+  complaintOpen: boolean
+  complaintRead: boolean
+  leadDone: boolean
   selectedId: string | null
   interactionState: string
   frame: number
@@ -55,6 +61,70 @@ const LOOK_PROPS = {
   'ps.printer': 'A dot matrix printer, idle.',
   'ps.clock': 'A station clock. Nearly ten.',
 } as const
+
+const TERMINAL_MORNING_LOOK = 'The terminal is quiet. The Rakov file has gone to print.'
+const COMPLAINT_LOOK = "A printout on the desk. Crystal's 1993 complaint."
+const COMPLAINT_LOOK_READ = "Crystal's 1993 complaint, open on the desk."
+
+const MORNING_LOOK_PROPS = {
+  'ps.files': 'Filing cabinets along the wall, drawers shut.',
+  'ps.board': 'A noticeboard, mostly memos.',
+  'ps.window': 'A sash window. Grey morning over Fitzroy Street.',
+  'ps.printer': 'A dot matrix printer, warm from the overnight run.',
+  'ps.clock': 'A station clock. Ten past seven.',
+} as const
+
+const MORNING_INTRO_LINES = [
+  {
+    node: 'printer',
+    speaker: 'Moretti',
+    line: "Morning, Detective. Everything with Rakov's name on it came off the printer at six.",
+  },
+  { node: 'new', speaker: 'Miller', line: "What's new?" },
+  {
+    node: 'file',
+    speaker: 'Moretti',
+    line: 'His 1993 charge sheet. And the complaint Crystal made against him, with a statement she signed.',
+  },
+  { node: 'desk', speaker: 'Moretti', line: "It's on your desk. The complaint's one page." },
+  { node: 'look', speaker: 'Miller', line: "Let's see what she said." },
+] as const
+
+const MORNING_WAIT_LINE = {
+  node: 'desk',
+  speaker: 'Moretti',
+  line: "The complaint's on your desk, Detective. One page. Start there.",
+} as const
+
+const MORNING_LEAD_LINES = [
+  {
+    node: 'bar',
+    speaker: 'Moretti',
+    line: "Mahoney's Bar, Fitzroy Street. That's where Rakov grabbed her.",
+  },
+  {
+    node: 'lighter',
+    speaker: 'Miller',
+    line: "Her lighter came from there. And her diary had her meeting an M at Mahoney's, three o'clock Tuesday.",
+  },
+  { node: 'v', speaker: 'Moretti', line: "Rakov's a V." },
+  { node: 'who', speaker: 'Miller', line: "So who's M?" },
+  {
+    node: 'barman',
+    speaker: 'Moretti',
+    line: 'The barman pulled Rakov off her. He might remember who she was meeting.',
+  },
+  { node: 'coat', speaker: 'Miller', line: "Then get your coat. We're going to Mahoney's Bar." },
+] as const
+
+const MORNING_WRAP_LINE = {
+  node: 'coat',
+  speaker: 'Moretti',
+  line: "I'll get my coat. We'll be at Mahoney's before the lunch crowd.",
+} as const
+
+const COMPLAINT_STATEMENT =
+  "“He'd been drinking at the bar. He said I owed him. He took my arm and twisted it behind my back. The barman pulled him off me. I don't want to take it further.”"
 
 const INTRO_LINES = [
   {
@@ -296,7 +366,7 @@ async function expectDialogue(
   await expect(page.locator('#action-button')).toBeHidden()
 }
 
-test('Chapter 2 opening: police terminal search, Rakov record, Moretti and look-only props', async ({ page, isMobile }) => {
+test('Chapter 2: police terminal search, Rakov record, next-morning complaint and Mahoney\'s lead', async ({ page, isMobile }) => {
   test.setTimeout(120_000)
 
   const errors: string[] = []
@@ -495,7 +565,32 @@ test('Chapter 2 opening: police terminal search, Rakov record, Moretti and look-
   await expect(record).toBeHidden()
   await expect(page.locator('#look-line')).toHaveText(TERMINAL_LOOK[2])
 
-  // Moretti after the record: he will have everything on Miller's desk.
+  // Look-only props around the squad room at night.
+  const nightPropIds: Array<keyof typeof LOOK_PROPS> = isMobile
+    ? ['ps.board', 'ps.window', 'ps.clock']
+    : ['ps.files', 'ps.board', 'ps.window', 'ps.printer', 'ps.clock']
+  for (const id of nightPropIds) {
+    await clickChapter2Target(page, id)
+    await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+    await expect(page.locator('#look-line')).toHaveText(LOOK_PROPS[id])
+    await expect(page.locator('#action-button')).toBeVisible()
+    await expect(page.locator('#action-button')).toHaveText('Look')
+    await pressKey(page, 'e')
+    d = await getDiagnostics(page)
+    expect(d.chapter2).toMatchObject({
+      phase: 'opening',
+      stage: 2,
+      openingDone: true,
+      recordOpen: false,
+      selectedId: id,
+      interactionState: 'inRange',
+      dialogue: { active: false, graphId: null, nodeId: null },
+    })
+    await expect(page.locator('#look-line')).toHaveText(LOOK_PROPS[id])
+    await expect(page.locator('#action-button')).toHaveText('Look')
+  }
+
+  // Moretti after the record: everything will be on Miller's desk by morning.
   await clickChapter2Target(page, 'ps.moretti')
   await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
   await expect(page.locator('#action-button')).toBeVisible()
@@ -511,39 +606,268 @@ test('Chapter 2 opening: police terminal search, Rakov record, Moretti and look-
   await pressKey(page, 'Space')
   d = await getDiagnostics(page)
   expect(d.chapter2).toMatchObject({
+    phase: 'opening',
+    transitioning: true,
     stage: 2,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.c2-fade')).toHaveClass(/is-out/)
+  await expect(page.locator('#action-button')).toBeHidden()
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+
+  // Input is locked while the fade runs to the next scene.
+  await pressKey(page, 'e')
+  expect((await getDiagnostics(page)).chapter2?.phase).toBe('opening')
+
+  // The fade swaps the squad room to the next morning, 27 February 1994.
+  await page.waitForFunction(() => {
+    const win = window as WindowWithExtras
+    const state = win.__CHAPTER2__?.debugState()
+    if (state?.phase !== 'morning') return false
+    const fade = document.querySelector('.c2-fade')
+    if (!(fade instanceof HTMLElement)) return false
+    return !fade.classList.contains('is-out') && Number(getComputedStyle(fade).opacity) < 0.05
+  }, null, { timeout: 5_000 })
+  await tick(page, 1)
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'morning',
+    transitioning: false,
+    stage: 2,
+    introDone: true,
+    openingDone: true,
+    morningIntroDone: false,
+    recordOpen: false,
+    complaintOpen: false,
+    complaintRead: false,
+    leadDone: false,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: true, graphId: 'chapter2.morning.intro', nodeId: 'printer' },
+  })
+  await expect(page.locator('.c2-fade')).not.toHaveClass(/is-out/)
+  await expect(page.locator('.c2-location')).toBeVisible()
+  await expect(page.locator('.c2-location')).toContainText('St Kilda Police Station')
+  await expect(page.locator('.c2-location')).toContainText('27 February 1994')
+  await expect(page.locator('.c2-complaint')).toHaveAttribute('aria-hidden', 'true')
+  await expect(page.locator('.c2-complaint')).toBeHidden()
+  await expect(page.locator('.dialogue')).toHaveClass(/is-open/)
+
+  // Morning intro: Moretti has the overnight file and the complaint is on the desk.
+  for (let i = 0; i < MORNING_INTRO_LINES.length; i += 1) {
+    const entry = MORNING_INTRO_LINES[i]!
+    await expectDialogue(page, 'chapter2.morning.intro', entry.node, entry.speaker, entry.line)
+    if (i === 0) {
+      await expect(page.locator('.dialogue-hint')).toHaveText(isMobile ? /tap to continue/i : /space or f continue/i)
+    }
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'morning',
+    morningIntroDone: true,
+    complaintOpen: false,
+    complaintRead: false,
+    leadDone: false,
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#action-button')).toBeHidden()
+
+  // Moretti before the complaint is read: the complaint is on the desk.
+  await clickChapter2Target(page, 'ps.moretti')
+  await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.moretti.morningWait',
+    MORNING_WAIT_LINE.node,
+    MORNING_WAIT_LINE.speaker,
+    MORNING_WAIT_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'morning',
+    morningIntroDone: true,
+    complaintRead: false,
+    leadDone: false,
     selectedId: 'ps.moretti',
     interactionState: 'inRange',
     dialogue: { active: false, graphId: null, nodeId: null },
   })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // The printout on the desk: Read opens Crystal's 1993 complaint.
+  await clickChapter2Target(page, 'ps.complaint')
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(COMPLAINT_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Read')
+  await pressKey(page, 'e')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'morning',
+    complaintOpen: true,
+    complaintRead: true,
+    selectedId: 'ps.complaint',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  const complaint = page.locator('.c2-complaint')
+  await expect(complaint).toHaveClass(/is-open/)
+  await expect(complaint).toBeVisible()
+  await expect(complaint).toHaveAttribute('aria-hidden', 'false')
+  await expect(complaint).toHaveAttribute('role', 'dialog')
+  await expect(complaint).toHaveAttribute('aria-label', 'Crystal 1993 complaint')
+  await expect(page.locator('.c2-complaint-kicker')).toHaveText('Victoria Police — Statement of Complaint')
+  expect(await page.locator('.c2-complaint-fields dt').allTextContents()).toEqual([
+    'Complainant',
+    'Other party',
+    'Date',
+    'Place',
+    'Witness',
+    'Outcome',
+  ])
+  expect(await page.locator('.c2-complaint-fields dd').allTextContents()).toEqual([
+    'Crystal',
+    'Victor Rakov',
+    '14 August 1993',
+    "Mahoney's Bar, Fitzroy Street",
+    'Barman on duty',
+    'Withdrawn 16 August 1993. No charges.',
+  ])
+  await expect(page.locator('.c2-complaint-statement')).toHaveText(COMPLAINT_STATEMENT)
+  await expect(page.locator('#c2-complaint-close')).toBeVisible()
+  await expect(page.locator('#c2-complaint-close')).toHaveText('Close statement')
+  await expect(page.locator('#action-button')).toBeHidden()
+  await expect(page.locator('#notebook-button')).toBeHidden()
+  await expect(page.locator('#look-line')).not.toHaveClass(/is-visible/)
+
+  // Close it with the button: the printout look returns and still offers Read.
+  await page.locator('#c2-complaint-close').click()
+  await tick(page, 1)
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'morning',
+    complaintOpen: false,
+    complaintRead: true,
+    selectedId: 'ps.complaint',
+    interactionState: 'inRange',
+  })
+  await expect(complaint).not.toHaveClass(/is-open/)
+  await expect(complaint).toHaveAttribute('aria-hidden', 'true')
+  await expect(complaint).toBeHidden()
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(COMPLAINT_LOOK_READ)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Read')
+
+  // It reopens from the action key and closes with Escape.
+  await pressKey(page, 'e')
+  d = await getDiagnostics(page)
+  expect(d.chapter2?.complaintOpen).toBe(true)
+  await expect(complaint).toHaveClass(/is-open/)
+  await pressKey(page, 'Escape')
+  d = await getDiagnostics(page)
+  expect(d.chapter2?.complaintOpen).toBe(false)
+  await expect(complaint).toBeHidden()
+  await expect(page.locator('#look-line')).toHaveText(COMPLAINT_LOOK_READ)
+
+  // Moretti after the complaint: Mahoney's Bar, and the M in the diary.
+  await clickChapter2Target(page, 'ps.moretti')
+  await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (let i = 0; i < MORNING_LEAD_LINES.length; i += 1) {
+    const entry = MORNING_LEAD_LINES[i]!
+    await expectDialogue(page, 'chapter2.moretti.lead', entry.node, entry.speaker, entry.line)
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'morning',
+    complaintRead: true,
+    leadDone: true,
+    selectedId: 'ps.moretti',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
   await expect(page.locator('#action-button')).toBeVisible()
   await expect(page.locator('#action-button')).toHaveText('Talk')
 
-  // Look-only props around the squad room: plain description and Look only.
-  const propIds: Array<keyof typeof LOOK_PROPS> = isMobile
+  // After the lead Moretti is ready to go.
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.moretti.morningWrap',
+    MORNING_WRAP_LINE.node,
+    MORNING_WRAP_LINE.speaker,
+    MORNING_WRAP_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'morning',
+    leadDone: true,
+    selectedId: 'ps.moretti',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // The terminal is quiet now: a look-only prop with the morning description.
+  await clickChapter2Target(page, 'ps.terminal')
+  await expect(page.locator('#look-line')).toHaveText(TERMINAL_MORNING_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Look')
+  await pressKey(page, 'e')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'morning',
+    leadDone: true,
+    selectedId: 'ps.terminal',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#look-line')).toHaveText(TERMINAL_MORNING_LOOK)
+
+  // Look-only props around the squad room in the morning.
+  const morningPropIds: Array<keyof typeof MORNING_LOOK_PROPS> = isMobile
     ? ['ps.board', 'ps.window', 'ps.clock']
     : ['ps.files', 'ps.board', 'ps.window', 'ps.printer', 'ps.clock']
-  for (const id of propIds) {
+  for (const id of morningPropIds) {
     await clickChapter2Target(page, id)
     await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
-    await expect(page.locator('#look-line')).toHaveText(LOOK_PROPS[id])
+    await expect(page.locator('#look-line')).toHaveText(MORNING_LOOK_PROPS[id])
     await expect(page.locator('#action-button')).toBeVisible()
     await expect(page.locator('#action-button')).toHaveText('Look')
     await pressKey(page, 'e')
     d = await getDiagnostics(page)
     expect(d.chapter2).toMatchObject({
+      phase: 'morning',
       stage: 2,
       openingDone: true,
+      morningIntroDone: true,
+      complaintRead: true,
+      leadDone: true,
+      complaintOpen: false,
       recordOpen: false,
       selectedId: id,
       interactionState: 'inRange',
       dialogue: { active: false, graphId: null, nodeId: null },
     })
-    await expect(page.locator('#look-line')).toHaveText(LOOK_PROPS[id])
+    await expect(page.locator('#look-line')).toHaveText(MORNING_LOOK_PROPS[id])
     await expect(page.locator('#action-button')).toHaveText('Look')
   }
 
-  // Chapter 2 does not touch the Scene 1 save, and the opening stays stable.
+  // Chapter 2 does not touch the Scene 1 save, and both scenes stay stable.
   expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBe(savedAtStart)
   d = await getDiagnostics(page)
   expect(d.chapter).toBe('chapter2')

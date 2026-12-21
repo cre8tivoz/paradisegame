@@ -1,16 +1,20 @@
 import type { DialogueGraph } from '../graph.ts'
 
 /**
- * Chapter 2 opening. St Kilda Police Station, after hours.
+ * Chapter 2. St Kilda Police Station, after hours and the next morning.
  *
- * Miller and Constable Moretti are at the records terminal, widening the
- * search past the lodge. Scene 1 found no history on Crystal because there was
- * none on the surface: the first pass is clean, and the terminal turns up one
- * withdrawn complaint from 1993 that names V. Rakov. Pulling his record puts
- * the man from the photograph on the screen.
+ * Opening: Miller and Constable Moretti are at the records terminal, widening
+ * the search past the lodge. Scene 1 found no history on Crystal because there
+ * was none on the surface: the first pass is clean, and the terminal turns up
+ * one withdrawn complaint from 1993 that names V. Rakov. Pulling his record
+ * puts the man from the photograph on the screen.
  *
- * Short, plain, and it stops at the record. Everything after this belongs to
- * the rest of chapter 2.
+ * Next scene: the morning after. Everything with Rakov's name on it has come
+ * off the printer. Crystal's 1993 complaint puts Rakov in Mahoney's Bar, the
+ * same name on her lighter and in her diary, and leaves one question open:
+ * who is the M she was meeting there?
+ *
+ * Short and plain. The scenes stop where the evidence stops.
  */
 
 export const CHAPTER2_INTRO: DialogueGraph = {
@@ -125,6 +129,111 @@ export const CHAPTER2_MORETTI_WRAP: DialogueGraph = {
       id: 'wrap',
       speaker: 'Moretti',
       line: "I'll get everything with Rakov's name on it. It'll be on your desk by morning.",
+    },
+  },
+}
+
+/** Next morning: the overnight file has come off the printer and is on the desk. */
+export const CHAPTER2_MORNING_INTRO: DialogueGraph = {
+  id: 'chapter2.morning.intro',
+  start: 'printer',
+  nodes: {
+    printer: {
+      id: 'printer',
+      speaker: 'Moretti',
+      line: "Morning, Detective. Everything with Rakov's name on it came off the printer at six.",
+      next: 'new',
+    },
+    new: {
+      id: 'new',
+      speaker: 'Miller',
+      line: "What's new?",
+      next: 'file',
+    },
+    file: {
+      id: 'file',
+      speaker: 'Moretti',
+      line: 'His 1993 charge sheet. And the complaint Crystal made against him, with a statement she signed.',
+      next: 'desk',
+    },
+    desk: {
+      id: 'desk',
+      speaker: 'Moretti',
+      line: "It's on your desk. The complaint's one page.",
+      next: 'look',
+    },
+    look: {
+      id: 'look',
+      speaker: 'Miller',
+      line: "Let's see what she said.",
+    },
+  },
+}
+
+/** Morning, before the complaint is read. */
+export const CHAPTER2_MORETTI_MORNING_WAIT: DialogueGraph = {
+  id: 'chapter2.moretti.morningWait',
+  start: 'desk',
+  nodes: {
+    desk: {
+      id: 'desk',
+      speaker: 'Moretti',
+      line: "The complaint's on your desk, Detective. One page. Start there.",
+    },
+  },
+}
+
+/** The complaint ties Rakov to Mahoney's Bar, and the diary ties Crystal to it too. */
+export const CHAPTER2_MORETTI_LEAD: DialogueGraph = {
+  id: 'chapter2.moretti.lead',
+  start: 'bar',
+  nodes: {
+    bar: {
+      id: 'bar',
+      speaker: 'Moretti',
+      line: "Mahoney's Bar, Fitzroy Street. That's where Rakov grabbed her.",
+      next: 'lighter',
+    },
+    lighter: {
+      id: 'lighter',
+      speaker: 'Miller',
+      line: "Her lighter came from there. And her diary had her meeting an M at Mahoney's, three o'clock Tuesday.",
+      next: 'v',
+    },
+    v: {
+      id: 'v',
+      speaker: 'Moretti',
+      line: "Rakov's a V.",
+      next: 'who',
+    },
+    who: {
+      id: 'who',
+      speaker: 'Miller',
+      line: "So who's M?",
+      next: 'barman',
+    },
+    barman: {
+      id: 'barman',
+      speaker: 'Moretti',
+      line: 'The barman pulled Rakov off her. He might remember who she was meeting.',
+      next: 'coat',
+    },
+    coat: {
+      id: 'coat',
+      speaker: 'Miller',
+      line: "Then get your coat. We're going to Mahoney's Bar.",
+    },
+  },
+}
+
+export const CHAPTER2_MORETTI_MORNING_WRAP: DialogueGraph = {
+  id: 'chapter2.moretti.morningWrap',
+  start: 'coat',
+  nodes: {
+    coat: {
+      id: 'coat',
+      speaker: 'Moretti',
+      line: "I'll get my coat. We'll be at Mahoney's before the lunch crowd.",
     },
   },
 }

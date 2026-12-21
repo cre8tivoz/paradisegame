@@ -82,7 +82,22 @@ body {
   letter-spacing: 0.12em;
 }
 
-.c2-record {
+.c2-fade {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: #000;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.c2-fade.is-out {
+  pointer-events: auto;
+}
+
+.c2-record,
+.c2-complaint {
   position: absolute;
   inset: 0;
   display: none;
@@ -96,11 +111,13 @@ body {
   overflow-y: auto;
 }
 
-.c2-record.is-open {
+.c2-record.is-open,
+.c2-complaint.is-open {
   display: flex;
 }
 
-.c2-record-sheet {
+.c2-record-sheet,
+.c2-complaint-sheet {
   width: min(640px, 94vw);
   max-height: calc(100vh - 36px);
   overflow-y: auto;
@@ -113,7 +130,13 @@ body {
   transform: rotate(-0.35deg);
 }
 
-.c2-record-kicker {
+.c2-complaint-sheet {
+  width: min(580px, 94vw);
+  transform: rotate(0.3deg);
+}
+
+.c2-record-kicker,
+.c2-complaint-kicker {
   margin: 0 0 12px;
   padding-bottom: 8px;
   border-bottom: 2px solid #1a1613;
@@ -152,7 +175,8 @@ body {
   text-align: center;
 }
 
-.c2-record-fields {
+.c2-record-fields,
+.c2-complaint-fields {
   margin: 0;
   flex: 1 1 auto;
   display: flex;
@@ -163,13 +187,15 @@ body {
   line-height: 1.35;
 }
 
-.c2-record-fields div {
+.c2-record-fields div,
+.c2-complaint-fields div {
   display: grid;
-  grid-template-columns: 84px 1fr;
+  grid-template-columns: 92px 1fr;
   gap: 8px;
 }
 
-.c2-record-fields dt {
+.c2-record-fields dt,
+.c2-complaint-fields dt {
   margin: 0;
   font-size: 0.68rem;
   font-weight: 700;
@@ -178,11 +204,23 @@ body {
   opacity: 0.62;
 }
 
-.c2-record-fields dd {
+.c2-record-fields dd,
+.c2-complaint-fields dd {
   margin: 0;
 }
 
-.c2-record-close {
+.c2-complaint-statement {
+  margin: 14px 0 0;
+  padding: 10px 12px 10px 14px;
+  border-left: 3px solid #1a1613;
+  background: rgba(26, 22, 19, 0.05);
+  font-family: "Courier New", monospace;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.c2-record-close,
+.c2-complaint-close {
   display: block;
   margin: 16px auto 0;
   min-height: 38px;
@@ -199,15 +237,18 @@ body {
   cursor: pointer;
 }
 
-.c2-record-close:hover {
+.c2-record-close:hover,
+.c2-complaint-close:hover {
   background: #ded6bd;
 }
 
-.c2-record-close:active {
+.c2-record-close:active,
+.c2-complaint-close:active {
   background: #d2c9ae;
 }
 
-.c2-record-close:focus-visible {
+.c2-record-close:focus-visible,
+.c2-complaint-close:focus-visible {
   outline: 2px solid #7a4526;
   outline-offset: 2px;
 }
@@ -220,7 +261,8 @@ body {
     font-size: 0.64rem;
   }
 
-  .c2-record-sheet {
+  .c2-record-sheet,
+  .c2-complaint-sheet {
     padding: 16px 16px 14px;
     transform: none;
   }
@@ -236,11 +278,13 @@ body {
     width: 150px;
   }
 
-  .c2-record-fields {
+  .c2-record-fields,
+  .c2-complaint-fields {
     width: 100%;
   }
 
-  .c2-record-close {
+  .c2-record-close,
+  .c2-complaint-close {
     min-height: 44px;
   }
 }

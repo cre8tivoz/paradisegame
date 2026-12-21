@@ -1,12 +1,17 @@
 import * as THREE from 'three'
+import { gsap } from 'gsap'
 import { PLAYER } from '../core/config.ts'
 import { emit } from '../core/events.ts'
 import type { DialogueEndReason, DialogueRunner } from '../dialogue/runner.ts'
 import type { DialogueGraph } from '../dialogue/graph.ts'
 import {
   CHAPTER2_INTRO,
+  CHAPTER2_MORETTI_LEAD,
+  CHAPTER2_MORETTI_MORNING_WAIT,
+  CHAPTER2_MORETTI_MORNING_WRAP,
   CHAPTER2_MORETTI_WAIT,
   CHAPTER2_MORETTI_WRAP,
+  CHAPTER2_MORNING_INTRO,
   CHAPTER2_SEARCH_CRYSTAL,
   CHAPTER2_SEARCH_RAKOV,
 } from '../dialogue/graphs/chapter2.ts'
@@ -21,7 +26,12 @@ import { createHitProxy } from '../world/hitProxy.ts'
 import { buildPoliceStation, type PoliceStation } from '../world/police-station.ts'
 
 /**
- * Chapter 2 opening, at St Kilda Police Station after hours.
+ * Chapter 2, at St Kilda Police Station. Two scenes in one squad room:
+ *
+ * 1. Opening, after hours. Search the records terminal for Crystal, then pull
+ *    V. Rakov's record and read the printout.
+ * 2. The next morning. Moretti's overnight file is on the desk. Read Crystal's
+ *    1993 complaint, then work out the next lead with Moretti.
  *
  * The room is its own small diorama with its own WebGL renderer, camera,
  * collision and hit registry. It borrows the running game's HUD, action button,
@@ -37,7 +47,17 @@ export interface Chapter2Deps {
 }
 
 type InteractionState = 'idle' | 'walking' | 'inRange'
-type DialogueKind = 'intro' | 'crystal' | 'rakov' | 'morettiWait' | 'morettiWrap'
+type ScenePhase = 'opening' | 'morning'
+type DialogueKind =
+  | 'intro'
+  | 'crystal'
+  | 'rakov'
+  | 'morettiWait'
+  | 'morettiWrap'
+  | 'morningIntro'
+  | 'morningWait'
+  | 'morningLead'
+  | 'morningWrap'
 
 const DIALOGUE_KIND_BY_GRAPH: Readonly<Record<string, DialogueKind>> = {
   [CHAPTER2_INTRO.id]: 'intro',
@@ -45,10 +65,22 @@ const DIALOGUE_KIND_BY_GRAPH: Readonly<Record<string, DialogueKind>> = {
   [CHAPTER2_SEARCH_RAKOV.id]: 'rakov',
   [CHAPTER2_MORETTI_WAIT.id]: 'morettiWait',
   [CHAPTER2_MORETTI_WRAP.id]: 'morettiWrap',
+  [CHAPTER2_MORNING_INTRO.id]: 'morningIntro',
+  [CHAPTER2_MORETTI_MORNING_WAIT.id]: 'morningWait',
+  [CHAPTER2_MORETTI_LEAD.id]: 'morningLead',
+  [CHAPTER2_MORETTI_MORNING_WRAP.id]: 'morningWrap',
 }
 
 const MORETTI_POSITION = new THREE.Vector3(3.12, 0, 1.3)
 const MORETTI_FACING = 2.58
+const OPENING_CAPTION = '<span>St Kilda Police Station</span><span>26 February 1994</span>'
+const MORNING_CAPTION = '<span>St Kilda Police Station</span><span>27 February 1994</span>'
+const TERMINAL_LOOK_OPENING = 'A police terminal, green text on a black screen.'
+const TERMINAL_LOOK_PULLING = 'The terminal is pulling V. Rakov’s record.'
+const TERMINAL_LOOK_RECORD = 'V. Rakov’s record is on the screen. A 1993 charge sheet and a photograph.'
+const TERMINAL_LOOK_MORNING = 'The terminal is quiet. The Rakov file has gone to print.'
+const COMPLAINT_LOOK = "A printout on the desk. Crystal's 1993 complaint."
+const COMPLAINT_LOOK_READ = "Crystal's 1993 complaint, open on the desk."
 
 export class Chapter2Opening {
   readonly isActive = true
@@ -67,6 +99,15 @@ export class Chapter2Opening {
   private readonly locationEl: HTMLDivElement
   private readonly recordEl: HTMLDivElement
   private readonly recordClose: HTMLButtonElement
+  private readonly complaintEl: HTMLDivElement
+  private readonly complaintClose: HTMLButtonElement
+  private readonly fadeEl: HTMLDivElement
+  private readonly keyLight: THREE.DirectionalLight
+  private readonly fillLight: THREE.DirectionalLight
+  private readonly ambientLight: THREE.AmbientLight
+  private readonly hemiLight: THREE.HemisphereLight
+  private readonly background = new THREE.Color(0x0a1015)
+  private fadeTimeline: ReturnType<typeof gsap.timeline> | undefined
   private readonly raycaster = new THREE.Raycaster()
   private readonly tmpPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   private readonly tmpHit = new THREE.Vector3()
@@ -79,9 +120,15 @@ export class Chapter2Opening {
   private lookId: string | null = null
   private state: InteractionState = 'idle'
   private stageValue: 0 | 1 | 2 = 0
+  private phase: ScenePhase = 'opening'
   private introDone = false
   private openingDone = false
   private recordOpen = false
+  private transitioning = false
+  private morningIntroDone = false
+  private complaintOpen = false
+  private complaintRead = false
+  private leadDone = false
   private pendingDialogue: DialogueKind | null = null
   private lastActionLabel: ActionLabel | null = null
   private frameCount = 0
@@ -104,25 +151,28 @@ export class Chapter2Opening {
     document.body.appendChild(renderer.domElement)
     this.renderer = renderer
     this.canvas = renderer.domElement
-    this.scene.background = new THREE.Color(0x0a1015)
+    this.scene.background = this.background
 
     // Lights: cool overhead fluorescent key, soft fill, a green wash from the
-    // tube that is the only thing lighting the desk from the front.
-    const key = new THREE.DirectionalLight(0xdbe8f2, 2.25)
-    key.position.set(3.5, 7.5, -3)
-    key.castShadow = true
-    key.shadow.mapSize.set(1024, 1024)
-    key.shadow.camera.left = -8
-    key.shadow.camera.right = 8
-    key.shadow.camera.top = 8
-    key.shadow.camera.bottom = -8
-    key.shadow.bias = -0.0006
-    this.scene.add(key)
-    const fill = new THREE.DirectionalLight(0xffe4bc, 0.55)
-    fill.position.set(-4, 3, 5)
-    this.scene.add(fill)
-    this.scene.add(new THREE.AmbientLight(0xb8c9d2, 0.72))
-    this.scene.add(new THREE.HemisphereLight(0xd4e0ea, 0x4c4a3e, 0.8))
+    // tube that is the only thing lighting the desk from the front. The refs
+    // are kept so the next-morning scene can warm the room up.
+    this.keyLight = new THREE.DirectionalLight(0xdbe8f2, 2.25)
+    this.keyLight.position.set(3.5, 7.5, -3)
+    this.keyLight.castShadow = true
+    this.keyLight.shadow.mapSize.set(1024, 1024)
+    this.keyLight.shadow.camera.left = -8
+    this.keyLight.shadow.camera.right = 8
+    this.keyLight.shadow.camera.top = 8
+    this.keyLight.shadow.camera.bottom = -8
+    this.keyLight.shadow.bias = -0.0006
+    this.scene.add(this.keyLight)
+    this.fillLight = new THREE.DirectionalLight(0xffe4bc, 0.55)
+    this.fillLight.position.set(-4, 3, 5)
+    this.scene.add(this.fillLight)
+    this.ambientLight = new THREE.AmbientLight(0xb8c9d2, 0.72)
+    this.scene.add(this.ambientLight)
+    this.hemiLight = new THREE.HemisphereLight(0xd4e0ea, 0x4c4a3e, 0.8)
+    this.scene.add(this.hemiLight)
 
     const aspect = window.innerWidth / window.innerHeight
     const distance = Math.min(34, 13.5 * Math.max(1, 0.72 / aspect))
@@ -174,7 +224,7 @@ export class Chapter2Opening {
     // Location caption, quiet and out of the way.
     this.locationEl = document.createElement('div')
     this.locationEl.className = 'c2-location'
-    this.locationEl.innerHTML = '<span>St Kilda Police Station</span><span>26 February 1994</span>'
+    this.locationEl.innerHTML = OPENING_CAPTION
     deps.hudRoot.appendChild(this.locationEl)
 
     // Record printout overlay: the payoff of the opening.
@@ -211,6 +261,42 @@ export class Chapter2Opening {
     this.recordClose = closeButton
     this.recordClose.addEventListener('click', this.handleRecordClose)
 
+    // Complaint printout overlay: the payoff of the next morning.
+    this.complaintEl = document.createElement('div')
+    this.complaintEl.className = 'c2-complaint'
+    this.complaintEl.setAttribute('role', 'dialog')
+    this.complaintEl.setAttribute('aria-label', 'Crystal 1993 complaint')
+    this.complaintEl.setAttribute('aria-hidden', 'true')
+    this.complaintEl.inert = true
+    this.complaintEl.innerHTML = `
+      <div class="c2-complaint-sheet">
+        <p class="c2-complaint-kicker">Victoria Police &mdash; Statement of Complaint</p>
+        <dl class="c2-complaint-fields">
+          <div><dt>Complainant</dt><dd>Crystal</dd></div>
+          <div><dt>Other party</dt><dd>Victor Rakov</dd></div>
+          <div><dt>Date</dt><dd>14 August 1993</dd></div>
+          <div><dt>Place</dt><dd>Mahoney's Bar, Fitzroy Street</dd></div>
+          <div><dt>Witness</dt><dd>Barman on duty</dd></div>
+          <div><dt>Outcome</dt><dd>Withdrawn 16 August 1993. No charges.</dd></div>
+        </dl>
+        <blockquote class="c2-complaint-statement">&ldquo;He'd been drinking at the bar. He said I owed him. He took my arm and twisted it behind my back. The barman pulled him off me. I don't want to take it further.&rdquo;</blockquote>
+        <button type="button" class="c2-complaint-close" id="c2-complaint-close">Close statement</button>
+      </div>
+    `
+    deps.hudRoot.appendChild(this.complaintEl)
+    const complaintClose = this.complaintEl.querySelector<HTMLButtonElement>('#c2-complaint-close')
+    if (complaintClose === null) {
+      throw new Error('Chapter 2 complaint overlay is missing its close button')
+    }
+    this.complaintClose = complaintClose
+    this.complaintClose.addEventListener('click', this.handleComplaintClose)
+
+    // Fade between the night opening and the next-morning scene.
+    this.fadeEl = document.createElement('div')
+    this.fadeEl.className = 'c2-fade'
+    this.fadeEl.setAttribute('aria-hidden', 'true')
+    deps.hudRoot.appendChild(this.fadeEl)
+
     window.addEventListener('resize', this.handleResize)
 
     // The opening starts with Moretti bringing Miller up to speed.
@@ -243,6 +329,13 @@ export class Chapter2Opening {
       }
       return
     }
+    if (this.complaintOpen) {
+      if (event.code === 'Escape' || event.code === 'KeyE' || event.code === 'Enter' || event.code === 'Space') {
+        event.preventDefault()
+        this.closeComplaint()
+      }
+      return
+    }
     if (event.code === 'KeyE') {
       event.preventDefault()
       this.runAction()
@@ -272,6 +365,12 @@ export class Chapter2Opening {
       this.setStage(2)
       this.openingDone = true
       this.openRecord()
+    } else if (kind === 'morettiWrap' && finished) {
+      this.beginMorningTransition()
+    } else if (kind === 'morningIntro') {
+      this.morningIntroDone = true
+    } else if (kind === 'morningLead' && finished) {
+      this.leadDone = true
     }
     this.syncAction()
   }
@@ -283,12 +382,12 @@ export class Chapter2Opening {
   }
 
   zoomIn(): void {
-    if (this.recordOpen) return
+    if (this.recordOpen || this.complaintOpen) return
     this.iso.zoomIn()
   }
 
   zoomOut(): void {
-    if (this.recordOpen) return
+    if (this.recordOpen || this.complaintOpen) return
     this.iso.zoomOut()
   }
 
@@ -305,10 +404,16 @@ export class Chapter2Opening {
   debugState(): Chapter2Diagnostics {
     return {
       active: true,
+      phase: this.phase,
+      transitioning: this.transitioning,
       stage: this.stageValue,
       introDone: this.introDone,
       openingDone: this.openingDone,
+      morningIntroDone: this.morningIntroDone,
       recordOpen: this.recordOpen,
+      complaintOpen: this.complaintOpen,
+      complaintRead: this.complaintRead,
+      leadDone: this.leadDone,
       selectedId: this.selected?.id ?? null,
       interactionState: this.state,
       frame: this.frameCount,
@@ -348,9 +453,15 @@ export class Chapter2Opening {
     this.disposed = true
     window.removeEventListener('resize', this.handleResize)
     this.pointer.dispose()
+    gsap.killTweensOf(this.fadeEl)
+    this.fadeTimeline?.kill()
+    this.fadeTimeline = undefined
     this.recordClose.removeEventListener('click', this.handleRecordClose)
+    this.complaintClose.removeEventListener('click', this.handleComplaintClose)
     this.locationEl.remove()
     this.recordEl.remove()
+    this.complaintEl.remove()
+    this.fadeEl.remove()
     this.renderer.dispose()
     this.canvas.remove()
   }
@@ -393,10 +504,19 @@ export class Chapter2Opening {
       'ps.terminal',
       this.station.props.terminal,
       proxy('ps.terminal', [0.98, 0.95, 0.66], [1.12, 1.15, 2.18]),
-      'A police terminal, green text on a black screen.',
+      TERMINAL_LOOK_OPENING,
       [0.55, 0, 1.26],
       1.45,
     )
+    const complaint = add(
+      'ps.complaint',
+      this.station.props.complaint,
+      proxy('ps.complaint', [0.6, 0.62, 0.36], [1.95, 1.08, 1.93]),
+      COMPLAINT_LOOK,
+      [1.2, 0, 1.3],
+      1.4,
+    )
+    complaint.active = false
     add(
       'ps.moretti',
       this.moretti.root,
@@ -453,11 +573,7 @@ export class Chapter2Opening {
     const terminal = this.registry.get('ps.terminal')
     if (terminal !== undefined) {
       terminal.description =
-        stage === 0
-          ? 'A police terminal, green text on a black screen.'
-          : stage === 1
-            ? 'The terminal is pulling V. Rakov’s record.'
-            : 'V. Rakov’s record is on the screen. A 1993 charge sheet and a photograph.'
+        stage === 0 ? TERMINAL_LOOK_OPENING : stage === 1 ? TERMINAL_LOOK_PULLING : TERMINAL_LOOK_RECORD
     }
     if (this.lookId === 'ps.terminal') {
       emit('look:enter', { objectId: 'ps.terminal' })
@@ -467,7 +583,13 @@ export class Chapter2Opening {
   // --- Selection and walking ---
 
   private isBlocked(): boolean {
-    return this.recordOpen || this.deps.runner.isActive || !this.introDone
+    return (
+      this.recordOpen ||
+      this.complaintOpen ||
+      this.transitioning ||
+      this.deps.runner.isActive ||
+      !this.introDone
+    )
   }
 
   private setRay(clientX: number, clientY: number): void {
@@ -769,7 +891,7 @@ export class Chapter2Opening {
   // --- Actions ---
 
   private currentActionLabel(): ActionLabel | null {
-    if (this.recordOpen || this.deps.runner.isActive) {
+    if (this.recordOpen || this.complaintOpen || this.transitioning || this.deps.runner.isActive) {
       return null
     }
     const entry = this.selected
@@ -779,8 +901,11 @@ export class Chapter2Opening {
     if (entry.id === 'ps.moretti') {
       return 'Talk'
     }
-    if (entry.id === 'ps.terminal' && this.stageValue < 2) {
+    if (this.phase === 'opening' && entry.id === 'ps.terminal' && this.stageValue < 2) {
       return 'Search'
+    }
+    if (this.phase === 'morning' && entry.id === 'ps.complaint') {
+      return 'Read'
     }
     return 'Look'
   }
@@ -803,10 +928,20 @@ export class Chapter2Opening {
       return
     }
     if (entry.id === 'ps.moretti' && label === 'Talk') {
-      this.startPending(
-        this.stageValue === 2 ? CHAPTER2_MORETTI_WRAP : CHAPTER2_MORETTI_WAIT,
-        this.stageValue === 2 ? 'morettiWrap' : 'morettiWait',
-      )
+      if (this.phase === 'morning') {
+        if (!this.complaintRead) {
+          this.startPending(CHAPTER2_MORETTI_MORNING_WAIT, 'morningWait')
+        } else if (!this.leadDone) {
+          this.startPending(CHAPTER2_MORETTI_LEAD, 'morningLead')
+        } else {
+          this.startPending(CHAPTER2_MORETTI_MORNING_WRAP, 'morningWrap')
+        }
+      } else {
+        this.startPending(
+          this.stageValue === 2 ? CHAPTER2_MORETTI_WRAP : CHAPTER2_MORETTI_WAIT,
+          this.stageValue === 2 ? 'morettiWrap' : 'morettiWait',
+        )
+      }
       return
     }
     if (entry.id === 'ps.terminal' && label === 'Search') {
@@ -815,6 +950,10 @@ export class Chapter2Opening {
       } else {
         this.startPending(CHAPTER2_SEARCH_RAKOV, 'rakov')
       }
+      return
+    }
+    if (entry.id === 'ps.complaint' && label === 'Read') {
+      this.openComplaint()
       return
     }
     if (label === 'Look') {
@@ -864,6 +1003,140 @@ export class Chapter2Opening {
     }
     this.syncAction()
     this.canvas.focus({ preventScroll: true })
+  }
+
+  // --- Complaint overlay ---
+
+  private readonly handleComplaintClose = (): void => {
+    this.closeComplaint()
+  }
+
+  private openComplaint(): void {
+    if (this.complaintOpen || this.phase !== 'morning') {
+      return
+    }
+    this.complaintOpen = true
+    if (!this.complaintRead) {
+      this.complaintRead = true
+      const entry = this.registry.get('ps.complaint')
+      if (entry !== undefined) {
+        entry.description = COMPLAINT_LOOK_READ
+      }
+    }
+    this.complaintEl.classList.add('is-open')
+    this.complaintEl.setAttribute('aria-hidden', 'false')
+    this.complaintEl.inert = false
+    this.deps.controls.setWorldHidden(true)
+    this.clearLook()
+    this.syncAction()
+    // Do not focus Close here: a Space keyup from the action button must not
+    // press it and dismiss the statement straight away.
+  }
+
+  private closeComplaint(): void {
+    if (!this.complaintOpen) {
+      return
+    }
+    this.complaintOpen = false
+    this.complaintEl.classList.remove('is-open')
+    this.complaintEl.setAttribute('aria-hidden', 'true')
+    this.complaintEl.inert = true
+    this.deps.controls.setWorldHidden(false)
+    if (this.selected !== null && this.state === 'inRange') {
+      this.lookId = this.selected.id
+      emit('look:enter', { objectId: this.selected.id })
+    }
+    this.syncAction()
+    this.canvas.focus({ preventScroll: true })
+  }
+
+  // --- Next morning ---
+
+  private beginMorningTransition(): void {
+    if (this.phase !== 'opening' || this.transitioning) {
+      return
+    }
+    this.transitioning = true
+    this.player.stop()
+    this.cancelSelection()
+    this.deps.controls.setWorldHidden(true)
+    this.syncAction()
+    this.fadeTimeline?.kill()
+    gsap.killTweensOf(this.fadeEl)
+    this.fadeEl.classList.add('is-out')
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const fade = reduced ? 0.12 : 0.45
+    const hold = reduced ? 0.1 : 0.3
+    const reveal = reduced ? 0.15 : 0.5
+    const timeline = gsap.timeline()
+    this.fadeTimeline = timeline
+    timeline
+      .fromTo(this.fadeEl, { autoAlpha: 0 }, { autoAlpha: 1, duration: fade, ease: 'power2.out' })
+      .to(this.fadeEl, {
+        autoAlpha: 1,
+        duration: hold,
+        ease: 'none',
+        onComplete: () => {
+          this.applyMorningScene()
+        },
+      })
+      .to(this.fadeEl, {
+        autoAlpha: 0,
+        duration: reveal,
+        ease: 'power2.out',
+        onComplete: () => {
+          this.fadeEl.classList.remove('is-out')
+          gsap.set(this.fadeEl, { autoAlpha: 0 })
+          this.fadeTimeline = undefined
+        },
+      })
+  }
+
+  /** Swap the squad room to the next morning and open on Moretti's file. */
+  private applyMorningScene(): void {
+    this.phase = 'morning'
+    this.transitioning = false
+    this.station.setMorning(true)
+    this.station.setTerminalStage(3)
+    this.locationEl.innerHTML = MORNING_CAPTION
+    this.applyMorningLights()
+    this.background.setHex(0x7b8d9c)
+    this.renderer.toneMappingExposure = 1.02
+    this.player.stop()
+    this.player.spawn(this.station.spawn.x, this.station.spawn.y, this.station.spawn.z, this.station.spawnYaw)
+    this.selected = null
+    this.lookId = null
+    this.route = []
+    this.state = 'idle'
+    const setDescription = (id: string, text: string): void => {
+      const entry = this.registry.get(id)
+      if (entry !== undefined) {
+        entry.description = text
+      }
+    }
+    setDescription('ps.terminal', TERMINAL_LOOK_MORNING)
+    setDescription('ps.complaint', COMPLAINT_LOOK)
+    setDescription('ps.printer', 'A dot matrix printer, warm from the overnight run.')
+    setDescription('ps.window', 'A sash window. Grey morning over Fitzroy Street.')
+    setDescription('ps.clock', 'A station clock. Ten past seven.')
+    const complaint = this.registry.get('ps.complaint')
+    if (complaint !== undefined) {
+      complaint.active = true
+    }
+    this.startPending(CHAPTER2_MORNING_INTRO, 'morningIntro')
+    this.syncAction()
+  }
+
+  private applyMorningLights(): void {
+    this.keyLight.color.setHex(0xfff2dc)
+    this.keyLight.intensity = 2.85
+    this.fillLight.color.setHex(0xd6e6f2)
+    this.fillLight.intensity = 1.0
+    this.ambientLight.color.setHex(0xdadfe2)
+    this.ambientLight.intensity = 0.98
+    this.hemiLight.color.setHex(0xedf4f8)
+    this.hemiLight.groundColor.setHex(0x736e5c)
+    this.hemiLight.intensity = 0.98
   }
 
   private readonly handleResize = (): void => {

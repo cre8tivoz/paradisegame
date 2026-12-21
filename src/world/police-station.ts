@@ -16,7 +16,7 @@ import { aabb, chamfered, mat, slab, unlit, walk } from './kit.ts'
  * through the blinds.
  */
 
-export type TerminalStage = 0 | 1 | 2
+export type TerminalStage = 0 | 1 | 2 | 3
 
 export interface PoliceStation {
   readonly group: THREE.Group
@@ -32,8 +32,11 @@ export interface PoliceStation {
     readonly printer: THREE.Object3D
     readonly clock: THREE.Object3D
     readonly mug: THREE.Object3D
+    readonly complaint: THREE.Object3D
   }
   setTerminalStage(stage: TerminalStage): void
+  /** Switch the window and the overnight printout between night and morning. */
+  setMorning(morning: boolean): void
   update(elapsed: number): void
 }
 
@@ -137,6 +140,105 @@ function nightTexture(): THREE.CanvasTexture {
       ctx.lineTo(x - 6, y + 26)
       ctx.stroke()
     }
+  })
+}
+
+/** The next morning: cold sky, a low sun, rooftops across Fitzroy Street. */
+function morningTexture(): THREE.CanvasTexture {
+  return canvasTexture(512, 384, (ctx) => {
+    const sky = ctx.createLinearGradient(0, 0, 0, 384)
+    sky.addColorStop(0, '#b3c6d8')
+    sky.addColorStop(0.6, '#e7e3d8')
+    sky.addColorStop(0.82, '#f7d7a8')
+    sky.addColorStop(1, '#f3c894')
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, 512, 384)
+    // Low cloud bands.
+    ctx.fillStyle = 'rgba(250, 244, 230, 0.5)'
+    ctx.fillRect(0, 100, 512, 18)
+    ctx.fillRect(140, 148, 300, 14)
+    // Sun rising low on the left, behind the roofs.
+    const sunGlow = ctx.createRadialGradient(100, 290, 6, 100, 290, 150)
+    sunGlow.addColorStop(0, 'rgba(255, 248, 220, 0.98)')
+    sunGlow.addColorStop(0.22, 'rgba(255, 231, 176, 0.75)')
+    sunGlow.addColorStop(0.55, 'rgba(255, 214, 150, 0.32)')
+    sunGlow.addColorStop(1, 'rgba(255, 205, 140, 0)')
+    ctx.fillStyle = sunGlow
+    ctx.fillRect(0, 130, 270, 254)
+    ctx.fillStyle = 'rgba(255, 246, 216, 0.95)'
+    ctx.beginPath()
+    ctx.arc(100, 292, 22, 0, Math.PI * 2)
+    ctx.fill()
+    // Rooftops across the street, lower than the night view so the sky shows.
+    ctx.fillStyle = '#44556b'
+    ctx.fillRect(0, 306, 512, 78)
+    ctx.fillRect(48, 286, 104, 28)
+    ctx.fillRect(308, 276, 140, 38)
+    ctx.fillRect(366, 260, 22, 16)
+    // A few dark windows on the roofs.
+    ctx.fillStyle = 'rgba(24, 32, 44, 0.65)'
+    for (const [x, y] of [
+      [66, 320],
+      [110, 320],
+      [150, 320],
+      [330, 300],
+      [372, 300],
+      [414, 300],
+    ] as const) {
+      ctx.fillRect(x, y, 16, 20)
+    }
+  })
+}
+
+/** The overnight printout on Miller's desk: Crystal's 1993 complaint. */
+function printoutTexture(): THREE.CanvasTexture {
+  return canvasTexture(384, 512, (ctx) => {
+    ctx.fillStyle = '#e8e1ca'
+    ctx.fillRect(0, 0, 384, 512)
+    ctx.strokeStyle = 'rgba(26, 22, 19, 0.3)'
+    ctx.lineWidth = 2
+    ctx.strokeRect(8, 8, 368, 496)
+    ctx.fillStyle = '#1a1613'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'alphabetic'
+    ctx.font = '700 24px "Courier New", monospace'
+    ctx.fillText('VICTORIA POLICE', 26, 48)
+    ctx.font = '600 15px "Courier New", monospace'
+    ctx.fillText('STATEMENT OF COMPLAINT', 26, 74)
+    ctx.fillStyle = 'rgba(26, 22, 19, 0.6)'
+    ctx.fillRect(26, 88, 332, 2)
+    ctx.fillStyle = '#1a1613'
+    ctx.font = '16px "Courier New", monospace'
+    const lines = [
+      'Complainant: Crystal',
+      'Other party: V. Rakov',
+      'Date: 14 August 1993',
+      "Place: Mahoney's Bar",
+      'Fitzroy Street, St Kilda',
+    ]
+    let y = 122
+    for (const line of lines) {
+      ctx.fillText(line, 26, y)
+      y += 28
+    }
+    ctx.fillStyle = 'rgba(26, 22, 19, 0.72)'
+    const widths = [330, 300, 326, 250, 318, 280, 190]
+    for (let i = 0; i < widths.length; i += 1) {
+      ctx.fillRect(26, y + 10 + i * 20, widths[i]!, 2)
+    }
+    // Withdrawn stamp, angled across the lower right.
+    ctx.save()
+    ctx.translate(232, 436)
+    ctx.rotate(-0.14)
+    ctx.strokeStyle = 'rgba(150, 38, 30, 0.8)'
+    ctx.lineWidth = 4
+    ctx.strokeRect(-96, -28, 192, 56)
+    ctx.fillStyle = 'rgba(150, 38, 30, 0.85)'
+    ctx.font = '700 27px "Courier New", monospace'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('WITHDRAWN', 0, 1)
+    ctx.restore()
   })
 }
 
@@ -253,11 +355,13 @@ export function buildPoliceStation(): PoliceStation {
   const WY0 = 1.32
   const WY1 = 2.62
   const WZ = Z1 - WALL - 0.02
-  const nightMat = new THREE.MeshBasicMaterial({ map: nightTexture(), toneMapped: false })
-  const nightPlane = new THREE.Mesh(new THREE.PlaneGeometry(WX1 - WX0 - 0.12, WY1 - WY0 - 0.12), nightMat)
-  nightPlane.position.set((WX0 + WX1) / 2, (WY0 + WY1) / 2, WZ)
-  nightPlane.rotation.y = Math.PI
-  windowGroup.add(nightPlane)
+  const nightTex = nightTexture()
+  const morningTex = morningTexture()
+  const windowMat = new THREE.MeshBasicMaterial({ map: nightTex, toneMapped: false })
+  const windowPane = new THREE.Mesh(new THREE.PlaneGeometry(WX1 - WX0 - 0.12, WY1 - WY0 - 0.12), windowMat)
+  windowPane.position.set((WX0 + WX1) / 2, (WY0 + WY1) / 2, WZ)
+  windowPane.rotation.y = Math.PI
+  windowGroup.add(windowPane)
   // Frame.
   slab(windowGroup, trim, WX0 - 0.08, WX0, WY0 - 0.06, WY1 + 0.08, WZ - 0.06, WZ + 0.02)
   slab(windowGroup, trim, WX1, WX1 + 0.08, WY0 - 0.06, WY1 + 0.08, WZ - 0.06, WZ + 0.02)
@@ -455,10 +559,16 @@ export function buildPoliceStation(): PoliceStation {
       ctx.fillText('ASSAULT / ARMED ROBBERY', 112, 32)
     } else {
       ctx.font = '700 28px "Courier New", monospace'
-      const lines =
-        stageValue === 0
-          ? ['VICPOL RECORDS', 'ST KILDA', '', '> SEARCH: CRYSTAL', 'NO PRIORS', 'NO LICENCE', 'NO INDEX MATCH', '', 'READY _']
-          : ['VICPOL RECORDS', 'ST KILDA', '', '> SEARCH: V. RAKOV', 'RECORD FOUND', 'PULLING FILE...', '', 'PLEASE WAIT _']
+      let lines: string[]
+      if (stageValue === 0) {
+        lines = ['VICPOL RECORDS', 'ST KILDA', '', '> SEARCH: CRYSTAL', 'NO PRIORS', 'NO LICENCE', 'NO INDEX MATCH', '', 'READY _']
+      } else if (stageValue === 1) {
+        lines = ['VICPOL RECORDS', 'ST KILDA', '', '> SEARCH: V. RAKOV', 'RECORD FOUND', 'PULLING FILE...', '', 'PLEASE WAIT _']
+      } else if (stageValue === 3) {
+        lines = ['VICPOL RECORDS', 'ST KILDA', '', '> CROSS-REF: V. RAKOV', 'ASSOCIATE: CRYSTAL', "PLACE: MAHONEY'S BAR", 'FITZROY ST', '', 'READY _']
+      } else {
+        lines = ['VICPOL RECORDS', 'ST KILDA', '', '> SEARCH: V. RAKOV', 'RECORD FOUND', 'PULLING FILE...', '', 'PLEASE WAIT _']
+      }
       let y = 72
       for (const line of lines) {
         ctx.fillText(line, 38, y)
@@ -607,6 +717,23 @@ export function buildPoliceStation(): PoliceStation {
     slab(printerGroup, mat(i % 2 === 0 ? 0x9a6a4a : 0x6e7a5e, 0.9), 4.58, 4.92, 0.78 + i * 0.035, 0.81 + i * 0.035, 3.04, 3.4).rotation.y = -0.05 + i * 0.025
   }
 
+  // The overnight printout: Crystal's 1993 complaint propped on the desk,
+  // facing the camera, morning only.
+  const complaintGroup = new THREE.Group()
+  complaintGroup.name = 'ps-complaint'
+  complaintGroup.visible = false
+  complaintGroup.position.set(1.95, DESK_Y, 1.88)
+  complaintGroup.rotation.x = 0.18
+  group.add(complaintGroup)
+  slab(complaintGroup, mat(0x8a6a44, 0.86), -0.23, 0.23, 0, 0.58, -0.01, 0.012)
+  const complaintSheet = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.4, 0.533),
+    new THREE.MeshBasicMaterial({ map: printoutTexture(), toneMapped: false }),
+  )
+  complaintSheet.rotation.y = Math.PI
+  complaintSheet.position.set(0, 0.29, -0.012)
+  complaintGroup.add(complaintSheet)
+
   // A waste bin under the right end of the desk.
   const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.14, 0.36, 14), binMat)
   bin.position.set(3.04, 0.18, 2.55)
@@ -643,6 +770,7 @@ export function buildPoliceStation(): PoliceStation {
     printer: printerGroup,
     clock: clockGroup,
     mug,
+    complaint: complaintGroup,
   }
 
   return {
@@ -655,6 +783,11 @@ export function buildPoliceStation(): PoliceStation {
     setTerminalStage(stage: TerminalStage): void {
       stageValue = stage
       drawScreen()
+    },
+    setMorning(morning: boolean): void {
+      windowMat.map = morning ? morningTex : nightTex
+      windowMat.needsUpdate = true
+      complaintGroup.visible = morning
     },
     update(elapsed: number): void {
       // The tube is not perfectly steady. A slow, shallow flicker.

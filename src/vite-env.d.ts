@@ -50,10 +50,17 @@ interface ThreeGameDiagnostics {
 
 interface Chapter2Diagnostics {
   active: boolean;
+  /** 'opening' is the night squad room; 'morning' is the next-morning scene. */
+  phase: 'opening' | 'morning';
+  transitioning: boolean;
   stage: number;
   introDone: boolean;
   openingDone: boolean;
+  morningIntroDone: boolean;
   recordOpen: boolean;
+  complaintOpen: boolean;
+  complaintRead: boolean;
+  leadDone: boolean;
   selectedId: string | null;
   interactionState: string;
   frame: number;
