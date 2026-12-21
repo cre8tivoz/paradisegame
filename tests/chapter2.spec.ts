@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 interface Chapter2State {
   active: boolean
-  phase: 'opening' | 'morning' | 'bar' | 'lodge'
+  phase: 'opening' | 'morning' | 'bar' | 'lodge' | 'office'
   transitioning: boolean
   stage: 0 | 1 | 2
   introDone: boolean
@@ -17,6 +17,8 @@ interface Chapter2State {
   lodgeIntroDone: boolean
   rosieTalked: boolean
   markTalked: boolean
+  officeIntroDone: boolean
+  sterlingTalked: boolean
   selectedId: string | null
   interactionState: string
   frame: number
@@ -402,6 +404,153 @@ const LODGE_MORETTI_WRAP_LINES = [
   },
 ] as const
 
+const OFFICE_STERLING_LOOK = 'Mr Sterling, behind his desk.'
+const OFFICE_STERLING_LOOK_TALKED = 'Mr Sterling, watching the door.'
+const OFFICE_MORETTI_LOOK = 'Constable Moretti, by the door.'
+const OFFICE_LEDGER_LOOK = 'An open trust ledger. Columns of figures in a neat hand.'
+const OFFICE_LEDGER_LOOK_TALKED =
+  "Crystal's trust account. Three payments to 'S. Sterling — drawings', $4,500 since January."
+const OFFICE_DIARY_LOOK = 'A leather desk diary, open at this week.'
+const OFFICE_DIARY_LOOK_TALKED = "Tuesday the 22nd: 'Lodge, 1A — 3 p.m.' In Sterling's own hand."
+const OFFICE_FILES_LOOK = 'Filing cabinets. Drawers labelled by client.'
+const OFFICE_FILES_LOOK_TALKED = 'The Crystal file. The February bank statements have been torn out.'
+const OFFICE_SAFE_LOOK = 'A steel safe in the corner, dial and brass handle.'
+const OFFICE_SAFE_LOOK_TALKED = "The safe. A deed box inside is marked 'Crystal — trust'."
+const OFFICE_BOOKS_LOOK = 'Law reports along the wall. Sterling & Co., established 1968.'
+const OFFICE_CERTIFICATES_LOOK = 'Framed admissions on the wall. Edward Sterling, admitted 1971.'
+const OFFICE_WINDOW_LOOK = 'A sash window over Acland Street, late afternoon.'
+const OFFICE_COATS_LOOK = 'A coat stand by the door. Overcoat, hat and umbrella.'
+const OFFICE_CLOCK_LOOK = 'A wall clock. Quarter past four.'
+
+const OFFICE_LOOK_PROPS_AFTER = {
+  'so.ledger': OFFICE_LEDGER_LOOK_TALKED,
+  'so.diary': OFFICE_DIARY_LOOK_TALKED,
+  'so.files': OFFICE_FILES_LOOK_TALKED,
+  'so.safe': OFFICE_SAFE_LOOK_TALKED,
+  'so.books': OFFICE_BOOKS_LOOK,
+  'so.certificates': OFFICE_CERTIFICATES_LOOK,
+  'so.window': OFFICE_WINDOW_LOOK,
+  'so.coats': OFFICE_COATS_LOOK,
+  'so.clock': OFFICE_CLOCK_LOOK,
+} as const
+
+const OFFICE_INTRO_LINES = [
+  {
+    node: 'door',
+    speaker: 'Moretti',
+    line: "Sterling and Company. Acland Street. The light's on in the front office.",
+  },
+  {
+    node: 'desk',
+    speaker: 'Miller',
+    line: 'A solicitor with his hand on her rent, and on the side stairs on Tuesday.',
+  },
+  {
+    node: 'sterling',
+    speaker: 'Moretti',
+    line: "Blue shirt, gold watch. That's him behind the desk.",
+  },
+  { node: 'ask', speaker: 'Miller', line: "Let's see what he has to say about Tuesday." },
+] as const
+
+const OFFICE_STERLING_TALK_LINES = [
+  {
+    node: 'open',
+    speaker: 'Sterling',
+    line: 'Gentlemen. We close at five, but I can spare a moment. Mr...?',
+  },
+  {
+    node: 'police',
+    speaker: 'Moretti',
+    line: "Police. Detective Miller and Constable Moretti. We're here about Crystal.",
+  },
+  {
+    node: 'client',
+    speaker: 'Sterling',
+    line: 'Ah. Crystal. A client of this firm. A most unhappy business.',
+  },
+  { node: 'rent', speaker: 'Miller', line: 'You paid her rent at the Paradise Lodge.' },
+  {
+    node: 'rent2',
+    speaker: 'Sterling',
+    line: "From her late mother's trust. I handle the family's affairs. Every penny is accounted for.",
+  },
+  {
+    node: 'tuesday',
+    speaker: 'Moretti',
+    line: 'Where were you last Tuesday afternoon, Mr Sterling?',
+  },
+  {
+    node: 'alibi',
+    speaker: 'Sterling',
+    line: "Here, at this desk. I don't leave the office before six.",
+  },
+  {
+    node: 'stairs',
+    speaker: 'Miller',
+    line: 'Two witnesses put you on the side stairs at the Lodge. Room 1A.',
+  },
+  {
+    node: 'stumble',
+    speaker: 'Sterling',
+    line: "That is... I called on her, yes. Her door was open. Her bag lay packed on the bed. She wasn't there.",
+  },
+  { node: 'why', speaker: 'Moretti', line: 'So why go in?' },
+  {
+    node: 'drawings',
+    speaker: 'Sterling',
+    line: 'The accounts. She had found entries in the trust she did not understand. Small transfers. She threatened to take it further.',
+  },
+  { node: 'money', speaker: 'Miller', line: 'She found your hand in the till.' },
+  {
+    node: 'careful',
+    speaker: 'Sterling',
+    line: 'Careful, Detective. She was alive when I left her. I went down the side stairs to the verandah. That was the last I saw of her.',
+  },
+  { node: 'repaid', speaker: 'Moretti', line: 'And the money you took?' },
+  {
+    node: 'repaid2',
+    speaker: 'Sterling',
+    line: 'A clerical matter. I have made good what was owed. I want that noted.',
+  },
+  {
+    node: 'book',
+    speaker: 'Miller',
+    line: 'Your trust ledger, Mr Sterling. And your desk diary.',
+  },
+  { node: 'stop', speaker: 'Sterling', line: 'You have no right to those.' },
+  {
+    node: 'done',
+    speaker: 'Miller',
+    line: "Stay in town, Mr Sterling. We'll want the books.",
+  },
+] as const
+
+const OFFICE_STERLING_WRAP_LINE = {
+  node: 'away',
+  speaker: 'Sterling',
+  line: 'If you have more questions, put them in writing. I have clients waiting.',
+} as const
+
+const OFFICE_MORETTI_WAIT_LINE = {
+  node: 'wait',
+  speaker: 'Moretti',
+  line: "Go on, Detective. I'll keep the door. He's not going anywhere.",
+} as const
+
+const OFFICE_MORETTI_WRAP_LINES = [
+  {
+    node: 'pictures',
+    speaker: 'Moretti',
+    line: 'He put himself in her room on Tuesday, with her money in his trust.',
+  },
+  {
+    node: 'bank',
+    speaker: 'Miller',
+    line: "Then he's our man. Take the ledger and the diary. The bank on Fitzroy Street opens at nine.",
+  },
+] as const
+
 const INTRO_LINES = [
   {
     node: 'terminal',
@@ -642,7 +791,7 @@ async function expectDialogue(
   await expect(page.locator('#action-button')).toBeHidden()
 }
 
-test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Bar and the Paradise Lodge', async ({ page, isMobile }) => {
+test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Bar, the Paradise Lodge and Sterling & Co.', async ({ page, isMobile }) => {
   test.setTimeout(200_000)
 
   const errors: string[] = []
@@ -1535,28 +1684,6 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   })
   await expect(page.locator('#action-button')).toHaveText('Talk')
 
-  // Moretti has the new name now: Sterling.
-  await clickChapter2Target(page, 'pl.moretti')
-  await expect(page.locator('#look-line')).toHaveText(LODGE_MORETTI_LOOK)
-  await expect(page.locator('#action-button')).toHaveText('Talk')
-  await pressKey(page, 'e')
-  for (const entry of LODGE_MORETTI_WRAP_LINES) {
-    await expectDialogue(page, 'chapter2.lodge.moretti.wrap', entry.node, entry.speaker, entry.line)
-    await pressKey(page, 'Space')
-  }
-  d = await getDiagnostics(page)
-  expect(d.chapter2).toMatchObject({
-    phase: 'lodge',
-    transitioning: false,
-    lodgeIntroDone: true,
-    rosieTalked: true,
-    markTalked: true,
-    selectedId: 'pl.moretti',
-    interactionState: 'inRange',
-    dialogue: { active: false, graphId: null, nodeId: null },
-  })
-  await expect(page.locator('#action-button')).toHaveText('Talk')
-
   // Look-only props around the Paradise Lodge, after the talks update them.
   const lodgePropIds: Array<keyof typeof LODGE_LOOK_PROPS_AFTER> = isMobile
     ? ['pl.keys', 'pl.window', 'pl.stairs', 'pl.case']
@@ -1579,6 +1706,237 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
       dialogue: { active: false, graphId: null, nodeId: null },
     })
     await expect(page.locator('#look-line')).toHaveText(LODGE_LOOK_PROPS_AFTER[id])
+    await expect(page.locator('#action-button')).toHaveText('Look')
+  }
+
+  // Moretti has the new name now: Sterling. His wrap takes them to his office.
+  await clickChapter2Target(page, 'pl.moretti')
+  await expect(page.locator('#look-line')).toHaveText(LODGE_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (const entry of LODGE_MORETTI_WRAP_LINES) {
+    await expectDialogue(page, 'chapter2.lodge.moretti.wrap', entry.node, entry.speaker, entry.line)
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'lodge',
+    transitioning: true,
+    lodgeIntroDone: true,
+    rosieTalked: true,
+    markTalked: true,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.c2-fade')).toHaveClass(/is-out/)
+  await expect(page.locator('#action-button')).toBeHidden()
+
+  // Input is locked while the fade runs to Sterling's office.
+  await pressKey(page, 'e')
+  expect((await getDiagnostics(page)).chapter2?.phase).toBe('lodge')
+
+  // The fade swaps the Paradise Lodge for Sterling & Co. on Acland Street.
+  await page.waitForFunction(() => {
+    const win = window as WindowWithExtras
+    const state = win.__CHAPTER2__?.debugState()
+    if (state?.phase !== 'office') return false
+    const fade = document.querySelector('.c2-fade')
+    if (!(fade instanceof HTMLElement)) return false
+    return !fade.classList.contains('is-out') && Number(getComputedStyle(fade).opacity) < 0.05
+  }, null, { timeout: 5_000 })
+  await tick(page, 1)
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'office',
+    transitioning: false,
+    barmanTalked: true,
+    lodgeIntroDone: true,
+    rosieTalked: true,
+    markTalked: true,
+    officeIntroDone: false,
+    sterlingTalked: false,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: true, graphId: 'chapter2.office.intro', nodeId: 'door' },
+  })
+  await expect(page.locator('.c2-fade')).not.toHaveClass(/is-out/)
+  await expect(page.locator('.c2-location')).toBeVisible()
+  await expect(page.locator('.c2-location')).toContainText('Sterling & Co.')
+  await expect(page.locator('.c2-location')).toContainText('Acland Street')
+  await expect(page.locator('#action-button')).toBeHidden()
+  await expect(page.locator('.dialogue')).toHaveClass(/is-open/)
+
+  // Office intro: Miller and Moretti arrive at Sterling's office.
+  for (let i = 0; i < OFFICE_INTRO_LINES.length; i += 1) {
+    const entry = OFFICE_INTRO_LINES[i]!
+    await expectDialogue(page, 'chapter2.office.intro', entry.node, entry.speaker, entry.line)
+    if (i === 0) {
+      await expect(page.locator('.dialogue-hint')).toHaveText(isMobile ? /tap to continue/i : /space or f continue/i)
+    }
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'office',
+    officeIntroDone: true,
+    sterlingTalked: false,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#action-button')).toBeHidden()
+
+  // Before Sterling talks: the open ledger and diary read as ordinary desk clutter.
+  await clickChapter2Target(page, 'so.ledger')
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(OFFICE_LEDGER_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Look')
+  await pressKey(page, 'e')
+  await expect(page.locator('#look-line')).toHaveText(OFFICE_LEDGER_LOOK)
+  await clickChapter2Target(page, 'so.diary')
+  await expect(page.locator('#look-line')).toHaveText(OFFICE_DIARY_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Look')
+  await pressKey(page, 'e')
+  await expect(page.locator('#look-line')).toHaveText(OFFICE_DIARY_LOOK)
+  if (!isMobile) {
+    await clickChapter2Target(page, 'so.files')
+    await expect(page.locator('#look-line')).toHaveText(OFFICE_FILES_LOOK)
+    await expect(page.locator('#action-button')).toHaveText('Look')
+    await pressKey(page, 'e')
+    await expect(page.locator('#look-line')).toHaveText(OFFICE_FILES_LOOK)
+    await clickChapter2Target(page, 'so.safe')
+    await expect(page.locator('#look-line')).toHaveText(OFFICE_SAFE_LOOK)
+    await expect(page.locator('#action-button')).toHaveText('Look')
+    await pressKey(page, 'e')
+    await expect(page.locator('#look-line')).toHaveText(OFFICE_SAFE_LOOK)
+  }
+
+  // Moretti in the office: he waits by the door until Sterling has talked.
+  await clickChapter2Target(page, 'so.moretti')
+  await expect(page.locator('#look-line')).toHaveText(OFFICE_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.office.moretti.wait',
+    OFFICE_MORETTI_WAIT_LINE.node,
+    OFFICE_MORETTI_WAIT_LINE.speaker,
+    OFFICE_MORETTI_WAIT_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'office',
+    officeIntroDone: true,
+    selectedId: 'so.moretti',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Sterling at his desk: smooth, then cornered by the side stairs and the trust.
+  await clickChapter2Target(page, 'so.sterling')
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(OFFICE_STERLING_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (let i = 0; i < OFFICE_STERLING_TALK_LINES.length; i += 1) {
+    const entry = OFFICE_STERLING_TALK_LINES[i]!
+    await expectDialogue(page, 'chapter2.office.sterling.talk', entry.node, entry.speaker, entry.line)
+    if (i === 0) {
+      await expect(page.locator('.dialogue-hint')).toHaveText(isMobile ? /tap to continue/i : /space or f continue/i)
+    }
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'office',
+    officeIntroDone: true,
+    sterlingTalked: true,
+    selectedId: 'so.sterling',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#look-line')).toHaveText(OFFICE_STERLING_LOOK_TALKED)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Sterling again gives his wrap line.
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.office.sterling.wrap',
+    OFFICE_STERLING_WRAP_LINE.node,
+    OFFICE_STERLING_WRAP_LINE.speaker,
+    OFFICE_STERLING_WRAP_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'office',
+    sterlingTalked: true,
+    selectedId: 'so.sterling',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Moretti has the next stop now: the bank on Fitzroy Street.
+  await clickChapter2Target(page, 'so.moretti')
+  await expect(page.locator('#look-line')).toHaveText(OFFICE_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (const entry of OFFICE_MORETTI_WRAP_LINES) {
+    await expectDialogue(page, 'chapter2.office.moretti.wrap', entry.node, entry.speaker, entry.line)
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'office',
+    transitioning: false,
+    officeIntroDone: true,
+    sterlingTalked: true,
+    selectedId: 'so.moretti',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Look-only props around Sterling & Co., after Sterling's talk updates them.
+  const officePropIds: Array<keyof typeof OFFICE_LOOK_PROPS_AFTER> = isMobile
+    ? ['so.ledger', 'so.diary', 'so.safe', 'so.clock']
+    : [
+        'so.ledger',
+        'so.diary',
+        'so.files',
+        'so.safe',
+        'so.books',
+        'so.certificates',
+        'so.window',
+        'so.coats',
+        'so.clock',
+      ]
+  for (const id of officePropIds) {
+    await clickChapter2Target(page, id)
+    await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+    await expect(page.locator('#look-line')).toHaveText(OFFICE_LOOK_PROPS_AFTER[id])
+    await expect(page.locator('#action-button')).toBeVisible()
+    await expect(page.locator('#action-button')).toHaveText('Look')
+    await pressKey(page, 'e')
+    d = await getDiagnostics(page)
+    expect(d.chapter2).toMatchObject({
+      phase: 'office',
+      officeIntroDone: true,
+      sterlingTalked: true,
+      selectedId: id,
+      interactionState: 'inRange',
+      dialogue: { active: false, graphId: null, nodeId: null },
+    })
+    await expect(page.locator('#look-line')).toHaveText(OFFICE_LOOK_PROPS_AFTER[id])
     await expect(page.locator('#action-button')).toHaveText('Look')
   }
 

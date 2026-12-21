@@ -48,10 +48,12 @@ export const SPRITE_PATHS: Record<string, SpriteViews> = {
     threequarter: '/sprites/mark-threequarter-clean.png',
     profile: '/sprites/mark-profile-clean.png',
   },
+  // Sterling uses a clean cut-out too: the torn-paper corners and the grey
+  // strip under his shoes are keyed out so he sits on the dark office floor.
   sterling: {
-    front: '/sprites/sterling-front.webp',
-    threequarter: '/sprites/sterling-threequarter.webp',
-    profile: '/sprites/sterling-profile.webp',
+    front: '/sprites/sterling-front-clean.png',
+    threequarter: '/sprites/sterling-threequarter-clean.png',
+    profile: '/sprites/sterling-profile-clean.png',
   },
   victor: {
     front: '/sprites/victor-front.webp',

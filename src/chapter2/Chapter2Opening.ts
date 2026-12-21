@@ -24,6 +24,11 @@ import {
   CHAPTER2_MORETTI_WAIT,
   CHAPTER2_MORETTI_WRAP,
   CHAPTER2_MORNING_INTRO,
+  CHAPTER2_OFFICE_INTRO,
+  CHAPTER2_OFFICE_MORETTI_WAIT,
+  CHAPTER2_OFFICE_MORETTI_WRAP,
+  CHAPTER2_OFFICE_STERLING_TALK,
+  CHAPTER2_OFFICE_STERLING_WRAP,
   CHAPTER2_SEARCH_CRYSTAL,
   CHAPTER2_SEARCH_RAKOV,
 } from '../dialogue/graphs/chapter2.ts'
@@ -54,10 +59,18 @@ import {
   type ParadiseLodge,
 } from '../world/paradise-lodge.ts'
 import { buildPoliceStation, type PoliceStation } from '../world/police-station.ts'
+import {
+  OFFICE_MORETTI_FACING,
+  OFFICE_MORETTI_POSITION,
+  OFFICE_STERLING_FACING,
+  OFFICE_STERLING_POSITION,
+  buildSterlingOffice,
+  type SterlingOffice,
+} from '../world/sterling-office.ts'
 
 /**
- * Chapter 2, at St Kilda Police Station, Mahoney's Bar and the Paradise
- * Lodge. Four scenes:
+ * Chapter 2, at St Kilda Police Station, Mahoney's Bar, the Paradise Lodge
+ * and Sterling & Co. Five scenes:
  *
  * 1. Opening, after hours. Search the records terminal for Crystal, then pull
  *    V. Rakov's record and read the printout.
@@ -67,6 +80,8 @@ import { buildPoliceStation, type PoliceStation } from '../world/police-station.
  *    Rakov and the M in her diary.
  * 4. The Paradise Lodge, the same afternoon. Question Rosie and Mark, who
  *    names Sterling and puts him on the side stairs.
+ * 5. Sterling & Co., Acland Street. Question Sterling about Crystal's trust,
+ *    and catch him out with his own ledger and desk diary.
  *
  * The rooms are small dioramas with their own collision, props and hit
  * registry. The chapter shares one WebGL renderer, camera and HUD, and borrows
@@ -82,7 +97,7 @@ export interface Chapter2Deps {
 }
 
 type InteractionState = 'idle' | 'walking' | 'inRange'
-type ScenePhase = 'opening' | 'morning' | 'bar' | 'lodge'
+type ScenePhase = 'opening' | 'morning' | 'bar' | 'lodge' | 'office'
 type DialogueKind =
   | 'intro'
   | 'crystal'
@@ -105,6 +120,11 @@ type DialogueKind =
   | 'lodgeMarkWrap'
   | 'lodgeMorettiWait'
   | 'lodgeMorettiWrap'
+  | 'officeIntro'
+  | 'officeSterlingTalk'
+  | 'officeSterlingWrap'
+  | 'officeMorettiWait'
+  | 'officeMorettiWrap'
 
 const DIALOGUE_KIND_BY_GRAPH: Readonly<Record<string, DialogueKind>> = {
   [CHAPTER2_INTRO.id]: 'intro',
@@ -128,6 +148,11 @@ const DIALOGUE_KIND_BY_GRAPH: Readonly<Record<string, DialogueKind>> = {
   [CHAPTER2_LODGE_MARK_WRAP.id]: 'lodgeMarkWrap',
   [CHAPTER2_LODGE_MORETTI_WAIT.id]: 'lodgeMorettiWait',
   [CHAPTER2_LODGE_MORETTI_WRAP.id]: 'lodgeMorettiWrap',
+  [CHAPTER2_OFFICE_INTRO.id]: 'officeIntro',
+  [CHAPTER2_OFFICE_STERLING_TALK.id]: 'officeSterlingTalk',
+  [CHAPTER2_OFFICE_STERLING_WRAP.id]: 'officeSterlingWrap',
+  [CHAPTER2_OFFICE_MORETTI_WAIT.id]: 'officeMorettiWait',
+  [CHAPTER2_OFFICE_MORETTI_WRAP.id]: 'officeMorettiWrap',
 }
 
 const MORETTI_POSITION = new THREE.Vector3(3.12, 0, 1.3)
@@ -167,6 +192,24 @@ const LODGE_PARLOUR_LOOK = 'The parlour door. Crystal wrote in her notebook at t
 const LODGE_CLOCK_LOOK = 'The hall clock. Ten to two.'
 const LODGE_CASE_LOOK = "Mark's suitcase, packed."
 const LODGE_CASE_LOOK_TALKED = "Mark's suitcase, still packed. He's staying put for now."
+const OFFICE_CAPTION = '<span>Sterling &amp; Co.</span><span>Acland Street &middot; 27 February 1994</span>'
+const OFFICE_STERLING_LOOK = 'Mr Sterling, behind his desk.'
+const OFFICE_STERLING_LOOK_TALKED = 'Mr Sterling, watching the door.'
+const OFFICE_MORETTI_LOOK = 'Constable Moretti, by the door.'
+const OFFICE_LEDGER_LOOK = 'An open trust ledger. Columns of figures in a neat hand.'
+const OFFICE_LEDGER_LOOK_TALKED =
+  "Crystal's trust account. Three payments to 'S. Sterling — drawings', $4,500 since January."
+const OFFICE_DIARY_LOOK = 'A leather desk diary, open at this week.'
+const OFFICE_DIARY_LOOK_TALKED = "Tuesday the 22nd: 'Lodge, 1A — 3 p.m.' In Sterling's own hand."
+const OFFICE_FILES_LOOK = 'Filing cabinets. Drawers labelled by client.'
+const OFFICE_FILES_LOOK_TALKED = 'The Crystal file. The February bank statements have been torn out.'
+const OFFICE_SAFE_LOOK = 'A steel safe in the corner, dial and brass handle.'
+const OFFICE_SAFE_LOOK_TALKED = "The safe. A deed box inside is marked 'Crystal — trust'."
+const OFFICE_BOOKS_LOOK = 'Law reports along the wall. Sterling & Co., established 1968.'
+const OFFICE_CERTIFICATES_LOOK = 'Framed admissions on the wall. Edward Sterling, admitted 1971.'
+const OFFICE_WINDOW_LOOK = 'A sash window over Acland Street, late afternoon.'
+const OFFICE_COATS_LOOK = 'A coat stand by the door. Overcoat, hat and umbrella.'
+const OFFICE_CLOCK_LOOK = 'A wall clock. Quarter past four.'
 
 export class Chapter2Opening {
   readonly isActive = true
@@ -179,12 +222,14 @@ export class Chapter2Opening {
   readonly barman: Billboard
   readonly rosie: Billboard
   readonly mark: Billboard
+  readonly sterling: Billboard
 
   private readonly scene = new THREE.Scene()
   private readonly deps: Chapter2Deps
   private solver: BoxCollisionSolver
   private bar: MahoneysBar | null = null
   private lodge: ParadiseLodge | null = null
+  private office: SterlingOffice | null = null
   private readonly pointer: PointerControl
   private readonly canvas: HTMLCanvasElement
   private readonly locationEl: HTMLDivElement
@@ -225,6 +270,8 @@ export class Chapter2Opening {
   private lodgeIntroDone = false
   private rosieTalked = false
   private markTalked = false
+  private officeIntroDone = false
+  private sterlingTalked = false
   private pendingDialogue: DialogueKind | null = null
   private lastActionLabel: ActionLabel | null = null
   private frameCount = 0
@@ -236,6 +283,7 @@ export class Chapter2Opening {
     barman: Billboard,
     rosie: Billboard,
     mark: Billboard,
+    sterling: Billboard,
     deps: Chapter2Deps,
   ) {
     this.deps = deps
@@ -243,6 +291,7 @@ export class Chapter2Opening {
     this.barman = barman
     this.rosie = rosie
     this.mark = mark
+    this.sterling = sterling
 
     const renderer = new THREE.WebGLRenderer({ antialias: true })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -322,6 +371,14 @@ export class Chapter2Opening {
     mark.root.name = 'mark'
     mark.root.visible = false
     this.scene.add(mark.root)
+
+    // Sterling waits out of sight until his office on Acland Street. He stands
+    // behind his desk looking out at the room.
+    sterling.facing = OFFICE_STERLING_FACING
+    sterling.setPosition(OFFICE_STERLING_POSITION.x, OFFICE_STERLING_POSITION.y, OFFICE_STERLING_POSITION.z)
+    sterling.root.name = 'sterling'
+    sterling.root.visible = false
+    this.scene.add(sterling.root)
 
     const solids = [...this.station.solids, new THREE.Box3(
       new THREE.Vector3(MORETTI_POSITION.x - 0.28, 0, MORETTI_POSITION.z - 0.28),
@@ -511,6 +568,12 @@ export class Chapter2Opening {
       this.finishRosieTalk()
     } else if (kind === 'lodgeMarkTalk' && finished) {
       this.finishMarkTalk()
+    } else if (kind === 'lodgeMorettiWrap' && finished) {
+      this.beginOfficeTransition()
+    } else if (kind === 'officeIntro') {
+      this.officeIntroDone = true
+    } else if (kind === 'officeSterlingTalk' && finished) {
+      this.finishSterlingTalk()
     }
     this.syncAction()
   }
@@ -559,6 +622,8 @@ export class Chapter2Opening {
       lodgeIntroDone: this.lodgeIntroDone,
       rosieTalked: this.rosieTalked,
       markTalked: this.markTalked,
+      officeIntroDone: this.officeIntroDone,
+      sterlingTalked: this.sterlingTalked,
       selectedId: this.selected?.id ?? null,
       interactionState: this.state,
       frame: this.frameCount,
@@ -584,11 +649,13 @@ export class Chapter2Opening {
     this.station.update(elapsed)
     this.bar?.update(elapsed)
     this.lodge?.update(elapsed)
+    this.office?.update(elapsed)
     this.player.update(delta)
     this.updateWalk()
     this.moretti.update(this.iso.yaw)
     this.rosie.update(this.iso.yaw)
     this.mark.update(this.iso.yaw)
+    this.sterling.update(this.iso.yaw)
     this.iso.setTarget(0, 0.85, 0.45)
     this.iso.apply()
     this.renderer.render(this.scene, this.iso.camera)
@@ -958,6 +1025,131 @@ export class Chapter2Opening {
     )
   }
 
+  private registerOfficeInteractables(): void {
+    const office = this.office
+    if (office === null) {
+      throw new Error('Sterling & Co. is not built')
+    }
+    const add = (
+      id: string,
+      object: THREE.Object3D,
+      proxy: THREE.Object3D,
+      description: string,
+      stand: readonly [number, number, number],
+      range: number,
+    ): Interactable => {
+      const entry: Interactable = {
+        id,
+        object,
+        proxy,
+        description,
+        standPoint: new THREE.Vector3(stand[0], stand[1], stand[2]),
+        range,
+        storey: 0,
+        active: true,
+        dynamicStand: false,
+      }
+      this.registry.add(entry)
+      return entry
+    }
+    const proxy = (
+      id: string,
+      size: readonly [number, number, number],
+      position: readonly [number, number, number],
+    ): THREE.Mesh => createHitProxy(id, size, position, 0, office.group)
+
+    // The two people to talk to. Sterling is behind his desk, so his hit proxy
+    // rides on his billboard root like Moretti's.
+    add(
+      'so.sterling',
+      this.sterling.root,
+      createHitProxy('so.sterling', [0.95, 2.05, 0.75], [0, 1.02, 0], 0, this.sterling.root),
+      OFFICE_STERLING_LOOK,
+      [1.35, 0, 1.25],
+      2.3,
+    )
+    add(
+      'so.moretti',
+      this.moretti.root,
+      createHitProxy('so.moretti', [0.95, 2.05, 0.95], [0, 1.02, 0], 0, this.moretti.root),
+      OFFICE_MORETTI_LOOK,
+      [3.55, 0, 0.1],
+      1.9,
+    )
+    add(
+      'so.ledger',
+      office.props.ledger,
+      proxy('so.ledger', [0.62, 0.24, 0.48], [0.66, 0.99, 2.18]),
+      OFFICE_LEDGER_LOOK,
+      [0.66, 0, 1.25],
+      1.65,
+    )
+    add(
+      'so.diary',
+      office.props.diary,
+      proxy('so.diary', [0.46, 0.2, 0.34], [2.02, 0.99, 2.22]),
+      OFFICE_DIARY_LOOK,
+      [2.02, 0, 1.25],
+      1.65,
+    )
+    add(
+      'so.files',
+      office.props.files,
+      proxy('so.files', [0.55, 1.1, 1.6], [-5.0, 0.7, 1.35]),
+      OFFICE_FILES_LOOK,
+      [-4.05, 0, 1.35],
+      1.75,
+    )
+    add(
+      'so.safe',
+      office.props.safe,
+      proxy('so.safe', [1.1, 1.42, 0.6], [3.83, 0.72, 3.36]),
+      OFFICE_SAFE_LOOK,
+      [3.55, 0, 2.15],
+      1.85,
+    )
+    add(
+      'so.books',
+      office.props.books,
+      proxy('so.books', [1.0, 2.4, 0.4], [-4.51, 1.35, 3.48]),
+      OFFICE_BOOKS_LOOK,
+      [-4.45, 0, 2.35],
+      1.95,
+    )
+    add(
+      'so.certificates',
+      office.props.certificates,
+      proxy('so.certificates', [1.2, 1.25, 0.22], [-1.15, 2.05, 3.58]),
+      OFFICE_CERTIFICATES_LOOK,
+      [-1.15, 0, 1.5],
+      2.5,
+    )
+    add(
+      'so.window',
+      office.props.window,
+      proxy('so.window', [1.95, 1.55, 0.26], [-2.95, 1.98, 3.6]),
+      OFFICE_WINDOW_LOOK,
+      [-2.9, 0, 2.35],
+      1.9,
+    )
+    add(
+      'so.coats',
+      office.props.coats,
+      proxy('so.coats', [0.8, 1.9, 0.6], [4.3, 1.0, -2.35]),
+      OFFICE_COATS_LOOK,
+      [3.55, 0, -2.0],
+      1.65,
+    )
+    add(
+      'so.clock',
+      office.props.clock,
+      proxy('so.clock', [0.4, 0.4, 0.22], [-0.18, 2.56, 3.6]),
+      OFFICE_CLOCK_LOOK,
+      [-0.15, 0, 1.35],
+      2.7,
+    )
+  }
+
   private setDescription(id: string, text: string): void {
     const entry = this.registry.get(id)
     if (entry !== undefined) {
@@ -1302,7 +1494,9 @@ export class Chapter2Opening {
       entry.id === 'mb.barman' ||
       entry.id === 'pl.moretti' ||
       entry.id === 'pl.rosie' ||
-      entry.id === 'pl.mark'
+      entry.id === 'pl.mark' ||
+      entry.id === 'so.moretti' ||
+      entry.id === 'so.sterling'
     ) {
       return 'Talk'
     }
@@ -1364,6 +1558,20 @@ export class Chapter2Opening {
       this.startPending(
         this.markTalked ? CHAPTER2_LODGE_MARK_WRAP : CHAPTER2_LODGE_MARK_TALK,
         this.markTalked ? 'lodgeMarkWrap' : 'lodgeMarkTalk',
+      )
+      return
+    }
+    if (entry.id === 'so.moretti' && label === 'Talk') {
+      this.startPending(
+        this.sterlingTalked ? CHAPTER2_OFFICE_MORETTI_WRAP : CHAPTER2_OFFICE_MORETTI_WAIT,
+        this.sterlingTalked ? 'officeMorettiWrap' : 'officeMorettiWait',
+      )
+      return
+    }
+    if (entry.id === 'so.sterling' && label === 'Talk') {
+      this.startPending(
+        this.sterlingTalked ? CHAPTER2_OFFICE_STERLING_WRAP : CHAPTER2_OFFICE_STERLING_TALK,
+        this.sterlingTalked ? 'officeSterlingWrap' : 'officeSterlingTalk',
       )
       return
     }
@@ -1556,6 +1764,18 @@ export class Chapter2Opening {
     this.deps.controls.setWorldHidden(true)
     this.syncAction()
     this.playFadeThrough(() => this.applyLodgeScene())
+  }
+
+  private beginOfficeTransition(): void {
+    if (this.phase !== 'lodge' || this.transitioning) {
+      return
+    }
+    this.transitioning = true
+    this.player.stop()
+    this.cancelSelection()
+    this.deps.controls.setWorldHidden(true)
+    this.syncAction()
+    this.playFadeThrough(() => this.applyOfficeScene())
   }
 
   /** Swap the squad room to the next morning and open on Moretti's file. */
@@ -1756,6 +1976,84 @@ export class Chapter2Opening {
     this.setDescription('pl.ledger', sterlingKnown ? LODGE_LEDGER_LOOK_TALKED : LODGE_LEDGER_LOOK)
     this.setDescription('pl.case', this.markTalked ? LODGE_CASE_LOOK_TALKED : LODGE_CASE_LOOK)
     this.setDescription('pl.stairs', this.markTalked ? LODGE_STAIRS_LOOK_TALKED : LODGE_STAIRS_LOOK)
+    if (this.lookId !== null) {
+      emit('look:enter', { objectId: this.lookId })
+    }
+  }
+
+  /** Swap the Paradise Lodge for Sterling & Co. and open on the arrival talk. */
+  private applyOfficeScene(): void {
+    this.phase = 'office'
+    this.transitioning = false
+    if (this.office === null) {
+      this.office = buildSterlingOffice()
+    }
+    const office = this.office
+    if (this.lodge !== null) {
+      this.scene.remove(this.lodge.group)
+    }
+    this.scene.add(office.group)
+    if (this.bar !== null) {
+      this.scene.remove(this.bar.group)
+    }
+    this.rosie.root.visible = false
+    this.mark.root.visible = false
+    const morettiSolid = new THREE.Box3(
+      new THREE.Vector3(OFFICE_MORETTI_POSITION.x - 0.28, 0, OFFICE_MORETTI_POSITION.z - 0.28),
+      new THREE.Vector3(OFFICE_MORETTI_POSITION.x + 0.28, 1.82, OFFICE_MORETTI_POSITION.z + 0.28),
+    )
+    this.solver = new BoxCollisionSolver([...office.solids, morettiSolid], office.floors)
+    this.player.setSolver(this.solver)
+    this.locationEl.innerHTML = OFFICE_CAPTION
+    this.applyOfficeLights()
+    this.background.setHex(0x241d16)
+    this.renderer.toneMappingExposure = 1.04
+    this.player.stop()
+    this.player.spawn(office.spawn.x, office.spawn.y, office.spawn.z, office.spawnYaw)
+    this.moretti.facing = OFFICE_MORETTI_FACING
+    this.moretti.setPosition(OFFICE_MORETTI_POSITION.x, OFFICE_MORETTI_POSITION.y, OFFICE_MORETTI_POSITION.z)
+    this.sterling.facing = OFFICE_STERLING_FACING
+    this.sterling.setPosition(OFFICE_STERLING_POSITION.x, OFFICE_STERLING_POSITION.y, OFFICE_STERLING_POSITION.z)
+    this.sterling.root.visible = true
+    this.selected = null
+    this.lookId = null
+    this.route = []
+    this.state = 'idle'
+    this.registry.clear()
+    this.registerOfficeInteractables()
+    this.startPending(CHAPTER2_OFFICE_INTRO, 'officeIntro')
+    this.syncAction()
+  }
+
+  private applyOfficeLights(): void {
+    this.keyLight.color.setHex(0xffe2b2)
+    this.keyLight.intensity = 2.55
+    this.keyLight.position.set(-4.6, 7.2, -3.8)
+    this.fillLight.color.setHex(0xffc890)
+    this.fillLight.intensity = 0.7
+    this.fillLight.position.set(4.4, 3.2, -4.2)
+    this.ambientLight.color.setHex(0xd8c4a2)
+    this.ambientLight.intensity = 0.78
+    this.hemiLight.color.setHex(0xfff0d2)
+    this.hemiLight.groundColor.setHex(0x38291c)
+    this.hemiLight.intensity = 0.74
+  }
+
+  /** Sterling has talked: the ledger, diary, file and safe give him up. */
+  private finishSterlingTalk(): void {
+    if (this.sterlingTalked) {
+      return
+    }
+    this.sterlingTalked = true
+    this.refreshOfficeClues()
+  }
+
+  private refreshOfficeClues(): void {
+    this.setDescription('so.sterling', this.sterlingTalked ? OFFICE_STERLING_LOOK_TALKED : OFFICE_STERLING_LOOK)
+    this.setDescription('so.ledger', this.sterlingTalked ? OFFICE_LEDGER_LOOK_TALKED : OFFICE_LEDGER_LOOK)
+    this.setDescription('so.diary', this.sterlingTalked ? OFFICE_DIARY_LOOK_TALKED : OFFICE_DIARY_LOOK)
+    this.setDescription('so.files', this.sterlingTalked ? OFFICE_FILES_LOOK_TALKED : OFFICE_FILES_LOOK)
+    this.setDescription('so.safe', this.sterlingTalked ? OFFICE_SAFE_LOOK_TALKED : OFFICE_SAFE_LOOK)
     if (this.lookId !== null) {
       emit('look:enter', { objectId: this.lookId })
     }

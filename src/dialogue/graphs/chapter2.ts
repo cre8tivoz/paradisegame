@@ -716,3 +716,193 @@ export const CHAPTER2_LODGE_MORETTI_WRAP: DialogueGraph = {
     },
   },
 }
+
+/** Sterling & Co., Acland Street. The firm's front office, late afternoon. */
+export const CHAPTER2_OFFICE_INTRO: DialogueGraph = {
+  id: 'chapter2.office.intro',
+  start: 'door',
+  nodes: {
+    door: {
+      id: 'door',
+      speaker: 'Moretti',
+      line: "Sterling and Company. Acland Street. The light's on in the front office.",
+      next: 'desk',
+    },
+    desk: {
+      id: 'desk',
+      speaker: 'Miller',
+      line: 'A solicitor with his hand on her rent, and on the side stairs on Tuesday.',
+      next: 'sterling',
+    },
+    sterling: {
+      id: 'sterling',
+      speaker: 'Moretti',
+      line: "Blue shirt, gold watch. That's him behind the desk.",
+      next: 'ask',
+    },
+    ask: {
+      id: 'ask',
+      speaker: 'Miller',
+      line: "Let's see what he has to say about Tuesday.",
+    },
+  },
+}
+
+/** Mr Sterling at his desk: smooth, then cornered. */
+export const CHAPTER2_OFFICE_STERLING_TALK: DialogueGraph = {
+  id: 'chapter2.office.sterling.talk',
+  start: 'open',
+  nodes: {
+    open: {
+      id: 'open',
+      speaker: 'Sterling',
+      line: 'Gentlemen. We close at five, but I can spare a moment. Mr...?',
+      next: 'police',
+    },
+    police: {
+      id: 'police',
+      speaker: 'Moretti',
+      line: "Police. Detective Miller and Constable Moretti. We're here about Crystal.",
+      next: 'client',
+    },
+    client: {
+      id: 'client',
+      speaker: 'Sterling',
+      line: 'Ah. Crystal. A client of this firm. A most unhappy business.',
+      next: 'rent',
+    },
+    rent: {
+      id: 'rent',
+      speaker: 'Miller',
+      line: 'You paid her rent at the Paradise Lodge.',
+      next: 'rent2',
+    },
+    rent2: {
+      id: 'rent2',
+      speaker: 'Sterling',
+      line: "From her late mother's trust. I handle the family's affairs. Every penny is accounted for.",
+      next: 'tuesday',
+    },
+    tuesday: {
+      id: 'tuesday',
+      speaker: 'Moretti',
+      line: 'Where were you last Tuesday afternoon, Mr Sterling?',
+      next: 'alibi',
+    },
+    alibi: {
+      id: 'alibi',
+      speaker: 'Sterling',
+      line: "Here, at this desk. I don't leave the office before six.",
+      next: 'stairs',
+    },
+    stairs: {
+      id: 'stairs',
+      speaker: 'Miller',
+      line: 'Two witnesses put you on the side stairs at the Lodge. Room 1A.',
+      next: 'stumble',
+    },
+    stumble: {
+      id: 'stumble',
+      speaker: 'Sterling',
+      line: "That is... I called on her, yes. Her door was open. Her bag lay packed on the bed. She wasn't there.",
+      next: 'why',
+    },
+    why: {
+      id: 'why',
+      speaker: 'Moretti',
+      line: 'So why go in?',
+      next: 'drawings',
+    },
+    drawings: {
+      id: 'drawings',
+      speaker: 'Sterling',
+      line: 'The accounts. She had found entries in the trust she did not understand. Small transfers. She threatened to take it further.',
+      next: 'money',
+    },
+    money: {
+      id: 'money',
+      speaker: 'Miller',
+      line: 'She found your hand in the till.',
+      next: 'careful',
+    },
+    careful: {
+      id: 'careful',
+      speaker: 'Sterling',
+      line: 'Careful, Detective. She was alive when I left her. I went down the side stairs to the verandah. That was the last I saw of her.',
+      next: 'repaid',
+    },
+    repaid: {
+      id: 'repaid',
+      speaker: 'Moretti',
+      line: 'And the money you took?',
+      next: 'repaid2',
+    },
+    repaid2: {
+      id: 'repaid2',
+      speaker: 'Sterling',
+      line: 'A clerical matter. I have made good what was owed. I want that noted.',
+      next: 'book',
+    },
+    book: {
+      id: 'book',
+      speaker: 'Miller',
+      line: 'Your trust ledger, Mr Sterling. And your desk diary.',
+      next: 'stop',
+    },
+    stop: {
+      id: 'stop',
+      speaker: 'Sterling',
+      line: 'You have no right to those.',
+      next: 'done',
+    },
+    done: {
+      id: 'done',
+      speaker: 'Miller',
+      line: "Stay in town, Mr Sterling. We'll want the books.",
+    },
+  },
+}
+
+export const CHAPTER2_OFFICE_STERLING_WRAP: DialogueGraph = {
+  id: 'chapter2.office.sterling.wrap',
+  start: 'away',
+  nodes: {
+    away: {
+      id: 'away',
+      speaker: 'Sterling',
+      line: 'If you have more questions, put them in writing. I have clients waiting.',
+    },
+  },
+}
+
+/** In the office, before Sterling has been questioned. */
+export const CHAPTER2_OFFICE_MORETTI_WAIT: DialogueGraph = {
+  id: 'chapter2.office.moretti.wait',
+  start: 'wait',
+  nodes: {
+    wait: {
+      id: 'wait',
+      speaker: 'Moretti',
+      line: "Go on, Detective. I'll keep the door. He's not going anywhere.",
+    },
+  },
+}
+
+/** After Sterling slips: the ledger, the diary and the bank on Fitzroy Street. */
+export const CHAPTER2_OFFICE_MORETTI_WRAP: DialogueGraph = {
+  id: 'chapter2.office.moretti.wrap',
+  start: 'pictures',
+  nodes: {
+    pictures: {
+      id: 'pictures',
+      speaker: 'Moretti',
+      line: 'He put himself in her room on Tuesday, with her money in his trust.',
+      next: 'bank',
+    },
+    bank: {
+      id: 'bank',
+      speaker: 'Miller',
+      line: "Then he's our man. Take the ledger and the diary. The bank on Fitzroy Street opens at nine.",
+    },
+  },
+}

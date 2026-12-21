@@ -173,6 +173,46 @@ export const LODGE = {
 } as const
 
 /**
+ * Sterling & Co., solicitors. Chapter 2, scene 5.
+ *
+ * A Victorian professional office in the late afternoon: bottle-green walls
+ * with gold paper, dark mahogany trim and desk, oxblood leather, cream
+ * parchment, brass fittings and a warm green-shaded desk lamp.
+ */
+export const OFFICE = {
+  floor: 0x5b3e29,
+  wall: 0x415345,
+  wallDark: 0x36463a,
+  wainscot: 0x3b2a1d,
+  trim: 0x2d2016,
+  mahogany: 0x5a3523,
+  mahoganyDark: 0x392015,
+  deskTop: 0x643a26,
+  leatherTop: 0x2e4a3a,
+  brass: 0xb48a46,
+  brassDark: 0x866630,
+  carpet: 0x5a242b,
+  carpetDark: 0x3b161c,
+  carpetGold: 0xc0a066,
+  cream: 0xe9dfc8,
+  paper: 0xebe2cc,
+  parchment: 0xe6d9b8,
+  black: 0x1a1613,
+  leather: 0x5c2a25,
+  leatherDark: 0x3c1c19,
+  green: 0x24402f,
+  lampShade: 0x1f5a3c,
+  lampWarm: 0xffd28a,
+  plant: 0x3d5e39,
+  pot: 0x8a6a34,
+  steel: 0x34403c,
+  steelDark: 0x232c29,
+  coat: 0x4b3f36,
+  blind: 0xd8ccb0,
+  sky: 0xf2c98a,
+} as const
+
+/**
  * Miller's hands. The only part of him the player sees until the last shot.
  *
  * ASSETS.md gives no glove colour and the palette has no token for one, so
