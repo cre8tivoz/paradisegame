@@ -101,6 +101,41 @@ export const POLICE = {
 } as const
 
 /**
+ * Mahoney's Bar, Fitzroy Street, before the lunch crowd. A 1994 St Kilda
+ * public bar: warm ochre wallpaper over a dark timber dado, worn floorboards,
+ * a burgundy runner, brass rails and glass, and late-morning daylight through
+ * the front window. Scene 3 assumptions, kept together so the room can be
+ * regraded in one place.
+ */
+export const BAR = {
+  wall: 0xb39162,
+  wainscot: 0x4a2c1c,
+  trim: 0x32200f,
+  timber: 0x6a4226,
+  timberDark: 0x3e2514,
+  counterTop: 0x7a5330,
+  brass: 0xb58a45,
+  burgundy: 0x5c1f24,
+  burgundyDark: 0x3d1418,
+  vinyl: 0x7a2428,
+  green: 0x264a38,
+  paper: 0xece2c8,
+  black: 0x181411,
+  mirror: 0x93a29b,
+  chrome: 0xb9bfc0,
+  bottleGreen: 0x2f5a3a,
+  bottleAmber: 0x9a5a1e,
+  bottleClear: 0xc7d0c4,
+  bottleRed: 0x7a2420,
+  glass: 0xbfd0cf,
+  chalkboard: 0x1f2a24,
+  chalk: 0xe6e0cf,
+  lampGreen: 0x244535,
+  lampWarm: 0xffc47a,
+  stoolVinyl: 0x6e1f22,
+} as const
+
+/**
  * Miller's hands. The only part of him the player sees until the last shot.
  *
  * ASSETS.md gives no glove colour and the palette has no token for one, so

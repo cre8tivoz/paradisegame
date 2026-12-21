@@ -14,6 +14,10 @@ import type { DialogueGraph } from '../graph.ts'
  * same name on her lighter and in her diary, and leaves one question open:
  * who is the M she was meeting there?
  *
+ * Scene 3: Mahoney's Bar, before the lunch crowd. The barman remembers
+ * Crystal's Tuesday appointments, Rakov's drunken grab, and the man she called
+ * M. He has a name from an open tab: Mark, staying at the Paradise Lodge.
+ *
  * Short and plain. The scenes stop where the evidence stops.
  */
 
@@ -234,6 +238,184 @@ export const CHAPTER2_MORETTI_MORNING_WRAP: DialogueGraph = {
       id: 'coat',
       speaker: 'Moretti',
       line: "I'll get my coat. We'll be at Mahoney's before the lunch crowd.",
+    },
+  },
+}
+
+/** Mahoney's Bar, before the lunch crowd. The barman is the only one in. */
+export const CHAPTER2_BAR_INTRO: DialogueGraph = {
+  id: 'chapter2.bar.intro',
+  start: 'door',
+  nodes: {
+    door: {
+      id: 'door',
+      speaker: 'Moretti',
+      line: "Mahoney's Bar. We're ahead of the lunch crowd.",
+      next: 'quiet',
+    },
+    quiet: {
+      id: 'quiet',
+      speaker: 'Miller',
+      line: 'Good. Quiet is what I want.',
+      next: 'him',
+    },
+    him: {
+      id: 'him',
+      speaker: 'Moretti',
+      line: "There's the barman. Wiping glasses behind the counter.",
+      next: 'ask',
+    },
+    ask: {
+      id: 'ask',
+      speaker: 'Miller',
+      line: 'Then ask him about Crystal.',
+    },
+  },
+}
+
+/** In the bar, before the barman has been questioned. */
+export const CHAPTER2_BAR_MORETTI_WAIT: DialogueGraph = {
+  id: 'chapter2.bar.moretti.wait',
+  start: 'wait',
+  nodes: {
+    wait: {
+      id: 'wait',
+      speaker: 'Moretti',
+      line: "Barman's all yours, Detective. I'll wait by the door.",
+    },
+  },
+}
+
+/** In the bar, after the barman gives them Mark's name and the lodge. */
+export const CHAPTER2_BAR_MORETTI_WRAP: DialogueGraph = {
+  id: 'chapter2.bar.moretti.wrap',
+  start: 'car',
+  nodes: {
+    car: {
+      id: 'car',
+      speaker: 'Moretti',
+      line: "Paradise Lodge. I'll bring the car round.",
+    },
+  },
+}
+
+/** The barman on Crystal, Rakov and the man she called M. */
+export const CHAPTER2_BAR_BARMAN_TALK: DialogueGraph = {
+  id: 'chapter2.bar.barman.talk',
+  start: 'open',
+  nodes: {
+    open: {
+      id: 'open',
+      speaker: 'Barman',
+      line: "Kitchen's not on yet. If it's a feed you're after, come back at twelve.",
+      next: 'police',
+    },
+    police: {
+      id: 'police',
+      speaker: 'Moretti',
+      line: "Police. We're asking about a woman called Crystal.",
+      next: 'tuesdays',
+    },
+    tuesdays: {
+      id: 'tuesdays',
+      speaker: 'Barman',
+      line: "Crystal. Tuesdays, three o'clock. The booth by the window.",
+      next: 'met',
+    },
+    met: {
+      id: 'met',
+      speaker: 'Miller',
+      line: 'She met someone here.',
+      next: 'm',
+    },
+    m: {
+      id: 'm',
+      speaker: 'Barman',
+      line: 'A man. She called him M. Big bloke, black shirt, beard. He never gave a surname.',
+      next: 'regular',
+    },
+    regular: {
+      id: 'regular',
+      speaker: 'Moretti',
+      line: 'Did he come in often?',
+      next: 'cash',
+    },
+    cash: {
+      id: 'cash',
+      speaker: 'Barman',
+      line: 'Every Tuesday. Sat where he could see the door. Paid cash.',
+      next: 'rakov',
+    },
+    rakov: {
+      id: 'rakov',
+      speaker: 'Miller',
+      line: 'What about Victor Rakov?',
+      next: 'august',
+    },
+    august: {
+      id: 'august',
+      speaker: 'Barman',
+      line: "Rakov? He came in drunk one night in August. Had her by the arm, said she owed him. I pulled him off her.",
+      next: 'withdrew',
+    },
+    withdrew: {
+      id: 'withdrew',
+      speaker: 'Moretti',
+      line: 'She withdrew the complaint the next day.',
+      next: 'scared',
+    },
+    scared: {
+      id: 'scared',
+      speaker: 'Barman',
+      line: 'She was scared. Not of Rakov. She kept looking at the door.',
+      next: 'alone',
+    },
+    alone: {
+      id: 'alone',
+      speaker: 'Miller',
+      line: 'For M.',
+      next: 'tab',
+    },
+    tab: {
+      id: 'tab',
+      speaker: 'Barman',
+      line: "One Tuesday M came in alone. Asked where she was. I told him I hadn't seen her. He left his tab open and never came back.",
+      next: 'name',
+    },
+    name: {
+      id: 'name',
+      speaker: 'Moretti',
+      line: 'Did you get a name?',
+      next: 'mark',
+    },
+    mark: {
+      id: 'mark',
+      speaker: 'Barman',
+      line: "Mark. That's the name on the tab. He told me he was staying up the road at the Paradise Lodge.",
+      next: 'lodge',
+    },
+    lodge: {
+      id: 'lodge',
+      speaker: 'Moretti',
+      line: 'The Paradise Lodge. Same house as Crystal.',
+      next: 'done',
+    },
+    done: {
+      id: 'done',
+      speaker: 'Miller',
+      line: "Let's go. We're done here.",
+    },
+  },
+}
+
+export const CHAPTER2_BAR_BARMAN_WRAP: DialogueGraph = {
+  id: 'chapter2.bar.barman.wrap',
+  start: 'polish',
+  nodes: {
+    polish: {
+      id: 'polish',
+      speaker: 'Barman',
+      line: "That's all I know. Now, unless you're buying lunch, I've glasses to polish.",
     },
   },
 }

@@ -17,15 +17,18 @@ export interface SpriteViews {
 }
 
 export const SPRITE_PATHS: Record<string, SpriteViews> = {
+  // Miller and Moretti use clean cut-outs of the same sheets: the grey paper
+  // band along the top and bottom edges is keyed out so the sprites sit on
+  // dark interiors without a torn-paper backdrop.
   miller: {
-    front: '/sprites/miller-front.webp',
-    threequarter: '/sprites/miller-threequarter.webp',
-    profile: '/sprites/miller-profile.webp',
+    front: '/sprites/miller-front-clean.png',
+    threequarter: '/sprites/miller-threequarter-clean.png',
+    profile: '/sprites/miller-profile-clean.png',
   },
   moretti: {
-    front: '/sprites/moretti-front.webp',
-    threequarter: '/sprites/moretti-threequarter.webp',
-    profile: '/sprites/moretti-profile.webp',
+    front: '/sprites/moretti-front-clean.png',
+    threequarter: '/sprites/moretti-threequarter-clean.png',
+    profile: '/sprites/moretti-profile-clean.png',
   },
   rosie: {
     front: '/sprites/rosie-front.webp',
@@ -51,6 +54,13 @@ export const SPRITE_PATHS: Record<string, SpriteViews> = {
     front: '/sprites/victor-front.webp',
     threequarter: '/sprites/victor-threequarter.webp',
     profile: '/sprites/victor-profile.webp',
+  },
+  // The barman at Mahoney's Bar. One front-facing cut, used for every view:
+  // he stays behind the counter looking out at the room.
+  barman: {
+    front: '/sprites/barman-front.png',
+    threequarter: '/sprites/barman-front.png',
+    profile: '/sprites/barman-front.png',
   },
 }
 

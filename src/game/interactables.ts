@@ -49,6 +49,11 @@ export class InteractableRegistry {
     return this.entries.size
   }
 
+  /** Drop every entry, e.g. when the story moves to a new room. */
+  clear(): void {
+    this.entries.clear()
+  }
+
   fromProxy(proxy: Object3D): Interactable | undefined {
     const id: unknown = proxy.userData?.interactableId
     return typeof id === 'string' ? this.entries.get(id) : undefined

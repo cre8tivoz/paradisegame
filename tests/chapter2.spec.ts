@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 interface Chapter2State {
   active: boolean
-  phase: 'opening' | 'morning'
+  phase: 'opening' | 'morning' | 'bar'
   transitioning: boolean
   stage: 0 | 1 | 2
   introDone: boolean
@@ -12,6 +12,8 @@ interface Chapter2State {
   complaintOpen: boolean
   complaintRead: boolean
   leadDone: boolean
+  barIntroDone: boolean
+  barmanTalked: boolean
   selectedId: string | null
   interactionState: string
   frame: number
@@ -125,6 +127,119 @@ const MORNING_WRAP_LINE = {
 
 const COMPLAINT_STATEMENT =
   "“He'd been drinking at the bar. He said I owed him. He took my arm and twisted it behind my back. The barman pulled him off me. I don't want to take it further.”"
+
+const BAR_MORETTI_LOOK = 'Constable Moretti, by the door.'
+const BARMAN_LOOK = 'The barman, wiping a glass.'
+const BARMAN_LOOK_TALKED = 'The barman, back at his glasses.'
+const BAR_BOOTH_LOOK_BEFORE = 'A red vinyl booth by the window.'
+
+const BAR_LOOK_PROPS = {
+  'mb.counter': 'Beer taps and a worn timber counter. One tap drips into the tray.',
+  'mb.shelves': 'Bottles along the back bar, most of them half full.',
+  'mb.window': 'The front window. Fitzroy Street is quiet before lunch.',
+  'mb.booth': "Crystal's booth. From it she could watch the door.",
+  'mb.jukebox': 'A Wurlitzer jukebox, lit up and humming to itself.',
+  'mb.till': "Mark's open tab. 'M. — Tuesdays.' He never came back to settle it.",
+  'mb.photos': "Framed photos of Mahoney's football teams, 1974 to 1989.",
+  'mb.dartboard': 'A dartboard on the side wall. The chalk score is half rubbed out.',
+} as const
+
+const BAR_INTRO_LINES = [
+  {
+    node: 'door',
+    speaker: 'Moretti',
+    line: "Mahoney's Bar. We're ahead of the lunch crowd.",
+  },
+  { node: 'quiet', speaker: 'Miller', line: 'Good. Quiet is what I want.' },
+  {
+    node: 'him',
+    speaker: 'Moretti',
+    line: "There's the barman. Wiping glasses behind the counter.",
+  },
+  { node: 'ask', speaker: 'Miller', line: 'Then ask him about Crystal.' },
+] as const
+
+const BAR_MORETTI_WAIT_LINE = {
+  node: 'wait',
+  speaker: 'Moretti',
+  line: "Barman's all yours, Detective. I'll wait by the door.",
+} as const
+
+const BAR_MORETTI_WRAP_LINE = {
+  node: 'car',
+  speaker: 'Moretti',
+  line: "Paradise Lodge. I'll bring the car round.",
+} as const
+
+const BARMAN_TALK_LINES = [
+  {
+    node: 'open',
+    speaker: 'Barman',
+    line: "Kitchen's not on yet. If it's a feed you're after, come back at twelve.",
+  },
+  {
+    node: 'police',
+    speaker: 'Moretti',
+    line: "Police. We're asking about a woman called Crystal.",
+  },
+  {
+    node: 'tuesdays',
+    speaker: 'Barman',
+    line: "Crystal. Tuesdays, three o'clock. The booth by the window.",
+  },
+  { node: 'met', speaker: 'Miller', line: 'She met someone here.' },
+  {
+    node: 'm',
+    speaker: 'Barman',
+    line: 'A man. She called him M. Big bloke, black shirt, beard. He never gave a surname.',
+  },
+  { node: 'regular', speaker: 'Moretti', line: 'Did he come in often?' },
+  {
+    node: 'cash',
+    speaker: 'Barman',
+    line: 'Every Tuesday. Sat where he could see the door. Paid cash.',
+  },
+  { node: 'rakov', speaker: 'Miller', line: 'What about Victor Rakov?' },
+  {
+    node: 'august',
+    speaker: 'Barman',
+    line: "Rakov? He came in drunk one night in August. Had her by the arm, said she owed him. I pulled him off her.",
+  },
+  {
+    node: 'withdrew',
+    speaker: 'Moretti',
+    line: 'She withdrew the complaint the next day.',
+  },
+  {
+    node: 'scared',
+    speaker: 'Barman',
+    line: 'She was scared. Not of Rakov. She kept looking at the door.',
+  },
+  { node: 'alone', speaker: 'Miller', line: 'For M.' },
+  {
+    node: 'tab',
+    speaker: 'Barman',
+    line: "One Tuesday M came in alone. Asked where she was. I told him I hadn't seen her. He left his tab open and never came back.",
+  },
+  { node: 'name', speaker: 'Moretti', line: 'Did you get a name?' },
+  {
+    node: 'mark',
+    speaker: 'Barman',
+    line: "Mark. That's the name on the tab. He told me he was staying up the road at the Paradise Lodge.",
+  },
+  {
+    node: 'lodge',
+    speaker: 'Moretti',
+    line: 'The Paradise Lodge. Same house as Crystal.',
+  },
+  { node: 'done', speaker: 'Miller', line: "Let's go. We're done here." },
+] as const
+
+const BARMAN_WRAP_LINE = {
+  node: 'polish',
+  speaker: 'Barman',
+  line: "That's all I know. Now, unless you're buying lunch, I've glasses to polish.",
+} as const
 
 const INTRO_LINES = [
   {
@@ -366,8 +481,8 @@ async function expectDialogue(
   await expect(page.locator('#action-button')).toBeHidden()
 }
 
-test('Chapter 2: police terminal search, Rakov record, next-morning complaint and Mahoney\'s lead', async ({ page, isMobile }) => {
-  test.setTimeout(120_000)
+test('Chapter 2: police terminal search, Rakov record, next-morning complaint and Mahoney\'s Bar', async ({ page, isMobile }) => {
+  test.setTimeout(150_000)
 
   const errors: string[] = []
   page.on('pageerror', (err) => {
@@ -803,26 +918,6 @@ test('Chapter 2: police terminal search, Rakov record, next-morning complaint an
   await expect(page.locator('#action-button')).toBeVisible()
   await expect(page.locator('#action-button')).toHaveText('Talk')
 
-  // After the lead Moretti is ready to go.
-  await pressKey(page, 'e')
-  await expectDialogue(
-    page,
-    'chapter2.moretti.morningWrap',
-    MORNING_WRAP_LINE.node,
-    MORNING_WRAP_LINE.speaker,
-    MORNING_WRAP_LINE.line,
-  )
-  await pressKey(page, 'Space')
-  d = await getDiagnostics(page)
-  expect(d.chapter2).toMatchObject({
-    phase: 'morning',
-    leadDone: true,
-    selectedId: 'ps.moretti',
-    interactionState: 'inRange',
-    dialogue: { active: false, graphId: null, nodeId: null },
-  })
-  await expect(page.locator('#action-button')).toHaveText('Talk')
-
   // The terminal is quiet now: a look-only prop with the morning description.
   await clickChapter2Target(page, 'ps.terminal')
   await expect(page.locator('#look-line')).toHaveText(TERMINAL_MORNING_LOOK)
@@ -864,6 +959,212 @@ test('Chapter 2: police terminal search, Rakov record, next-morning complaint an
       dialogue: { active: false, graphId: null, nodeId: null },
     })
     await expect(page.locator('#look-line')).toHaveText(MORNING_LOOK_PROPS[id])
+    await expect(page.locator('#action-button')).toHaveText('Look')
+  }
+
+  // After the lead Moretti is ready to go. His wrap line takes them to Mahoney's.
+  await clickChapter2Target(page, 'ps.moretti')
+  await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.moretti.morningWrap',
+    MORNING_WRAP_LINE.node,
+    MORNING_WRAP_LINE.speaker,
+    MORNING_WRAP_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'morning',
+    transitioning: true,
+    leadDone: true,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.c2-fade')).toHaveClass(/is-out/)
+  await expect(page.locator('#action-button')).toBeHidden()
+
+  // Input is locked while the fade runs to the bar.
+  await pressKey(page, 'e')
+  expect((await getDiagnostics(page)).chapter2?.phase).toBe('morning')
+
+  // The fade swaps the squad room for Mahoney's Bar, Fitzroy Street.
+  await page.waitForFunction(() => {
+    const win = window as WindowWithExtras
+    const state = win.__CHAPTER2__?.debugState()
+    if (state?.phase !== 'bar') return false
+    const fade = document.querySelector('.c2-fade')
+    if (!(fade instanceof HTMLElement)) return false
+    return !fade.classList.contains('is-out') && Number(getComputedStyle(fade).opacity) < 0.05
+  }, null, { timeout: 5_000 })
+  await tick(page, 1)
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bar',
+    transitioning: false,
+    leadDone: true,
+    barIntroDone: false,
+    barmanTalked: false,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: true, graphId: 'chapter2.bar.intro', nodeId: 'door' },
+  })
+  await expect(page.locator('.c2-fade')).not.toHaveClass(/is-out/)
+  await expect(page.locator('.c2-location')).toBeVisible()
+  await expect(page.locator('.c2-location')).toContainText("Mahoney's Bar")
+  await expect(page.locator('.c2-location')).toContainText('Fitzroy Street')
+  await expect(page.locator('#action-button')).toBeHidden()
+  await expect(page.locator('.dialogue')).toHaveClass(/is-open/)
+
+  // Bar intro: Miller and Moretti arrive before the lunch crowd.
+  for (let i = 0; i < BAR_INTRO_LINES.length; i += 1) {
+    const entry = BAR_INTRO_LINES[i]!
+    await expectDialogue(page, 'chapter2.bar.intro', entry.node, entry.speaker, entry.line)
+    if (i === 0) {
+      await expect(page.locator('.dialogue-hint')).toHaveText(isMobile ? /tap to continue/i : /space or f continue/i)
+    }
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bar',
+    barIntroDone: true,
+    barmanTalked: false,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#action-button')).toBeHidden()
+
+  // Before the barman talks: the booth is just a booth.
+  await clickChapter2Target(page, 'mb.booth')
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(BAR_BOOTH_LOOK_BEFORE)
+  await expect(page.locator('#action-button')).toHaveText('Look')
+  await pressKey(page, 'e')
+  await expect(page.locator('#look-line')).toHaveText(BAR_BOOTH_LOOK_BEFORE)
+
+  // Moretti in the bar: he waits by the door until the barman has talked.
+  await clickChapter2Target(page, 'mb.moretti')
+  await expect(page.locator('#look-line')).toHaveText(BAR_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.bar.moretti.wait',
+    BAR_MORETTI_WAIT_LINE.node,
+    BAR_MORETTI_WAIT_LINE.speaker,
+    BAR_MORETTI_WAIT_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bar',
+    barIntroDone: true,
+    barmanTalked: false,
+    selectedId: 'mb.moretti',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // The barman: Crystal, Rakov and the man she called M.
+  await clickChapter2Target(page, 'mb.barman')
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(BARMAN_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (let i = 0; i < BARMAN_TALK_LINES.length; i += 1) {
+    const entry = BARMAN_TALK_LINES[i]!
+    await expectDialogue(page, 'chapter2.bar.barman.talk', entry.node, entry.speaker, entry.line)
+    if (i === 0) {
+      await expect(page.locator('.dialogue-hint')).toHaveText(isMobile ? /tap to continue/i : /space or f continue/i)
+    }
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bar',
+    barIntroDone: true,
+    barmanTalked: true,
+    selectedId: 'mb.barman',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#look-line')).toHaveText(BARMAN_LOOK_TALKED)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Talking to the barman again gives his wrap line, not the story again.
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.bar.barman.wrap',
+    BARMAN_WRAP_LINE.node,
+    BARMAN_WRAP_LINE.speaker,
+    BARMAN_WRAP_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bar',
+    barmanTalked: true,
+    selectedId: 'mb.barman',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Moretti has the next stop now: the Paradise Lodge.
+  await clickChapter2Target(page, 'mb.moretti')
+  await expect(page.locator('#look-line')).toHaveText(BAR_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.bar.moretti.wrap',
+    BAR_MORETTI_WRAP_LINE.node,
+    BAR_MORETTI_WRAP_LINE.speaker,
+    BAR_MORETTI_WRAP_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bar',
+    barmanTalked: true,
+    selectedId: 'mb.moretti',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+
+  // Look-only props around Mahoney's Bar.
+  const barPropIds: Array<keyof typeof BAR_LOOK_PROPS> = isMobile
+    ? ['mb.shelves', 'mb.window', 'mb.booth']
+    : ['mb.counter', 'mb.shelves', 'mb.window', 'mb.booth', 'mb.jukebox', 'mb.till', 'mb.photos', 'mb.dartboard']
+  for (const id of barPropIds) {
+    await clickChapter2Target(page, id)
+    await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+    await expect(page.locator('#look-line')).toHaveText(BAR_LOOK_PROPS[id])
+    await expect(page.locator('#action-button')).toBeVisible()
+    await expect(page.locator('#action-button')).toHaveText('Look')
+    await pressKey(page, 'e')
+    d = await getDiagnostics(page)
+    expect(d.chapter2).toMatchObject({
+      phase: 'bar',
+      barIntroDone: true,
+      barmanTalked: true,
+      selectedId: id,
+      interactionState: 'inRange',
+      dialogue: { active: false, graphId: null, nodeId: null },
+    })
+    await expect(page.locator('#look-line')).toHaveText(BAR_LOOK_PROPS[id])
     await expect(page.locator('#action-button')).toHaveText('Look')
   }
 

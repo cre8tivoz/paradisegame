@@ -1617,14 +1617,15 @@ export class Game {
     }
     this.chapter2Starting = true
     try {
-      const [miller, moretti] = await Promise.all([
+      const [miller, moretti, barman] = await Promise.all([
         Billboard.create('miller', { height: 1.85, scale: 1 }),
         Billboard.create('moretti', { height: 1.82, scale: 1 }),
+        Billboard.create('barman', { height: 1.78, scale: 0.96 }),
       ])
       if (this.disposed || this.chapter2 !== null) {
         return
       }
-      const chapter2 = new Chapter2Opening(miller, moretti, {
+      const chapter2 = new Chapter2Opening(miller, moretti, barman, {
         hudRoot: this.hudRoot,
         controls: this.controls,
         runner: this.runner,

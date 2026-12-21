@@ -50,8 +50,11 @@ interface ThreeGameDiagnostics {
 
 interface Chapter2Diagnostics {
   active: boolean;
-  /** 'opening' is the night squad room; 'morning' is the next-morning scene. */
-  phase: 'opening' | 'morning';
+  /**
+   * 'opening' is the night squad room, 'morning' is the next-morning squad
+   * room, and 'bar' is Mahoney's Bar before the lunch crowd.
+   */
+  phase: 'opening' | 'morning' | 'bar';
   transitioning: boolean;
   stage: number;
   introDone: boolean;
@@ -61,6 +64,8 @@ interface Chapter2Diagnostics {
   complaintOpen: boolean;
   complaintRead: boolean;
   leadDone: boolean;
+  barIntroDone: boolean;
+  barmanTalked: boolean;
   selectedId: string | null;
   interactionState: string;
   frame: number;

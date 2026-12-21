@@ -5,6 +5,11 @@ import { emit } from '../core/events.ts'
 import type { DialogueEndReason, DialogueRunner } from '../dialogue/runner.ts'
 import type { DialogueGraph } from '../dialogue/graph.ts'
 import {
+  CHAPTER2_BAR_BARMAN_TALK,
+  CHAPTER2_BAR_BARMAN_WRAP,
+  CHAPTER2_BAR_INTRO,
+  CHAPTER2_BAR_MORETTI_WAIT,
+  CHAPTER2_BAR_MORETTI_WRAP,
   CHAPTER2_INTRO,
   CHAPTER2_MORETTI_LEAD,
   CHAPTER2_MORETTI_MORNING_WAIT,
@@ -23,20 +28,30 @@ import type { Billboard } from '../sprites/billboard.ts'
 import { IsoCamera } from '../systems/iso-camera.ts'
 import { BoxCollisionSolver } from '../world/collision.ts'
 import { createHitProxy } from '../world/hitProxy.ts'
+import {
+  BAR_BARMAN_FACING,
+  BAR_BARMAN_POSITION,
+  BAR_MORETTI_FACING,
+  BAR_MORETTI_POSITION,
+  buildMahoneysBar,
+  type MahoneysBar,
+} from '../world/mahoneys-bar.ts'
 import { buildPoliceStation, type PoliceStation } from '../world/police-station.ts'
 
 /**
- * Chapter 2, at St Kilda Police Station. Two scenes in one squad room:
+ * Chapter 2, at St Kilda Police Station and Mahoney's Bar. Three scenes:
  *
  * 1. Opening, after hours. Search the records terminal for Crystal, then pull
  *    V. Rakov's record and read the printout.
  * 2. The next morning. Moretti's overnight file is on the desk. Read Crystal's
  *    1993 complaint, then work out the next lead with Moretti.
+ * 3. Mahoney's Bar, before the lunch crowd. Question the barman about Crystal,
+ *    Rakov and the M in her diary.
  *
- * The room is its own small diorama with its own WebGL renderer, camera,
- * collision and hit registry. It borrows the running game's HUD, action button,
- * dialogue panel and dialogue runner so the controls, focus flow and text
- * styling stay identical across the chapter boundary.
+ * The rooms are small dioramas with their own collision, props and hit
+ * registry. The chapter shares one WebGL renderer, camera and HUD, and borrows
+ * the running game's action button, dialogue panel and dialogue runner so the
+ * controls, focus flow and text styling stay identical across scenes.
  */
 
 export interface Chapter2Deps {
@@ -47,7 +62,7 @@ export interface Chapter2Deps {
 }
 
 type InteractionState = 'idle' | 'walking' | 'inRange'
-type ScenePhase = 'opening' | 'morning'
+type ScenePhase = 'opening' | 'morning' | 'bar'
 type DialogueKind =
   | 'intro'
   | 'crystal'
@@ -58,6 +73,11 @@ type DialogueKind =
   | 'morningWait'
   | 'morningLead'
   | 'morningWrap'
+  | 'barIntro'
+  | 'barMorettiWait'
+  | 'barMorettiWrap'
+  | 'barmanTalk'
+  | 'barmanWrap'
 
 const DIALOGUE_KIND_BY_GRAPH: Readonly<Record<string, DialogueKind>> = {
   [CHAPTER2_INTRO.id]: 'intro',
@@ -69,18 +89,31 @@ const DIALOGUE_KIND_BY_GRAPH: Readonly<Record<string, DialogueKind>> = {
   [CHAPTER2_MORETTI_MORNING_WAIT.id]: 'morningWait',
   [CHAPTER2_MORETTI_LEAD.id]: 'morningLead',
   [CHAPTER2_MORETTI_MORNING_WRAP.id]: 'morningWrap',
+  [CHAPTER2_BAR_INTRO.id]: 'barIntro',
+  [CHAPTER2_BAR_MORETTI_WAIT.id]: 'barMorettiWait',
+  [CHAPTER2_BAR_MORETTI_WRAP.id]: 'barMorettiWrap',
+  [CHAPTER2_BAR_BARMAN_TALK.id]: 'barmanTalk',
+  [CHAPTER2_BAR_BARMAN_WRAP.id]: 'barmanWrap',
 }
 
 const MORETTI_POSITION = new THREE.Vector3(3.12, 0, 1.3)
 const MORETTI_FACING = 2.58
 const OPENING_CAPTION = '<span>St Kilda Police Station</span><span>26 February 1994</span>'
 const MORNING_CAPTION = '<span>St Kilda Police Station</span><span>27 February 1994</span>'
+const BAR_CAPTION = "<span>Mahoney's Bar</span><span>Fitzroy Street &middot; 27 February 1994</span>"
 const TERMINAL_LOOK_OPENING = 'A police terminal, green text on a black screen.'
 const TERMINAL_LOOK_PULLING = 'The terminal is pulling V. Rakov’s record.'
 const TERMINAL_LOOK_RECORD = 'V. Rakov’s record is on the screen. A 1993 charge sheet and a photograph.'
 const TERMINAL_LOOK_MORNING = 'The terminal is quiet. The Rakov file has gone to print.'
 const COMPLAINT_LOOK = "A printout on the desk. Crystal's 1993 complaint."
 const COMPLAINT_LOOK_READ = "Crystal's 1993 complaint, open on the desk."
+const BAR_MORETTI_LOOK = 'Constable Moretti, by the door.'
+const BARMAN_LOOK = 'The barman, wiping a glass.'
+const BARMAN_LOOK_TALKED = 'The barman, back at his glasses.'
+const BAR_BOOTH_LOOK = 'A red vinyl booth by the window.'
+const BAR_BOOTH_LOOK_TALKED = "Crystal's booth. From it she could watch the door."
+const BAR_TILL_LOOK = 'A brass till. Bar tabs are clipped to the side.'
+const BAR_TILL_LOOK_TALKED = "Mark's open tab. 'M. — Tuesdays.' He never came back to settle it."
 
 export class Chapter2Opening {
   readonly isActive = true
@@ -90,10 +123,12 @@ export class Chapter2Opening {
   readonly iso: IsoCamera
   readonly renderer: THREE.WebGLRenderer
   readonly moretti: Billboard
+  readonly barman: Billboard
 
   private readonly scene = new THREE.Scene()
   private readonly deps: Chapter2Deps
-  private readonly solver: BoxCollisionSolver
+  private solver: BoxCollisionSolver
+  private bar: MahoneysBar | null = null
   private readonly pointer: PointerControl
   private readonly canvas: HTMLCanvasElement
   private readonly locationEl: HTMLDivElement
@@ -129,14 +164,17 @@ export class Chapter2Opening {
   private complaintOpen = false
   private complaintRead = false
   private leadDone = false
+  private barIntroDone = false
+  private barmanTalked = false
   private pendingDialogue: DialogueKind | null = null
   private lastActionLabel: ActionLabel | null = null
   private frameCount = 0
   private disposed = false
 
-  constructor(miller: Billboard, moretti: Billboard, deps: Chapter2Deps) {
+  constructor(miller: Billboard, moretti: Billboard, barman: Billboard, deps: Chapter2Deps) {
     this.deps = deps
     this.moretti = moretti
+    this.barman = barman
 
     const renderer = new THREE.WebGLRenderer({ antialias: true })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -196,6 +234,13 @@ export class Chapter2Opening {
     moretti.facing = MORETTI_FACING
     moretti.setPosition(MORETTI_POSITION.x, MORETTI_POSITION.y, MORETTI_POSITION.z)
     this.scene.add(moretti.root)
+    // The barman waits out of sight until the bar scene. Same cut for every
+    // view: he stays behind the counter looking out at the room.
+    barman.facing = BAR_BARMAN_FACING
+    barman.setPosition(BAR_BARMAN_POSITION.x, BAR_BARMAN_POSITION.y, BAR_BARMAN_POSITION.z)
+    barman.root.name = 'barman'
+    barman.root.visible = false
+    this.scene.add(barman.root)
 
     const solids = [...this.station.solids, new THREE.Box3(
       new THREE.Vector3(MORETTI_POSITION.x - 0.28, 0, MORETTI_POSITION.z - 0.28),
@@ -371,6 +416,12 @@ export class Chapter2Opening {
       this.morningIntroDone = true
     } else if (kind === 'morningLead' && finished) {
       this.leadDone = true
+    } else if (kind === 'morningWrap' && finished) {
+      this.beginBarTransition()
+    } else if (kind === 'barIntro') {
+      this.barIntroDone = true
+    } else if (kind === 'barmanTalk' && finished) {
+      this.finishBarmanTalk()
     }
     this.syncAction()
   }
@@ -414,6 +465,8 @@ export class Chapter2Opening {
       complaintOpen: this.complaintOpen,
       complaintRead: this.complaintRead,
       leadDone: this.leadDone,
+      barIntroDone: this.barIntroDone,
+      barmanTalked: this.barmanTalked,
       selectedId: this.selected?.id ?? null,
       interactionState: this.state,
       frame: this.frameCount,
@@ -437,6 +490,7 @@ export class Chapter2Opening {
     this.frameCount += 1
     this.player.cameraYaw = this.iso.yaw
     this.station.update(elapsed)
+    this.bar?.update(elapsed)
     this.player.update(delta)
     this.updateWalk()
     this.moretti.update(this.iso.yaw)
@@ -565,6 +619,130 @@ export class Chapter2Opening {
       [0.42, 0, 3.02],
       1.3,
     )
+  }
+
+  private registerBarInteractables(): void {
+    const bar = this.bar
+    if (bar === null) {
+      throw new Error('Mahoney\'s Bar is not built')
+    }
+    const add = (
+      id: string,
+      object: THREE.Object3D,
+      proxy: THREE.Object3D,
+      description: string,
+      stand: readonly [number, number, number],
+      range: number,
+    ): Interactable => {
+      const entry: Interactable = {
+        id,
+        object,
+        proxy,
+        description,
+        standPoint: new THREE.Vector3(stand[0], stand[1], stand[2]),
+        range,
+        storey: 0,
+        active: true,
+        dynamicStand: false,
+      }
+      this.registry.add(entry)
+      return entry
+    }
+    const proxy = (
+      id: string,
+      size: readonly [number, number, number],
+      position: readonly [number, number, number],
+    ): THREE.Mesh => createHitProxy(id, size, position, 0, bar.group)
+
+    // The two people to talk to. The barman works behind the counter, so his
+    // hit proxy rides on his billboard root like Moretti's.
+    add(
+      'mb.barman',
+      this.barman.root,
+      createHitProxy('mb.barman', [0.9, 2.0, 0.62], [0, 1.0, 0], 0, this.barman.root),
+      BARMAN_LOOK,
+      [1.35, 0, 1.36],
+      1.6,
+    )
+    add(
+      'mb.moretti',
+      this.moretti.root,
+      createHitProxy('mb.moretti', [0.95, 2.05, 0.95], [0, 1.02, 0], 0, this.moretti.root),
+      BAR_MORETTI_LOOK,
+      [3.55, 0, 0.35],
+      1.8,
+    )
+    add(
+      'mb.counter',
+      bar.props.counter,
+      proxy('mb.counter', [1.0, 0.72, 0.7], [0.45, 1.2, 2.05]),
+      'Beer taps and a worn timber counter. One tap drips into the tray.',
+      [0.45, 0, 1.36],
+      1.45,
+    )
+    add(
+      'mb.shelves',
+      bar.props.shelves,
+      proxy('mb.shelves', [1.3, 1.3, 0.36], [2.15, 2.0, 3.54]),
+      'Bottles along the back bar, most of them half full.',
+      [2.65, 0, 1.38],
+      2.3,
+    )
+    add(
+      'mb.till',
+      bar.props.till,
+      proxy('mb.till', [0.72, 0.5, 0.5], [2.86, 1.36, 2.18]),
+      BAR_TILL_LOOK,
+      [2.65, 0, 1.38],
+      1.5,
+    )
+    add(
+      'mb.window',
+      bar.props.window,
+      proxy('mb.window', [2.2, 1.44, 0.26], [-3.7, 1.95, 3.6]),
+      'The front window. Fitzroy Street is quiet before lunch.',
+      [-3.65, 0, 1.45],
+      2.35,
+    )
+    add(
+      'mb.booth',
+      bar.props.booth,
+      proxy('mb.booth', [2.1, 1.3, 1.76], [-3.7, 1.0, 2.74]),
+      BAR_BOOTH_LOOK,
+      [-3.65, 0, 1.4],
+      1.75,
+    )
+    add(
+      'mb.jukebox',
+      bar.props.jukebox,
+      proxy('mb.jukebox', [0.9, 1.56, 0.62], [4.38, 0.8, 3.08]),
+      'A Wurlitzer jukebox, lit up and humming to itself.',
+      [4.55, 0, 2.3],
+      1.45,
+    )
+    add(
+      'mb.photos',
+      bar.props.photos,
+      proxy('mb.photos', [1.1, 1.05, 0.24], [-1.82, 2.0, 3.6]),
+      "Framed photos of Mahoney's football teams, 1974 to 1989.",
+      [-1.85, 0, 1.45],
+      2.3,
+    )
+    add(
+      'mb.dartboard',
+      bar.props.dartboard,
+      proxy('mb.dartboard', [0.26, 0.95, 1.0], [-5.24, 1.88, 0.7]),
+      'A dartboard on the side wall. The chalk score is half rubbed out.',
+      [-4.5, 0, 0.7],
+      1.35,
+    )
+  }
+
+  private setDescription(id: string, text: string): void {
+    const entry = this.registry.get(id)
+    if (entry !== undefined) {
+      entry.description = text
+    }
   }
 
   private setStage(stage: 0 | 1 | 2): void {
@@ -898,7 +1076,7 @@ export class Chapter2Opening {
     if (entry === null || this.state !== 'inRange') {
       return null
     }
-    if (entry.id === 'ps.moretti') {
+    if (entry.id === 'ps.moretti' || entry.id === 'mb.moretti' || entry.id === 'mb.barman') {
       return 'Talk'
     }
     if (this.phase === 'opening' && entry.id === 'ps.terminal' && this.stageValue < 2) {
@@ -925,6 +1103,20 @@ export class Chapter2Opening {
     const entry = this.selected
     const label = this.currentActionLabel()
     if (entry === null || this.state !== 'inRange' || label === null) {
+      return
+    }
+    if (entry.id === 'mb.barman' && label === 'Talk') {
+      this.startPending(
+        this.barmanTalked ? CHAPTER2_BAR_BARMAN_WRAP : CHAPTER2_BAR_BARMAN_TALK,
+        this.barmanTalked ? 'barmanWrap' : 'barmanTalk',
+      )
+      return
+    }
+    if (entry.id === 'mb.moretti' && label === 'Talk') {
+      this.startPending(
+        this.barmanTalked ? CHAPTER2_BAR_MORETTI_WRAP : CHAPTER2_BAR_MORETTI_WAIT,
+        this.barmanTalked ? 'barMorettiWrap' : 'barMorettiWait',
+      )
       return
     }
     if (entry.id === 'ps.moretti' && label === 'Talk') {
@@ -1052,15 +1244,7 @@ export class Chapter2Opening {
 
   // --- Next morning ---
 
-  private beginMorningTransition(): void {
-    if (this.phase !== 'opening' || this.transitioning) {
-      return
-    }
-    this.transitioning = true
-    this.player.stop()
-    this.cancelSelection()
-    this.deps.controls.setWorldHidden(true)
-    this.syncAction()
+  private playFadeThrough(apply: () => void): void {
     this.fadeTimeline?.kill()
     gsap.killTweensOf(this.fadeEl)
     this.fadeEl.classList.add('is-out')
@@ -1076,9 +1260,7 @@ export class Chapter2Opening {
         autoAlpha: 1,
         duration: hold,
         ease: 'none',
-        onComplete: () => {
-          this.applyMorningScene()
-        },
+        onComplete: apply,
       })
       .to(this.fadeEl, {
         autoAlpha: 0,
@@ -1090,6 +1272,30 @@ export class Chapter2Opening {
           this.fadeTimeline = undefined
         },
       })
+  }
+
+  private beginMorningTransition(): void {
+    if (this.phase !== 'opening' || this.transitioning) {
+      return
+    }
+    this.transitioning = true
+    this.player.stop()
+    this.cancelSelection()
+    this.deps.controls.setWorldHidden(true)
+    this.syncAction()
+    this.playFadeThrough(() => this.applyMorningScene())
+  }
+
+  private beginBarTransition(): void {
+    if (this.phase !== 'morning' || this.transitioning) {
+      return
+    }
+    this.transitioning = true
+    this.player.stop()
+    this.cancelSelection()
+    this.deps.controls.setWorldHidden(true)
+    this.syncAction()
+    this.playFadeThrough(() => this.applyBarScene())
   }
 
   /** Swap the squad room to the next morning and open on Moretti's file. */
@@ -1108,17 +1314,11 @@ export class Chapter2Opening {
     this.lookId = null
     this.route = []
     this.state = 'idle'
-    const setDescription = (id: string, text: string): void => {
-      const entry = this.registry.get(id)
-      if (entry !== undefined) {
-        entry.description = text
-      }
-    }
-    setDescription('ps.terminal', TERMINAL_LOOK_MORNING)
-    setDescription('ps.complaint', COMPLAINT_LOOK)
-    setDescription('ps.printer', 'A dot matrix printer, warm from the overnight run.')
-    setDescription('ps.window', 'A sash window. Grey morning over Fitzroy Street.')
-    setDescription('ps.clock', 'A station clock. Ten past seven.')
+    this.setDescription('ps.terminal', TERMINAL_LOOK_MORNING)
+    this.setDescription('ps.complaint', COMPLAINT_LOOK)
+    this.setDescription('ps.printer', 'A dot matrix printer, warm from the overnight run.')
+    this.setDescription('ps.window', 'A sash window. Grey morning over Fitzroy Street.')
+    this.setDescription('ps.clock', 'A station clock. Ten past seven.')
     const complaint = this.registry.get('ps.complaint')
     if (complaint !== undefined) {
       complaint.active = true
@@ -1137,6 +1337,76 @@ export class Chapter2Opening {
     this.hemiLight.color.setHex(0xedf4f8)
     this.hemiLight.groundColor.setHex(0x736e5c)
     this.hemiLight.intensity = 0.98
+  }
+
+  /** Swap the squad room for Mahoney's Bar and open on the arrival talk. */
+  private applyBarScene(): void {
+    this.phase = 'bar'
+    this.transitioning = false
+    if (this.bar === null) {
+      this.bar = buildMahoneysBar()
+    }
+    const bar = this.bar
+    this.scene.remove(this.station.group)
+    this.scene.add(bar.group)
+    const morettiSolid = new THREE.Box3(
+      new THREE.Vector3(BAR_MORETTI_POSITION.x - 0.28, 0, BAR_MORETTI_POSITION.z - 0.28),
+      new THREE.Vector3(BAR_MORETTI_POSITION.x + 0.28, 1.82, BAR_MORETTI_POSITION.z + 0.28),
+    )
+    this.solver = new BoxCollisionSolver([...bar.solids, morettiSolid], bar.floors)
+    this.player.setSolver(this.solver)
+    this.locationEl.innerHTML = BAR_CAPTION
+    this.applyBarLights()
+    this.background.setHex(0x2b1d15)
+    this.renderer.toneMappingExposure = 1.04
+    // On portrait screens the bar needs a wider shot than the squad room so
+    // the door, jukebox, booths and dartboard all stay in frame.
+    if (window.innerWidth / window.innerHeight < 1) {
+      this.iso.zoomBy(1 / 1.28)
+    }
+    this.player.stop()
+    this.player.spawn(bar.spawn.x, bar.spawn.y, bar.spawn.z, bar.spawnYaw)
+    this.moretti.facing = BAR_MORETTI_FACING
+    this.moretti.setPosition(BAR_MORETTI_POSITION.x, BAR_MORETTI_POSITION.y, BAR_MORETTI_POSITION.z)
+    this.barman.facing = BAR_BARMAN_FACING
+    this.barman.setPosition(BAR_BARMAN_POSITION.x, BAR_BARMAN_POSITION.y, BAR_BARMAN_POSITION.z)
+    this.barman.root.visible = true
+    this.selected = null
+    this.lookId = null
+    this.route = []
+    this.state = 'idle'
+    this.registry.clear()
+    this.registerBarInteractables()
+    this.startPending(CHAPTER2_BAR_INTRO, 'barIntro')
+    this.syncAction()
+  }
+
+  private applyBarLights(): void {
+    this.keyLight.color.setHex(0xffe8c4)
+    this.keyLight.intensity = 2.9
+    this.keyLight.position.set(-4.5, 7.6, -4.0)
+    this.fillLight.color.setHex(0xffc890)
+    this.fillLight.intensity = 0.85
+    this.fillLight.position.set(4.5, 3.2, -4.5)
+    this.ambientLight.color.setHex(0xd8b088)
+    this.ambientLight.intensity = 0.78
+    this.hemiLight.color.setHex(0xffe6c0)
+    this.hemiLight.groundColor.setHex(0x3d2a1c)
+    this.hemiLight.intensity = 0.72
+  }
+
+  /** The barman has named Mark and the Paradise Lodge. Update the props. */
+  private finishBarmanTalk(): void {
+    if (this.barmanTalked) {
+      return
+    }
+    this.barmanTalked = true
+    this.setDescription('mb.barman', BARMAN_LOOK_TALKED)
+    this.setDescription('mb.booth', BAR_BOOTH_LOOK_TALKED)
+    this.setDescription('mb.till', BAR_TILL_LOOK_TALKED)
+    if (this.lookId !== null) {
+      emit('look:enter', { objectId: this.lookId })
+    }
   }
 
   private readonly handleResize = (): void => {
