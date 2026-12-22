@@ -99,6 +99,8 @@ interface ThreeGameTestHooks {
   skipTitleCard(): void;
   /** Settle the opening title card immediately. */
   settleTitleCard(): void;
+  /** Jump to the wide dollhouse view, or back to following Miller. */
+  setCameraView(view: 'overview' | 'follow'): void;
   /** Skip the ending fade and mount the Chapter 2 opening. */
   startChapter2(): void;
 }

@@ -435,6 +435,41 @@ body {
   display: none;
 }
 
+.move-stick {
+  position: absolute;
+  left: calc(18px + env(safe-area-inset-left));
+  bottom: calc(118px + env(safe-area-inset-bottom));
+  display: none;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+  border: 2px solid rgba(246, 241, 223, 0.55);
+  border-radius: 50%;
+  background: rgba(17, 19, 18, 0.28);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 6;
+}
+
+.hud.is-touch .move-stick:not([hidden]) {
+  display: grid;
+}
+
+.hud.is-chapter2 .move-stick {
+  display: none !important;
+}
+
+.move-knob {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgba(246, 241, 223, 0.88);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
 .zoom-button {
   display: grid;
   place-items: center;

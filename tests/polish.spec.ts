@@ -11,6 +11,7 @@ type Win = Window & {
     setReducedMotion?: (enabled: boolean) => void
     hideDebugUi?: (hidden: boolean) => void
     skipTitleCard?: () => void
+    setCameraView?: (view: 'overview' | 'follow') => void
     settleTitleCard?: () => void
   }
   __audioContextCount?: number
@@ -23,6 +24,8 @@ const CLOCK_START = new Date('2026-01-01T00:00:00Z')
 
 async function skipTitleCard(page: Page): Promise<void> {
   await page.evaluate(() => (window as Win).__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.())
+  // These tests click projected world points, so they run in the wide view.
+  await page.evaluate(() => (window as Win).__THREE_GAME_TEST_HOOKS__?.setCameraView?.('overview'))
   await expect(page.locator('.title-card')).toHaveCount(0)
 }
 
@@ -53,6 +56,8 @@ async function bootClock(page: Page, reducedMotion: 'reduce' | 'no-preference'):
     g.loop.stop()
     g.renderer.render = () => {}
     win.__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.()
+    // These tests click projected world points, so they run in the wide view.
+    win.__THREE_GAME_TEST_HOOKS__?.setCameraView?.('overview')
     document.querySelectorAll('.title-card').forEach((el) => el.remove())
   })
   // Pause just ahead of the current fake time; a large jump would distort
@@ -391,6 +396,8 @@ test('sound control works from the keyboard and remembers mute and volume', asyn
   await expect(page.locator('#game-canvas')).toBeVisible()
   await page.waitForFunction(() => ((window as Win).__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
   await page.evaluate(() => (window as Win).__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.())
+  // These tests click projected world points, so they run in the wide view.
+  await page.evaluate(() => (window as Win).__THREE_GAME_TEST_HOOKS__?.setCameraView?.('overview'))
   await stopGame(page)
   const restored = await read()
   expect(restored).toMatchObject({
@@ -763,6 +770,8 @@ test('reduced motion removes translation and scaling, and shortens title + endin
     g.titleCard = new mod.TitleCard(host)
     const beforeSkip = document.querySelectorAll('#polish-title-host .title-card').length
     win.__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.()
+    // These tests click projected world points, so they run in the wide view.
+    win.__THREE_GAME_TEST_HOOKS__?.setCameraView?.('overview')
     const afterSkip = document.querySelectorAll('#polish-title-host .title-card').length
     return { beforeSettle, afterSettle, beforeSkip, afterSkip }
   })
@@ -1061,6 +1070,8 @@ test('live diagnostics and deterministic test hooks', async ({ page }) => {
     hideDebugUi: 'function',
     skipTitleCard: 'function',
     settleTitleCard: 'function',
+    setCameraView: 'function',
+    startChapter2: 'function',
   })
 
   const initial = await page.evaluate(() => (window as Win).__THREE_GAME_DIAGNOSTICS__)

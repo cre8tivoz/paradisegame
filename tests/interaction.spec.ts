@@ -40,6 +40,8 @@ async function boot(page: Page): Promise<void> {
     () => ((window as WindowWithExtras).__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10,
   )
   await page.evaluate(() => (window as WindowWithExtras).__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.())
+  // These tests click projected world points, so they run in the wide view.
+  await page.evaluate(() => (window as WindowWithExtras).__THREE_GAME_TEST_HOOKS__?.setCameraView?.('overview'))
   await expect(page.locator('.title-card')).toHaveCount(0)
 }
 

@@ -614,6 +614,8 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   await expect(page.locator('#game-canvas')).toBeVisible()
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.())
+  // These tests click projected world points, so they run in the wide view.
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setCameraView?.('overview'))
   await expect(page.locator('.title-card')).toHaveCount(0)
   await stopAndPrepare(page)
   await installEventLog(page)
@@ -1910,6 +1912,8 @@ test('Scene 1: blocked storage still finishes the scene', async ({ page }) => {
   await expect(page.locator('#game-canvas')).toBeVisible()
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.())
+  // These tests click projected world points, so they run in the wide view.
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setCameraView?.('overview'))
   await expect(page.locator('.title-card')).toHaveCount(0)
   await stopAndPrepare(page)
   expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBeNull()

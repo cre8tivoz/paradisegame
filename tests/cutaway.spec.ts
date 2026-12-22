@@ -257,6 +257,8 @@ test.describe('Cutaway system', () => {
     await page.goto('/')
     await expect(page.locator('#game-canvas')).toBeVisible()
     await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
+    // The dollhouse rules below belong to the wide view. freeroam.spec.ts covers the follow camera.
+    await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setCameraView('overview'))
   })
 
   test('ceilings always hidden at start', async ({ page }) => {

@@ -47,7 +47,7 @@ async function sampleCanvas(page: import('@playwright/test').Page): Promise<Canv
 type WindowWithLodge = Window & {
   __lodge?: { project: (x: number, y: number, z: number) => { x: number; y: number } };
   __GAME__?: any;
-  __THREE_GAME_TEST_HOOKS__?: { skipTitleCard?: () => void };
+  __THREE_GAME_TEST_HOOKS__?: { skipTitleCard?: () => void; setCameraView?: (view: 'overview' | 'follow') => void };
 };
 
 /** Project a floor target and find a clear canvas pixel the game picks as floor. */
@@ -116,6 +116,8 @@ test('renders a nonblank interactive game canvas', async ({ page }, testInfo) =>
   await page.waitForFunction(() => Boolean((window as WindowWithLodge).__lodge));
   // The opening title card is removed before a screenshot sample is taken.
   await page.evaluate(() => (window as WindowWithLodge).__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.());
+  // These tests click projected world points, so they run in the wide view.
+  await page.evaluate(() => (window as WindowWithLodge).__THREE_GAME_TEST_HOOKS__?.setCameraView?.('overview'));
   await expect(page.locator('.title-card')).toHaveCount(0);
 
   const sample = await sampleCanvas(page);

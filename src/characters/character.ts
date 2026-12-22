@@ -1,0 +1,317 @@
+import {
+  CanvasTexture,
+  Group,
+  MathUtils,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  PlaneGeometry,
+  Vector3,
+  type Object3D,
+} from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
+import { approach } from '../core/loop.ts'
+import type { Actor } from './actor.ts'
+
+/**
+ * A rigged 3D person.
+ *
+ * Models come from scripts/characters. There are no recorded animations: the
+ * walk, run, idle and crouch are worked out each frame. Feet are planted with
+ * leg IK, so a planted foot stays where it is on the floor at any speed.
+ */
+
+export type CharacterId = 'miller' | 'crystal'
+
+const models = new Map<CharacterId, Promise<Group>>()
+const ready = new Map<CharacterId, Group>()
+
+/** Fetch a model once. Safe to call again. */
+export function loadCharacter(id: CharacterId): Promise<Group> {
+  const existing = models.get(id)
+  if (existing !== undefined) return existing
+  const pending = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${id}.glb`).then(({ scene }) => {
+    scene.traverse((object) => {
+      const mesh = object as Mesh
+      if (!mesh.isMesh) return
+      mesh.castShadow = !SMALL_PARTS.has(mesh.name)
+      mesh.receiveShadow = true
+      // Bones move the mesh well outside its resting bounds.
+      mesh.frustumCulled = false
+      if (mesh.material instanceof MeshStandardMaterial) mesh.material.envMapIntensity = 0.9
+    })
+    ready.set(id, scene)
+    return scene
+  })
+  models.set(id, pending)
+  return pending
+}
+
+/** Too small to throw a visible shadow of their own. */
+const SMALL_PARTS = new Set(['eyes', 'brows', 'buckle', 'tie', 'belt', 'collar'])
+
+/** A fresh copy of a loaded model. Geometry and materials are shared. */
+export function characterModel(id: CharacterId): Object3D {
+  const source = ready.get(id)
+  if (source === undefined) throw new Error(`Character "${id}" is not loaded`)
+  return cloneSkinned(source)
+}
+
+/** Arms are sculpted 38 degrees out from the body. */
+const REST_ARM = MathUtils.degToRad(38)
+const HANG_ARM = MathUtils.degToRad(8)
+
+type Side = 'L' | 'R'
+
+interface Leg {
+  readonly sign: 1 | -1
+  readonly offset: number
+  readonly thigh: Object3D
+  readonly shin: Object3D
+  readonly foot: Object3D
+  readonly toe: Object3D
+}
+
+interface Arm {
+  readonly sign: 1 | -1
+  readonly upper: Object3D
+  readonly fore: Object3D
+  readonly hand: Object3D
+  readonly bendAxis: Vector3
+}
+
+let contactMaterial: MeshBasicMaterial | undefined
+function contactShadow(): Mesh {
+  if (contactMaterial === undefined) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 64
+    const ctx = canvas.getContext('2d')
+    if (ctx !== null) {
+      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 32)
+      g.addColorStop(0, 'rgba(0,0,0,0.5)')
+      g.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, 64, 64)
+    }
+    contactMaterial = new MeshBasicMaterial({ map: new CanvasTexture(canvas), transparent: true, depthWrite: false })
+  }
+  const mesh = new Mesh(new PlaneGeometry(0.85, 0.85), contactMaterial)
+  mesh.rotation.x = -Math.PI / 2
+  mesh.position.y = 0.022
+  return mesh
+}
+
+export class Character implements Actor {
+  readonly root = new Group()
+  facing = 0
+  /** 0 stands, 1 is down on the haunches. Eased. */
+  crouch = 0
+  /** 0 to 1, how far the right hand reaches out in front. Eased. */
+  reach = 0
+
+  private readonly body = new Group()
+  private readonly hips: Object3D
+  private readonly spine: Object3D
+  private readonly chest: Object3D
+  private readonly neck: Object3D
+  private readonly head: Object3D
+  private readonly legs: readonly Leg[]
+  private readonly arms: readonly Arm[]
+  private readonly hipY: number
+  private readonly thighLength: number
+  private readonly shinLength: number
+  private readonly ankleY: number
+  private readonly scale: number
+
+  private phase = 0
+  private time = 0
+  private move = 0
+  private pace = 0
+  private yaw = 0
+  private turn = 0
+  private crouchNow = 0
+  private reachNow = 0
+  private placed = false
+  private stepOffset = 0
+
+  static async create(id: CharacterId, scale = 1): Promise<Character> {
+    await loadCharacter(id)
+    return new Character(characterModel(id), id, scale)
+  }
+
+  private constructor(model: Object3D, id: string, scale: number) {
+    const bone = (name: string): Object3D => {
+      const found = model.getObjectByName(name)
+      if (found === undefined) throw new Error(`Character "${id}" has no bone "${name}"`)
+      return found
+    }
+    this.scale = scale
+    this.root.name = id
+    this.body.scale.setScalar(scale)
+    this.body.add(model)
+    this.root.add(this.body, contactShadow())
+    this.hips = bone('hips')
+    this.spine = bone('spine')
+    this.chest = bone('chest')
+    this.neck = bone('neck')
+    this.head = bone('head')
+    const leg = (side: Side, sign: 1 | -1, offset: number): Leg => ({
+      sign,
+      offset,
+      thigh: bone(`thigh${side}`),
+      shin: bone(`shin${side}`),
+      foot: bone(`foot${side}`),
+      toe: bone(`toe${side}`),
+    })
+    this.legs = [leg('L', 1, 0), leg('R', -1, 0.5)]
+    const arm = (side: Side, sign: 1 | -1): Arm => ({
+      sign,
+      upper: bone(`upperArm${side}`),
+      fore: bone(`foreArm${side}`),
+      hand: bone(`hand${side}`),
+      // Swings the forearm forward, whichever way the arm was sculpted.
+      bendAxis: new Vector3(-Math.cos(REST_ARM), -sign * Math.sin(REST_ARM), 0),
+    })
+    this.arms = [arm('L', 1), arm('R', -1)]
+    const first = this.legs[0]!
+    this.hipY = this.hips.position.y
+    this.thighLength = first.shin.position.length()
+    this.shinLength = first.foot.position.length()
+    this.ankleY = this.hipY + first.thigh.position.y + first.shin.position.y + first.foot.position.y
+    this.pose()
+  }
+
+  setPosition(x: number, y: number, z: number): void {
+    const p = this.root.position
+    if (!this.placed || Math.hypot(x - p.x, z - p.z) > 1 || Math.abs(y - p.y) > 0.6) {
+      // Placed or teleported: no easing from the old spot.
+      this.placed = true
+      this.stepOffset = 0
+      this.yaw = this.facing
+    } else {
+      // Stairs lift the feet a tread at a time. The body follows smoothly.
+      this.stepOffset = MathUtils.clamp(this.stepOffset + p.y - y, -0.35, 0.35)
+    }
+    p.set(x, y, z)
+  }
+
+  update(): void {
+    // Nothing to do with the camera: this one has a back.
+  }
+
+  animate(delta: number, speed: number): void {
+    this.time += delta
+    this.move = approach(this.move, speed > 0.15 ? 1 : 0, 11, delta)
+    this.pace = approach(this.pace, MathUtils.clamp((speed - 2.4) / 1.8, 0, 1), 8, delta)
+    this.crouchNow = approach(this.crouchNow, this.crouch, 7, delta)
+    this.reachNow = approach(this.reachNow, this.reach, 7, delta)
+    this.stepOffset = approach(this.stepOffset, 0, 11, delta)
+    const cycle = MathUtils.lerp(1.5, 2.5, this.pace) * this.scale
+    this.phase = (this.phase + (speed * delta) / cycle) % 1
+
+    let gap = (this.facing - this.yaw) % (Math.PI * 2)
+    if (gap > Math.PI) gap -= Math.PI * 2
+    if (gap < -Math.PI) gap += Math.PI * 2
+    const turned = gap * (1 - Math.exp(-12 * delta))
+    this.yaw += turned
+    this.turn = approach(this.turn, delta > 0 ? MathUtils.clamp(turned / delta, -5, 5) : 0, 8, delta)
+    this.pose()
+  }
+
+  private pose(): void {
+    const { move, pace, time } = this
+    const still = 1 - move
+    const crouch = this.crouchNow
+    const wave = this.phase * Math.PI * 2
+    this.body.rotation.y = this.yaw
+    this.body.position.y = this.stepOffset
+
+    // Pelvis: dips at each heel strike, sways over the planted foot.
+    const dip = MathUtils.lerp(0.04, 0.075, pace)
+    const bob = MathUtils.lerp(0.018, 0.045, pace)
+    const breathe = Math.sin(time * 1.55)
+    this.hips.position.set(
+      move * Math.sin(wave) * -0.017 + still * Math.sin(time * 0.6) * 0.007,
+      this.hipY - 0.008 - move * (dip + bob * Math.cos(wave * 2 + 0.5)) - crouch * 0.4,
+      -crouch * 0.1,
+    )
+    const twist = move * Math.sin(wave) * MathUtils.lerp(0.1, 0.17, pace)
+    this.hips.rotation.set(0, -twist, 0)
+
+    // Upper body: counter-twists, leans into speed, turns and crouches.
+    const lean = move * MathUtils.lerp(0.045, 0.2, pace) + crouch * 0.62
+    this.spine.rotation.set(lean * 0.55, twist * 0.9, -this.turn * 0.018 * move)
+    this.chest.rotation.set(lean * 0.45 + still * breathe * 0.011, twist * 0.85, -this.turn * 0.014 * move)
+    this.neck.rotation.set(-lean * 0.3, -twist * 0.3 + this.turn * 0.03, 0)
+    this.head.rotation.set(-lean * 0.32 + still * Math.sin(time * 0.83) * 0.018, still * Math.sin(time * 0.41) * 0.07 - twist * 0.3, 0)
+
+    for (const leg of this.legs) this.poseLeg(leg)
+    for (const arm of this.arms) this.poseArm(arm, wave, breathe)
+  }
+
+  private poseLeg(leg: Leg): void {
+    const { move, pace } = this
+    const p = (this.phase + leg.offset) % 1
+    const planted = MathUtils.lerp(0.62, 0.4, pace)
+    const cycle = MathUtils.lerp(1.5, 2.5, pace)
+    const half = (planted * cycle) / 2
+    let z: number
+    let lift: number
+    let pitch: number
+    if (p < planted) {
+      // On the ground, travelling back at exactly walking speed.
+      const t = p / planted
+      z = half * (1 - 2 * t)
+      const heelOff = MathUtils.smoothstep(t, 0.6, 1)
+      lift = heelOff * MathUtils.lerp(0.095, 0.13, pace)
+      pitch = -0.32 * (1 - MathUtils.smoothstep(t, 0, 0.16)) * (1 - pace * 0.7) + heelOff * 0.85
+    } else {
+      const t = (p - planted) / (1 - planted)
+      const ease = t * t * (3 - 2 * t)
+      z = half * (2 * ease - 1)
+      const arc = Math.sin(Math.PI * Math.min(1, t * 1.05))
+      lift = MathUtils.lerp(0.095, 0.13, pace) * (1 - t) ** 2 + arc * MathUtils.lerp(0.075, 0.27, pace)
+      pitch = MathUtils.lerp(0.85, -0.32 * (1 - pace * 0.7), MathUtils.smoothstep(t, 0, 0.75))
+    }
+    const c = this.crouchNow
+    const idleZ = leg.sign * 0.03 + leg.sign * c * 0.17
+    const backFoot = leg.sign < 0 ? c : 0
+    z = MathUtils.lerp(idleZ, z * 0.98, move)
+    lift = MathUtils.lerp(backFoot * 0.075, lift, move)
+    pitch = MathUtils.lerp(backFoot * 0.6, pitch, move)
+
+    // Two-bone leg in the side plane.
+    const hipY = this.hips.position.y + leg.thigh.position.y
+    const dy = hipY - (this.ankleY + lift)
+    const dz = z - this.hips.position.z
+    const a = this.thighLength
+    const b = this.shinLength
+    const reach = MathUtils.clamp(Math.hypot(dy, dz), 0.25, a + b - 0.0015)
+    const toFoot = Math.atan2(dz, dy)
+    const atHip = Math.acos(MathUtils.clamp((a * a + reach * reach - b * b) / (2 * a * reach), -1, 1))
+    const atKnee = Math.acos(MathUtils.clamp((a * a + b * b - reach * reach) / (2 * a * b), -1, 1))
+    const thigh = -(toFoot + atHip)
+    const shin = Math.PI - atKnee
+    const splay = leg.sign * (0.03 * (1 - move) + c * 0.2)
+    leg.thigh.rotation.set(thigh, -this.hips.rotation.y + splay, leg.sign * (0.025 * (1 - move) + c * 0.06))
+    leg.shin.rotation.set(shin, 0, 0)
+    leg.foot.rotation.set(pitch - thigh - shin, 0, 0)
+    leg.toe.rotation.set(-Math.max(0, pitch) * 0.75, 0, 0)
+  }
+
+  private poseArm(arm: Arm, wave: number, breathe: number): void {
+    const { move, pace } = this
+    const swing = Math.sin(wave + (arm.sign > 0 ? 0 : Math.PI)) * move
+    const reach = arm.sign < 0 ? this.reachNow : 0
+    const c = this.crouchNow
+    const forward =
+      -0.04 + swing * MathUtils.lerp(0.42, 0.72, pace) - c * (arm.sign > 0 ? 1 : 0.35) - reach * 0.95
+    const out = HANG_ARM + (1 - move) * breathe * 0.006 + pace * 0.07 + c * 0.1 - reach * 0.12
+    arm.upper.rotation.set(forward, 0, -arm.sign * (REST_ARM - out))
+    const bend =
+      0.16 + move * (0.14 - swing * 0.16) + pace * 1.15 + c * (arm.sign > 0 ? 0.4 : 0.35) + reach * 0.25
+    arm.fore.quaternion.setFromAxisAngle(arm.bendAxis, bend)
+    arm.hand.quaternion.setFromAxisAngle(arm.bendAxis, 0.08 + pace * 0.1 - reach * 0.2)
+  }
+}

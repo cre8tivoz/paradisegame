@@ -1,13 +1,15 @@
 import './styles.css'
 import { Game } from './game/Game.ts'
 import { Billboard } from './sprites/billboard.ts'
+import { Character, loadCharacter } from './characters/character.ts'
 import { Player } from './player/player.ts'
 
 async function boot(): Promise<void> {
   const [miller, rosie, moretti] = await Promise.all([
-    Billboard.create('miller', { height: 1.85, scale: 1 }),
+    Character.create('miller'),
     Billboard.create('rosie', { height: 1.75, scale: 1 }),
     Billboard.create('moretti', { height: 1.82, scale: 1 }),
+    loadCharacter('crystal'),
   ])
   const player = new Player(miller)
   const game = new Game(player, rosie, moretti)
@@ -17,6 +19,7 @@ async function boot(): Promise<void> {
   }
   // Full deterministic hook set for templates, baselines and focus tests.
   game.installTestHooks()
+  if (new URLSearchParams(window.location.search).get('start') === '1a') game.startInRoom1A()
   // Expose for Playwright test inspection
   ;(window as unknown as { __GAME__?: any }).__GAME__ = game
   ;(window as unknown as { __GAME_SCENE__?: any }).__GAME_SCENE__ = game['scene']

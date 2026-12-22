@@ -123,11 +123,14 @@ export class ActionControls {
   refreshHint(): void {
     const touch = this.isCoarsePointer
     this.hudRoot.classList.toggle('is-touch', touch)
-    this.hint.textContent = touch
-      ? 'Tap floor to move · Tap a thing to look · Drag to orbit · Pinch to zoom · Tap the action button'
-      : this.chapterMode
-        ? 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · E act'
-        : 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · E act · N notebook'
+    // Chapter 2 still walks by clicking only.
+    this.hint.textContent = this.chapterMode
+      ? touch
+        ? 'Tap floor to move · Tap a thing to look · Drag to orbit · Pinch to zoom · Tap the action button'
+        : 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · E act'
+      : touch
+        ? 'Tap or use the stick to walk · Drag to look around · Pinch to zoom · Tap the action button'
+        : 'WASD or click to walk · Shift to run · Drag to look around · Scroll to zoom · E act · N notebook'
   }
 
   private makeZoomButton(

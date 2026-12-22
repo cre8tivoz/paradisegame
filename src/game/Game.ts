@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { Loop } from '../core/loop.ts'
-import { IsoCamera } from '../systems/iso-camera.ts'
+import { IsoCamera, LODGE_OVERVIEW } from '../systems/iso-camera.ts'
 import { Cutaway } from '../systems/cutaway.ts'
 import { buildLodge, type Lodge } from '../world/lodge.ts'
 import { buildRoom1A } from '../world/room1a.ts'
@@ -15,6 +15,9 @@ import { Chapter2Opening } from '../chapter2/Chapter2Opening.ts'
 import { EXTERIOR } from '../materials/palette.ts'
 import { PLAYER } from '../core/config.ts'
 import { emit, on } from '../core/events.ts'
+import { MoveInput } from '../core/MoveInput.ts'
+import { Daylight } from '../world/daylight.ts'
+import { Character } from '../characters/character.ts'
 import { SceneManager } from '../core/scene.ts'
 import { CaseFile } from '../case/casefile.ts'
 import { GateTracker } from '../case/gates.ts'
@@ -206,6 +209,9 @@ export class Game {
   private readonly moretti: MorettiSprite
   private readonly loop: Loop
   private readonly pointer: PointerControl
+  private readonly move: MoveInput
+  private readonly daylight: Daylight
+  private readonly room1a: Room1A
   private readonly raycaster = new THREE.Raycaster()
   private readonly unsubscribes: Array<() => void> = []
   private readonly tmpVec = new THREE.Vector3()
@@ -214,6 +220,10 @@ export class Game {
   private readonly tmpBox = new THREE.Box3()
 
   private selected: Interactable | null = null
+  /** What the camera is held on after Miller examines something. */
+  private closeUp: Interactable | null = null
+  private readonly overviewTarget = new THREE.Vector3()
+  private readonly moveDir = new THREE.Vector2()
   private lookId: string | null = null
   private interactionState: InteractionState = 'idle'
   private routeQueue: RoutePoint[] = []
@@ -335,25 +345,12 @@ export class Game {
     document.body.appendChild(this.renderer.domElement)
 
     this.scene.background = new THREE.Color(EXTERIOR.sky)
-
-    const sun = new THREE.DirectionalLight(0xfff2dd, 2.4)
-    sun.position.set(6, 9, -4)
-    sun.castShadow = true
-    sun.shadow.mapSize.set(1024, 1024)
-    sun.shadow.camera.left = -14
-    sun.shadow.camera.right = 14
-    sun.shadow.camera.top = 14
-    sun.shadow.camera.bottom = -14
-    this.scene.add(sun)
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.35))
-    this.scene.add(new THREE.HemisphereLight(0xfff4e0, 0x6e6255, 0.5))
+    this.daylight = new Daylight(this.renderer, this.scene)
 
     const aspect = window.innerWidth / window.innerHeight
-    // Pull back on narrow portrait screens so the whole room stays clickable.
-    const distance = Math.min(42, 26 * Math.max(1, 0.72 / aspect))
+    // Stand a little further back on narrow portrait screens.
+    const distance = 4.4 * Math.min(1.35, Math.max(1, 0.72 / aspect))
     this.iso = new IsoCamera(aspect, { distance })
-    this.iso.setTarget(0, 0, 4)
-    this.iso.apply()
 
     // === World ===
 
@@ -362,8 +359,9 @@ export class Game {
     const verandah = buildVerandah()
     const yard = buildYard()
     this.lodge = lodge
+    this.room1a = room1a
     this.verandahRoof = verandah.props.roof
-    // The verandah roof would cover Room 1A and the deck from the dollhouse
+    // In the overview the verandah roof would cover Room 1A and the deck from the dollhouse
     // camera, and the upper-floor verandah covers the ground floor from the
     // street side. Cutaway handles the rest of the first floor.
     this.verandahRoof.visible = false
@@ -390,6 +388,7 @@ export class Game {
     // Cutaway applies initial storey culling and wall visibility here, after
     // every world group and hit proxy is attached.
     this.cutaway = new Cutaway(this.iso.camera, worldGroup)
+    this.scene.add(this.cutaway.shadowCasters)
 
     this.player = player
     this.player.setSolver(this.solver)
@@ -435,6 +434,8 @@ export class Game {
         }
       },
     })
+
+    this.move = new MoveInput(this.hudRoot)
 
     this.caseFile.clear()
     this.gateTracker = new GateTracker(this.caseFile)
@@ -916,6 +917,163 @@ export class Game {
     )
   }
 
+  // === Free movement ===
+
+  /** Read the keyboard and thumbstick, and steer Miller relative to the camera. */
+  private updateMovement(): number {
+    const blocked = this.isWorldBlocked()
+    const input = this.move.read()
+    this.move.setHidden(this.sceneEnded || this.runner.isActive || this.notebook.isOpen)
+    if (blocked || input.lengthSq() === 0) {
+      this.player.drive(0, 0, 0)
+      if (this.player.isDriven) this.selectNearest()
+      return 0
+    }
+    if (!this.player.isDriven && this.interactionState !== 'idle') {
+      // Taking the controls drops any walk or selection made by clicking.
+      this.cancelSelection()
+      this.interactionState = 'idle'
+    }
+    this.closeUp = null
+    const yaw = this.iso.yaw
+    // The camera sits at `yaw` from Miller, so forward is directly away from it.
+    this.moveDir.set(
+      -Math.sin(yaw) * input.y + Math.cos(yaw) * input.x,
+      -Math.cos(yaw) * input.y - Math.sin(yaw) * input.x,
+    )
+    this.player.drive(this.moveDir.x, this.moveDir.y, this.move.running ? PLAYER.runSpeed : PLAYER.walkSpeed)
+    this.selectNearest()
+    return input.x
+  }
+
+  /** While walking freely, offer whatever is in reach and in front of Miller. */
+  private selectNearest(): void {
+    const p = this.player.position
+    let best: Interactable | null = null
+    let bestScore = Infinity
+    for (const proxy of this.registry.activeProxies(this.cutaway.currentStorey)) {
+      const entry = this.registry.fromProxy(proxy)
+      if (entry === undefined) continue
+      const distance = distanceToProxy(p, proxy)
+      if (distance > entry.range) continue
+      this.updateDynamicStand(entry)
+      if (Math.abs(p.y - entry.standPoint.y) >= 1) continue
+      this.tmpBox.setFromObject(proxy).getCenter(this.tmpVec2)
+      const dx = this.tmpVec2.x - p.x
+      const dz = this.tmpVec2.z - p.z
+      const away = Math.hypot(dx, dz)
+      const ahead = away < 0.05 ? 1 : (dx * Math.sin(this.player.facing) + dz * Math.cos(this.player.facing)) / away
+      if (ahead < 0.35) continue
+      // Stick with the current one unless another is clearly better.
+      const score = away * 0.6 + distance + (1 - ahead) * 1.6 - (entry === this.selected ? 0.25 : 0)
+      if (score < bestScore) {
+        bestScore = score
+        best = entry
+      }
+    }
+    if (best === null) {
+      if (this.selected !== null) this.cancelSelection()
+      return
+    }
+    if (best !== this.selected || this.interactionState !== 'inRange') {
+      this.selected = best
+      this.routeQueue = []
+      this.interactionState = 'inRange'
+      this.enterLook(best)
+      this.updateAction()
+    }
+  }
+
+  // === Camera ===
+
+  /** Heading from a flat character to the camera, so it is never seen edge-on. */
+  private yawFrom(position: THREE.Vector3): number {
+    const camera = this.iso.camera.position
+    return Math.atan2(camera.x - position.x, camera.z - position.z)
+  }
+
+  private updateCamera(delta: number, steer: number): void {
+    // Dragging the view lets go of a close-up.
+    if (this.iso.isDragging) this.closeUp = null
+    this.iso.setFocus(this.cameraFocus())
+    const p = this.player.position
+    // In the overview the lodge is the orbit pivot while Miller is on the
+    // street or in the front rooms, and it follows him up the stairs, out to
+    // the deck and yard. Narrow portrait screens hold the pivot closer to the
+    // house, so the hall stays on screen while he is beside the stairs.
+    const narrow = window.innerWidth / window.innerHeight < 0.8
+    this.overviewTarget.set(
+      Math.min(narrow ? 7 : 9, Math.max(-4, p.x)),
+      p.y * 0.5,
+      p.z < -12 ? p.z + 16 : Math.min(16, Math.max(4, p.z)),
+    )
+    this.iso.follow(p, this.overviewTarget, delta, steer)
+    this.iso.camera.updateMatrixWorld()
+
+    const overview = this.iso.overviewAmount > 0.5
+    this.cutaway.setMode(overview ? 'overview' : 'follow')
+    this.daylight.update(p, overview, this.cutaway.outdoors, delta)
+    if (overview) {
+      this.verandahRoof.visible = false
+      this.cutaway.update(p)
+    } else {
+      const upstairs = this.cutaway.currentStorey === 1
+      this.cutaway.follow(p, this.iso.isFocused ? this.iso.lookPoint : null, delta)
+      this.verandahRoof.visible = !upstairs || this.iso.camera.position.y < 6.2
+    }
+  }
+
+  /** What the camera should move in on, if anything. */
+  private cameraFocus(): { point: THREE.Vector3; heading: number; distance: number } | null {
+    const p = this.player.position
+    const speaker = this.activeDialogueGraph === null ? null : this.dialoguePartner()
+    if (speaker !== null) {
+      const dx = speaker.x - p.x
+      const dz = speaker.z - p.z
+      const gap = Math.hypot(dx, dz)
+      if (gap < 4) {
+        return {
+          point: new THREE.Vector3(p.x + dx * 0.55, p.y + 1.18, p.z + dz * 0.55),
+          heading: Math.atan2(dx, dz),
+          distance: 2.3 + gap * 0.55,
+        }
+      }
+      return null
+    }
+    const entry = this.examineEntry ?? this.closeUp
+    if (entry === null || entry.npc !== undefined) return null
+    const box = new THREE.Box3().setFromObject(entry.proxy)
+    const point = box.getCenter(new THREE.Vector3())
+    const size = box.getSize(new THREE.Vector3()).length()
+    return {
+      point,
+      heading: Math.atan2(point.x - p.x, point.z - p.z),
+      distance: THREE.MathUtils.clamp(size * 1.5, 1.5, 3.4),
+    }
+  }
+
+  private dialoguePartner(): THREE.Vector3 | null {
+    const id = this.activeDialogueGraph?.id ?? ''
+    if (id.startsWith('rosie')) return this.rosie.billboard.root.position
+    if (id.startsWith('moretti')) return this.moretti.position
+    return null
+  }
+
+  private poseMiller(): void {
+    const miller = this.player.billboard
+    if (!(miller instanceof Character)) return
+    const entry = this.examineEntry ?? this.closeUp
+    if (entry === null || entry.npc !== undefined) {
+      miller.crouch = 0
+      miller.reach = 0
+      return
+    }
+    // Get down to low things, lean in to high ones.
+    const height = this.tmpBox.setFromObject(entry.proxy).getCenter(this.tmpVec2).y - this.player.position.y
+    miller.crouch = THREE.MathUtils.clamp((1.15 - height) * 1.1, 0, 0.8)
+    miller.reach = 1
+  }
+
   // === Selection and walking ===
 
   private updateDynamicStand(entry: Interactable): void {
@@ -1175,6 +1333,7 @@ export class Game {
       return
     }
     this.clearLook()
+    this.closeUp = null
     this.player.stop()
     this.cancelPendingAction()
     this.selected = entry
@@ -1207,6 +1366,7 @@ export class Game {
 
   private cancelSelection(): void {
     this.clearLook()
+    this.closeUp = null
     this.selected = null
     this.routeQueue = []
     if (this.interactionState !== 'acting') {
@@ -1255,6 +1415,14 @@ export class Game {
       return
     }
     this.player.stop()
+    this.faceProxy(entry)
+    this.interactionState = 'inRange'
+    this.enterLook(entry)
+    this.updateAction()
+  }
+
+  /** Turn Miller toward a thing or a person. */
+  private faceProxy(entry: Interactable): void {
     this.tmpBox.setFromObject(entry.proxy)
     this.tmpBox.getCenter(this.tmpVec2)
     const dx = this.tmpVec2.x - this.player.position.x
@@ -1263,9 +1431,6 @@ export class Game {
       this.player.facing = Math.atan2(dx, dz)
       this.player.billboard.facing = this.player.facing
     }
-    this.interactionState = 'inRange'
-    this.enterLook(entry)
-    this.updateAction()
   }
 
   // === Actions ===
@@ -1359,6 +1524,7 @@ export class Game {
   }
 
   private startTalk(entry: Interactable): void {
+    this.faceProxy(entry)
     let graph: DialogueGraph | undefined = undefined
     if (entry.npc === 'rosie') {
       graph = entry.dialogueId === 'rosie.parlour' ? ROSIE_PARLOUR : ROSIE_RECEPTION
@@ -1455,6 +1621,8 @@ export class Game {
     this.player.stop()
     this.interactionState = 'acting'
     this.examineEntry = entry
+    this.closeUp = entry
+    this.faceProxy(entry)
     this.examineTimer = 0.45
     this.controls.setAction(null)
     emit('examine:start', { objectId: entry.id })
@@ -1639,6 +1807,7 @@ export class Game {
       this.chapter2 = chapter2
       ;(window as unknown as { __CHAPTER2__?: unknown }).__CHAPTER2__ = chapter2
       this.renderer.domElement.style.display = 'none'
+      this.move.setHidden(true)
       this.hudRoot.classList.add('is-chapter2')
       this.controls.setChapterMode(true)
       if (!this.runner.isActive) {
@@ -1698,6 +1867,8 @@ export class Game {
     this.frameCount += 1
     this.elapsedTime = elapsed
     this.player.cameraYaw = this.iso.yaw
+    const steer = this.updateMovement()
+    this.poseMiller()
     this.player.update(delta)
     this.updateFootsteps()
     this.audio.update(this.player.position)
@@ -1736,30 +1907,16 @@ export class Game {
     if (morettiEntry !== undefined) {
       morettiEntry.storey = this.moretti.position.y >= FIRST_FLOOR - 0.2 ? 1 : 0
     }
-    this.moretti.billboard.update(this.iso.yaw)
-    this.rosie.update(this.iso.yaw)
+    this.moretti.billboard.update(this.yawFrom(this.moretti.position))
+    this.rosie.update(this.yawFrom(this.rosie.billboard.root.position))
 
     this.gateTracker.update(this.player.position)
     if (!this.ambientMotionFrozen) {
       this.lodge.update(elapsed, delta, this.player.position)
+      this.room1a.update(elapsed)
     }
 
-    // Keep the lodge as the orbit pivot while Miller is on the street or in
-    // the front rooms, and follow him up the stairs, out to the deck and yard.
-    // Clamping the pivot inside/near the house keeps the front of the house in
-    // the foreground, so drags move the house with the pointer.
-    const px = this.player.position.x
-    const py = this.player.position.y
-    const pz = this.player.position.z
-    // Narrow portrait screens hold the pivot closer to the house, so the hall
-    // stays on screen while Miller is out in the yard beside the stairs.
-    const narrow = window.innerWidth / window.innerHeight < 0.8
-    const tx = Math.min(narrow ? 7 : 9, Math.max(-4, px))
-    const tz = pz < -12 ? pz + 16 : Math.min(16, Math.max(4, pz))
-    this.iso.setTarget(tx, py * 0.5, tz)
-    this.iso.apply()
-
-    this.cutaway.update(this.player.position)
+    this.updateCamera(delta, steer)
 
     this.updateAction()
     this.render()
@@ -1891,6 +2048,31 @@ export class Game {
     this.lodge.setFlickerPhase(this.rng() * 10)
   }
 
+  /** Jump to the wide dollhouse view, or back to following Miller. */
+  setCameraView(view: 'overview' | 'follow'): void {
+    const aspect = window.innerWidth / window.innerHeight
+    this.closeUp = null
+    this.iso.setView(
+      view === 'overview'
+        ? { ...LODGE_OVERVIEW, distance: Math.min(42, LODGE_OVERVIEW.distance * Math.max(1, 0.72 / aspect)) }
+        : {
+            azimuth: this.player.facing + Math.PI,
+            polar: Math.PI * 0.4,
+            distance: 4.4 * Math.min(1.35, Math.max(1, 0.72 / aspect)),
+          },
+    )
+    this.updateCamera(1, 0)
+  }
+
+  /** `?start=1a` opens the game inside Room 1A. */
+  startInRoom1A(): void {
+    this.titleCard.skip()
+    this.player.spawn(4.55, FIRST_FLOOR, 3.6, Math.PI)
+    this.lastFootX = this.player.position.x
+    this.lastFootZ = this.player.position.z
+    this.setCameraView('follow')
+  }
+
   /** Put the game into a deterministic state for a baseline capture. */
   setState(name: string): void {
     if (name !== 'active-play' && name !== 'complete') {
@@ -1986,6 +2168,9 @@ export class Game {
       settleTitleCard: () => {
         this.settleTitleCard()
       },
+      setCameraView: (view) => {
+        this.setCameraView(view)
+      },
       startChapter2: () => {
         this.startChapter2ForTest()
       },
@@ -2015,6 +2200,8 @@ export class Game {
     window.removeEventListener('pointerdown', this.handleAudioGesture, true)
     window.removeEventListener('keydown', this.handleAudioGesture, true)
     this.pointer.dispose()
+    this.move.dispose()
+    this.daylight.dispose()
     this.teardownChapter2()
     for (const off of this.unsubscribes) {
       off()
