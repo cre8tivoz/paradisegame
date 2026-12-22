@@ -2,6 +2,7 @@ import { type Box3, Color, Group, InstancedMesh, Matrix4, PlaneGeometry, Quatern
 import { bitumen, brick, dryGrass, paving } from '../../materials/painted.ts'
 import { Piece, type Point } from '../detail.ts'
 import { aabb, mat } from '../kit.ts'
+import { BAR_ROW } from '../chapter2/bar.ts'
 import { asScenery } from './outdoors.ts'
 
 /**
@@ -18,6 +19,8 @@ export interface Street {
   readonly near: Group
   /** Buildings and trees round about. Hidden in the overview, where they would stand in the way. */
   readonly around: Group
+  /** The terraces either side of the bar. In the camera's way while Miller is in there. */
+  readonly beside: Group
 }
 
 const STUCCO = [0xd9cdb4, 0xc9b9a0, 0xbfc4bb, 0xd7b9a4, 0xb9a88f, 0xd4cfc0] as const
@@ -131,6 +134,9 @@ export function buildStreet(parent: Object3D, solids: Box3[]): Street {
   near.name = 'street'
   const around = new Group()
   around.name = 'street-around'
+  const beside = new Group()
+  beside.name = 'street-beside'
+  around.add(beside)
   parent.add(near, around)
 
   const road = bitumen()
@@ -203,7 +209,7 @@ export function buildStreet(parent: Object3D, solids: Box3[]): Street {
     curtain: mat(0xcfc6b2, 0.95),
   }
   const walls = [...STUCCO.map((c) => mat(c, 0.94)), brick([142, 74, 54]), brick([120, 82, 62])]
-  const row = new Piece('terraces', around)
+  let row = new Piece('terraces', around)
   let k = 0
   const run = (x0: number, x1: number, z: number, face: 1 | -1, shops = true): void => {
     let x = x0
@@ -215,17 +221,23 @@ export function buildStreet(parent: Object3D, solids: Box3[]): Street {
     }
   }
   run(-46, 46, -28, 1)
-  run(-46, -9.7, -0.45, -1)
   run(12.9, 46, -0.45, -1)
   // Backs of the houses over the lane, seen from the yard.
   run(-46, -11.4, 12, -1, false)
   run(14.6, 46, 12, -1, false)
   run(-22, 26, 27.5, -1, false)
   row.bake({ castShadow: false })
+  // Mahoney's stands in a gap in this side of the street.
+  row = new Piece('terraces.beside', beside)
+  run(-46, BAR_ROW[0], -0.45, -1)
+  run(BAR_ROW[1], -9.7, -0.45, -1)
+  row.bake({ castShadow: false })
   // Whatever is over the side fences.
   const beyond = new Piece('beyond', around)
   const scrub = dryGrass()
-  beyond.box(scrub, -70, -9.4, -0.6, -0.2, 0, 27.5, 0)
+  beyond.box(scrub, -70, BAR_ROW[0], -0.6, -0.2, 0, 27.5, 0)
+  beyond.box(scrub, BAR_ROW[0], BAR_ROW[1], -0.6, -0.2, 7.3, 27.5, 0)
+  beyond.box(scrub, BAR_ROW[1], -9.4, -0.6, -0.2, 0, 27.5, 0)
   beyond.box(scrub, 12.6, 70, -0.6, -0.2, 0, 27.5, 0)
   beyond.bake({ castShadow: false })
   const trees = [[-13.5, -10.6, 6.4], [-4.5, -20.4, 7.2], [7.5, -20.4, 6.6], [17.5, -10.6, 7.0], [19, -20.4, 7.4], [-17, -20.4, 6.8], [-27, -10.6, 7.1], [30, -10.6, 6.5]] as const
@@ -241,5 +253,5 @@ export function buildStreet(parent: Object3D, solids: Box3[]): Street {
 
   asScenery(near)
   asScenery(around)
-  return { near, around }
+  return { near, around, beside }
 }

@@ -30,8 +30,31 @@ import { approach } from '../core/loop.ts'
 export const LOW_SUN = new Vector3(-2.6, 4, -9).normalize()
 const HIGH_SUN = new Vector3(6, 9, -4)
 
-const INDOOR_SUN = 5.2
-const OUTDOOR_SUN = 2.7
+/** How a place is lit. `indoor` and `outdoor` are the strength of the sun. */
+export interface Mood {
+  readonly toSun: Vector3
+  readonly color: number
+  readonly indoor: number
+  readonly outdoor: number
+  readonly ambient: number
+  readonly hemisphere: number
+  readonly environment: number
+  /** Rooms with no street outside have no sky either, just the dark. */
+  readonly sky: boolean
+  /** A single room: hold the shadows on all of it. Otherwise they go with Miller. */
+  readonly still?: boolean
+}
+
+export const MOODS = {
+  /** Three in the afternoon on Fitzroy Street. */
+  street: { toSun: LOW_SUN, color: 0xffd9a3, indoor: 5.2, outdoor: 2.7, ambient: 0.1, hemisphere: 0.35, environment: 0.78, sky: true },
+  /** Ten at night: a street lamp through the blinds, and the tubes overhead. */
+  night: { toSun: new Vector3(-0.35, 0.55, 1).normalize(), color: 0xffb765, indoor: 1.5, outdoor: 1.5, ambient: 0.1, hemisphere: 0.28, environment: 0.36, sky: false, still: true },
+  /** Ten past seven, overcast. */
+  morning: { toSun: new Vector3(-0.35, 0.5, 1).normalize(), color: 0xdfe9f2, indoor: 3.8, outdoor: 3.8, ambient: 0.16, hemisphere: 0.45, environment: 0.62, sky: false, still: true },
+  /** Late sun over the bay, straight in at Sterling's window. */
+  gold: { toSun: new Vector3(-0.5, 0.44, 1).normalize(), color: 0xffc27a, indoor: 6, outdoor: 6, ambient: 0.1, hemisphere: 0.32, environment: 0.5, sky: false, still: true },
+} satisfies Record<string, Mood>
 
 const SKY_TOP = 0x3f7fb8
 const SKY_LOW = 0xb9c6cc
@@ -44,6 +67,7 @@ export class Daylight {
   private readonly sky: Mesh<SphereGeometry, ShaderMaterial>
   private readonly environment: Texture
   private overview: boolean | null = null
+  private mood: Mood = MOODS.street
 
   constructor(renderer: WebGLRenderer, scene: Scene) {
     this.scene = scene
@@ -93,6 +117,13 @@ export class Daylight {
     scene.add(this.sun, this.sun.target, this.ambient, this.hemisphere, this.sky)
   }
 
+  /** Change the light. Meant for behind a black fade: it happens at once. */
+  setMood(mood: Mood): void {
+    if (mood === this.mood) return
+    this.mood = mood
+    this.overview = null
+  }
+
   /** Keep the sun's shadows centred on Miller, where they are seen. */
   update(player: Vector3, overview: boolean, outdoors: boolean, delta: number): void {
     if (overview !== this.overview) {
@@ -102,15 +133,16 @@ export class Daylight {
       lens.left = lens.bottom = -reach
       lens.right = lens.top = reach
       lens.updateProjectionMatrix()
-      this.sun.color.set(overview ? 0xfff2dd : 0xffd9a3)
-      this.sun.intensity = overview ? 2.4 : INDOOR_SUN
-      this.ambient.intensity = overview ? 0.35 : 0.1
-      this.hemisphere.intensity = overview ? 0.5 : 0.35
-      this.scene.environmentIntensity = overview ? 0.12 : 0.78
-      this.sky.visible = !overview
+      const { mood } = this
+      this.sun.color.set(overview ? 0xfff2dd : mood.color)
+      this.sun.intensity = overview ? 2.4 : outdoors ? mood.outdoor : mood.indoor
+      this.ambient.intensity = overview ? 0.35 : mood.ambient
+      this.hemisphere.intensity = overview ? 0.5 : mood.hemisphere
+      this.scene.environmentIntensity = overview ? 0.12 : mood.environment
+      this.sky.visible = !overview && mood.sky
     }
     // Eyes adjust: a beam through a window looks brighter than the same sun outside.
-    if (!overview) this.sun.intensity = approach(this.sun.intensity, outdoors ? OUTDOOR_SUN : INDOOR_SUN, 1.6, delta)
+    if (!overview) this.sun.intensity = approach(this.sun.intensity, outdoors ? this.mood.outdoor : this.mood.indoor, 1.6, delta)
     this.sky.position.copy(player)
     if (overview) {
       this.sun.target.position.set(0, 0, 0)
@@ -119,8 +151,9 @@ export class Daylight {
       // Whole steps, so shadow edges do not crawl as he walks.
       const step = 0.5
       const target = this.sun.target.position
-      target.set(Math.round(player.x / step) * step, Math.round(player.y / step) * step, Math.round(player.z / step) * step)
-      this.sun.position.copy(LOW_SUN).multiplyScalar(26).add(target)
+      if (this.mood.still === true) target.set(0, 0, 0)
+      else target.set(Math.round(player.x / step) * step, Math.round(player.y / step) * step, Math.round(player.z / step) * step)
+      this.sun.position.copy(this.mood.toSun).multiplyScalar(26).add(target)
     }
     this.sun.target.updateMatrixWorld()
   }

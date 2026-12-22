@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { Loop } from '../core/loop.ts'
 import { IsoCamera, LODGE_OVERVIEW } from '../systems/iso-camera.ts'
-import { Cutaway } from '../systems/cutaway.ts'
+import { Cutaway, LODGE_INSIDE } from '../systems/cutaway.ts'
+import { BAR_INSIDE } from '../world/chapter2/bar.ts'
 import { DetailCulling } from '../systems/detailCulling.ts'
 import { buildLodge, type Lodge } from '../world/lodge.ts'
 import { buildRoom1A } from '../world/room1a.ts'
@@ -393,7 +394,7 @@ export class Game {
 
     // Cutaway applies initial storey culling and wall visibility here, after
     // every world group and hit proxy is attached.
-    this.cutaway = new Cutaway(this.iso.camera, worldGroup)
+    this.cutaway = new Cutaway(this.iso.camera, worldGroup, { interiors: [LODGE_INSIDE, BAR_INSIDE] })
     this.scene.add(this.cutaway.shadowCasters)
     this.details = new DetailCulling([lodge.group, room1a.group, yard.props.chickens], [room1a.props.body])
 
@@ -1040,6 +1041,7 @@ export class Game {
     this.cutaway.setMode(overview ? 'overview' : 'follow')
     this.daylight.update(p, overview, this.cutaway.outdoors, delta)
     this.lodge.street.around.visible = !overview
+    this.lodge.street.beside.visible = !BAR_INSIDE.containsPoint(this.player.position)
     this.details.update(p, this.cutaway.outdoors, overview)
     if (overview) {
       this.verandahRoof.visible = false

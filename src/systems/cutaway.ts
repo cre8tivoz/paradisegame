@@ -43,8 +43,13 @@ interface WallLine extends Fader {
 /** Wide shot of the whole building, or the camera that follows Miller. */
 export type CutawayMode = 'overview' | 'follow'
 
-/** The back wall of the house. In front of the street wall is outside too. */
-const HOUSE_Z = [-0.25, 10.75] as const
+/** The inside of the lodge: in front of the street wall and behind the back wall are outside. */
+export const LODGE_INSIDE = new Box3(new Vector3(LODGE_LEFT, -Infinity, -0.25), new Vector3(LODGE_RIGHT, Infinity, 10.75))
+
+export interface CutawayOptions {
+  /** The insides of the buildings under this root. */
+  readonly interiors?: readonly Box3[]
+}
 
 /**
  * Wall/ceiling/floor culling.
@@ -64,6 +69,7 @@ const HOUSE_Z = [-0.25, 10.75] as const
 export class Cutaway {
   private readonly camera: Camera
   private readonly root: Object3D
+  private readonly interiors: readonly Box3[]
   private readonly walls: WallEntry[] = []
   private readonly ceilings: CutawayMesh[] = []
   private readonly floorMeshes: CutawayMesh[] = []
@@ -87,9 +93,10 @@ export class Cutaway {
   /** Adds shadows from walls and ceilings the player cannot currently see. */
   readonly shadowCasters = new Group()
 
-  constructor(camera: Camera, root: Object3D) {
+  constructor(camera: Camera, root: Object3D, options: CutawayOptions = {}) {
     this.camera = camera
     this.root = root
+    this.interiors = options.interiors ?? [LODGE_INSIDE]
     root.updateMatrixWorld(true)
     this.collect()
     this.collectFaders()
@@ -145,11 +152,9 @@ export class Cutaway {
   follow(miller: Vector3, focus: Vector3 | null, delta: number): void {
     this.storey = miller.y >= this.threshold ? 1 : 0
     const camera = this.camera.position
-    const outside =
-      this.storey === 0 &&
-      (miller.x < LODGE_LEFT || miller.x > LODGE_RIGHT || miller.z < HOUSE_Z[0] || miller.z > HOUSE_Z[1])
+    this.outdoors = !this.interiors.some((room) => within(room, miller))
+    const outside = this.storey === 0 && this.outdoors
     const above = this.storey + 1
-    this.outdoors = outside || miller.x > LODGE_RIGHT
 
     // From the street the building is whole. Inside, a ceiling shows whenever
     // the camera is underneath it.
@@ -262,7 +267,9 @@ export class Cutaway {
       const normal = mesh.userData.normal
       const axis = normal !== undefined && Math.abs(normal.x) > Math.abs(normal.z) ? 'x' : 'z'
       box.getCenter(center)
-      const key = `${axis}${Math.round(center[axis] / 0.45)}:${mesh.userData.storey ?? 0}`
+      // Two buildings on the one street line are still two walls.
+      const building = this.interiors.findIndex((room) => within(room, center, 1.2))
+      const key = `${building}:${axis}${Math.round(center[axis] / 0.45)}:${mesh.userData.storey ?? 0}`
       let line = lines.get(key)
       if (line === undefined) {
         line = { ...empty(mesh.userData.storey ?? 0), axis }
@@ -326,7 +333,7 @@ export class Cutaway {
     const center = new Vector3()
     const solid = [...this.walls.map((wall) => wall.mesh), ...this.ceilings, ...this.floorMeshes] as Mesh[]
     for (const mesh of solid) {
-      if (!mesh.castShadow || mesh.position.y < GROUND_LEVEL - 0.3) continue
+      if (!mesh.castShadow || mesh.getWorldPosition(center).y < GROUND_LEVEL - 0.3) continue
       const box = new Box3().setFromObject(mesh)
       box.getSize(size)
       box.getCenter(center)
@@ -398,7 +405,8 @@ export class Cutaway {
         continue
       }
 
-      this.toCam.copy(this.camera.position).sub(mesh.position).normalize()
+      mesh.getWorldPosition(this.hitPoint)
+      this.toCam.copy(this.camera.position).sub(this.hitPoint).normalize()
       const normal = mesh.userData.normal
       const dot = normal === undefined ? 0 : this.toCam.dot(normal)
       let visible = dot < 0.1
@@ -434,4 +442,9 @@ export class Cutaway {
       if (mesh.isMesh && mesh.userData?.storey !== undefined) mesh.visible = true
     })
   }
+}
+
+/** Standing within a building's walls, give or take a margin. Height does not matter. */
+function within(room: Box3, point: Vector3, margin = 0): boolean {
+  return point.x >= room.min.x - margin && point.x <= room.max.x + margin && point.z >= room.min.z - margin && point.z <= room.max.z + margin
 }

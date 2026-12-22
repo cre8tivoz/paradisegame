@@ -26,6 +26,7 @@ import { armchairPiece, coffeeTable, curtains, dressRooms, glassAshtray, hallClu
 import { asScenery } from './chapter1/outdoors.ts'
 import { panelDoor } from './chapter1/joinery.ts'
 import { buildStreet, type Street } from './chapter1/street.ts'
+import { BAR_ROW, buildBar, type Bar } from './chapter2/bar.ts'
 import { Piece, surface } from './detail.ts'
 import { aabb, ceiling, elevation, floor, mat, slab, tagStorey, walk, wall } from './kit.ts'
 import {
@@ -85,6 +86,7 @@ export interface Lodge {
   readonly spawn: Vector3
   readonly spawnYaw: number
   readonly street: Street
+  readonly bar: Bar
   readonly props: {
     readonly frontDoor: Object3D
     readonly neon: Object3D
@@ -204,9 +206,13 @@ export function buildLodge(): Lodge {
   // === The street ===
 
   const street = buildStreet(group, solids)
-  walk(floors, 'bitumen', -20, 20, -24, -1.45, ROAD)
+  walk(floors, 'bitumen', -30, 20, -24, -1.45, ROAD)
 
-  walk(floors, 'bitumen', -13.8, 13.8, -3.95, -1.4, PATH)
+  walk(floors, 'bitumen', -27.5, 13.8, -3.95, -1.4, PATH)
+  // Right up to the front of the bar.
+  walk(floors, 'bitumen', ...BAR_ROW, -1.5, -0.45, PATH)
+
+  const bar = buildBar(group, solids, floors, m)
 
   // === Marble steps ===
   // Four risers from the footpath to the threshold.
@@ -746,6 +752,7 @@ export function buildLodge(): Lodge {
     spawn: new Vector3(0.6, ROAD, -7.4),
     spawnYaw: Math.PI,
     street,
+    bar,
     props: {
       frontDoor,
       neon,
