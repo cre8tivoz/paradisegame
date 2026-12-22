@@ -25,7 +25,7 @@ import type { Actor } from './actor.ts'
  * leg IK, so a planted foot stays where it is on the floor at any speed.
  */
 
-export type CharacterId = 'miller' | 'crystal' | 'moretti' | 'rosie' | 'constable-a' | 'constable-b'
+export type CharacterId = 'miller' | 'crystal' | 'moretti' | 'rosie' | 'constable-a' | 'constable-b' | 'mark' | 'sterling' | 'barman'
 
 const models = new Map<CharacterId, Promise<Group>>()
 const ready = new Map<CharacterId, Group>()
@@ -55,7 +55,7 @@ export function loadCharacter(id: CharacterId): Promise<Group> {
 }
 
 /** Too small to throw a visible shadow of their own. */
-const SMALL_PARTS = new Set(['eyes', 'brows', 'buckle', 'tie', 'belt', 'collar', 'pockets', 'epaulettes', 'badge', 'star', 'moustache', 'glasses', 'cigarette'])
+const SMALL_PARTS = new Set(['eyes', 'brows', 'buckle', 'tie', 'belt', 'collar', 'pockets', 'epaulettes', 'badge', 'star', 'moustache', 'glasses', 'cigarette', 'cuffs'])
 
 /** A fresh copy of a loaded model. Geometry and materials are shared. */
 export function characterModel(id: CharacterId): Object3D {
@@ -81,6 +81,9 @@ const MANNERS: Readonly<Record<CharacterId, Manner>> = {
   'constable-a': { hang: 14, rightBend: 0 },
   'constable-b': { hang: 13, rightBend: 0 },
   rosie: { hang: 17, rightBend: 1.15 },
+  mark: { hang: 19, rightBend: 0 },
+  sterling: { hang: 14, rightBend: 0 },
+  barman: { hang: 11, rightBend: 0 },
 }
 
 type Side = 'L' | 'R'

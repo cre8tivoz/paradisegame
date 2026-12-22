@@ -337,7 +337,7 @@ function finish(def, everything, others) {
 }
 
 /** Thin parts tear if they are built any coarser. */
-const THIN = new Set(['collar', 'pockets', 'epaulettes', 'peak', 'band', 'tie', 'badge', 'eyes', 'brows', 'glasses', 'moustache', 'cigarette', 'star', 'buckle'])
+const THIN = new Set(['collar', 'pockets', 'epaulettes', 'peak', 'band', 'tie', 'badge', 'eyes', 'brows', 'glasses', 'moustache', 'cigarette', 'star', 'buckle', 'cuffs'])
 
 /** Everyone is built twice: in full, and lighter for phones. */
 function write(name, sk, defs) {
@@ -451,12 +451,15 @@ function collarShape(chestShape) {
   }
 }
 
-/** Short back and sides. */
-function shortHair(h) {
+/**
+ * Short back and sides. `recede` lifts the hairline, `slick` combs it straight
+ * back, `full` thickens it.
+ */
+function shortHair(h, { recede = 0, slick = false, full = 1 } = {}) {
   const hairLine = (x, y, z) => {
     // Where hair is allowed, in head space. Negative is hair.
     const ax = Math.abs(x)
-    const front = 0.078 - 0.02 * smooth(0.028, 0.052, ax) - 0.004 * Math.cos(x * 90)
+    const front = 0.078 + recede * (0.6 + 0.7 * smooth(0.012, 0.04, ax)) - 0.02 * smooth(0.028, 0.052, ax) - 0.004 * Math.cos(x * 90)
     const side = mix(front, -0.018, smooth(0.052, 0.022, z))
     const back = mix(side, -0.062, smooth(-0.012, -0.05, z))
     const round = Math.hypot((z + 0.012) / 0.024, (y + 0.012) / 0.036) - 1
@@ -464,9 +467,9 @@ function shortHair(h) {
   }
   return h.at((x, y, z) => {
     const top = smooth(0.03, 0.1, y)
-    const thick = 0.0042 + 0.0105 * top + 0.0025 * smooth(0.03, 0.08, z) * top
-    // Short, combed forward and to one side.
-    const s = noise(x * 210 + z * 60, y * 90, z * 70) * 0.0016 + noise(x * 480 + z * 90, y * 200, z * 130) * 0.0008
+    const thick = (0.0042 + 0.0105 * top + 0.0025 * smooth(0.03, 0.08, z) * top) * full
+    // Short, combed forward and to one side, or in lines from front to back.
+    const s = slick ? noise(x * 260, y * 60 + 9, z * 12) * 0.0013 : noise(x * 210 + z * 60, y * 90, z * 70) * 0.0016 + noise(x * 480 + z * 90, y * 200, z * 130) * 0.0008
     // Taper to nothing at the hairline, so it grows out of the scalp.
     const line = hairLine(x, y, z)
     const taper = smooth(-0.002, 0.024, -line)
@@ -1156,6 +1159,251 @@ function rosie() {
   write('rosie', sk, defs)
 }
 
-const cast = { miller, crystal, moretti, 'constable-a': constableA, 'constable-b': constableB, rosie }
+// === Civilians ===============================================================
+
+/**
+ * A man in an open-necked shirt, belt and trousers. `o` holds the face, hair,
+ * build, sleeve length and extras: waistcoat, watch, beard, ponytail.
+ */
+function civilian(name, o) {
+  const m = {
+    hipY: 0.985, waistY: 1.09, chestY: 1.27, neckY: 1.545, shoulderX: 0.2 * o.wide, shoulderY: 1.442, armZ: -0.012,
+    upperArm: 0.292, foreArm: 0.262, legX: 0.102, kneeY: 0.515, ankleY: 0.092,
+  }
+  const sk = skeleton(m)
+  const r = rig(m, sk)
+  const f = o.face
+  const HY = 1.722
+  const HZ = 0.012
+  const h = head(0, HY, HZ, f)
+  const A = [m.shoulderX, m.shoulderY, m.armZ]
+  const E = sk.elbow
+  const W = sk.wrist
+  const along = (x, y) => (Math.abs(x) - A[0]) * ARM[0] + (y - A[1]) * ARM[1]
+  const g = o.girth
+  const w = o.wide
+  const k = o.arm
+
+  const torso = column([
+    [0.94, 0.174, 0.126, -0.002], [1.02, 0.177 * g, 0.133 * g, 0.004 + o.belly * 0.4], [1.08, 0.18 * g, 0.138 * g, 0.006 + o.belly], [1.17, 0.186 * g, 0.14 * g, 0.006 + o.belly * 0.9],
+    [1.28, 0.202 * w, 0.143, 0.005 + o.belly * 0.3], [1.37, 0.204 * w, 0.134, 0], [1.43, 0.174 * w, 0.114, -0.012], [1.48, 0.117 * w, 0.092, -0.02], [1.53, 0.062, 0.062, -0.022], [1.56, 0.04, 0.04, -0.024],
+  ])
+  const chestShape = (x, y, z) => {
+    const ax = Math.abs(x)
+    let d = smin(torso(x, y, z), ellipsoid(0.088 * w, 1.37, 0.064 + o.chest, 0.092 * w, 0.066, 0.06)(ax, y, z), 0.05)
+    d = smin(d, capsule(0.045, 1.508 + o.trap, -0.032, 0.17 * w, 1.45, -0.018, 0.046 + o.trap, 0.056 * k)(ax, y, z), 0.05)
+    return d
+  }
+  const vee = (x, y) => Math.abs(x) * 0.9 + (o.open - y) * 0.42
+  const sleeveLen = o.sleeve
+  const rolled = sleeveLen > 0.28
+  const sleeveUp = capsule(A[0] - 0.014, A[1] - 0.012, A[2], ...E, 0.069 * k, (rolled ? 0.061 : 0.068) * k)
+  const sleeveLow = capsule(...E, W[0], W[1], W[2], 0.061 * k, 0.05 * k)
+  const sleeveCore = (ax, y, z) => (rolled ? smin(sleeveUp(ax, y, z), sleeveLow(ax, y, z), 0.03) : sleeveUp(ax, y, z))
+  const shirt = (x, y, z) => {
+    const ax = Math.abs(x)
+    const t = along(x, y)
+    let sleeve = sleeveCore(ax, y, z)
+    const elbow = Math.exp(-(((t - m.upperArm) / 0.07) ** 2))
+    sleeve -= (0.0045 + (rolled ? 0.006 * elbow : 0)) * noise(t * 34 + z * 18, x * 8, z * 14) * smooth(0.03, 0.12, t)
+    sleeve = smax(sleeve, t - sleeveLen + 0.012, 0.008)
+    let d = smin(chestShape(x, y, z), sleeve, 0.045)
+    const waist = Math.exp(-(((y - 1.07) / 0.045) ** 2))
+    d -= waist * (0.004 + 0.008 * noise(x * 30, y * 9, z * 30))
+    const side = smooth(0.05, 0.16, ax)
+    d -= (0.002 + 0.0042 * side) * noise(ax * 15 + y * 25, y * 9 - ax * 16, z * 13)
+    const pit = Math.exp(-(((ax - 0.17 * w) / 0.055) ** 2) - ((y - 1.36) / 0.07) ** 2)
+    d -= 0.0045 * pit * Math.sin((ax * 0.8 + y * 0.9) * 150)
+    if (z > 0.05) d -= 0.0016 * (1 - smooth(0.013, 0.016, ax))
+    if (z > 0.05 && o.pocket) d -= 0.0018 * (1 - smooth(0.047, 0.05, Math.abs(x - 0.098))) * (1 - smooth(0.054, 0.057, Math.abs(y - 1.335)))
+    if (z > 0) d = smax(d, -vee(x, y), 0.004)
+    d = smax(d, 1.012 - y, 0.012)
+    return smax(d, y - 1.545, 0.01)
+  }
+  // A turned-back cuff in two folds, or a stitched hem.
+  const cuffs = (x, y, z) => {
+    const ax = Math.abs(x)
+    const t = along(x, y)
+    const core = sleeveCore(ax, y, z) - 0.0012 * noise(t * 60 + z * 40, x * 30, z * 40)
+    if (!rolled) return smax(core - 0.003, Math.abs(t - sleeveLen + 0.011) - 0.013, 0.004)
+    return smin(smax(core - 0.0075, Math.abs(t - sleeveLen + 0.027) - 0.027, 0.006), smax(core - 0.0115, Math.abs(t - sleeveLen + 0.016) - 0.015, 0.006), 0.003)
+  }
+  const lift = o.vest ? 0.012 : 0
+
+  const upper = capsule(A[0] + ARM[0] * 0.1, A[1] + ARM[1] * 0.1, A[2], ...E, 0.05 * k, 0.043 * k)
+  const biceps = ellipsoid(A[0] + ARM[0] * 0.19, A[1] + ARM[1] * 0.19, A[2] + 0.01, 0.043 * k, 0.062, 0.044 * k)
+  const fore = capsule(...E, ...W, 0.043 * k, 0.0275 * (0.5 + k / 2))
+  const bulk = capsule(E[0] + ARM[0] * 0.04, E[1] + ARM[1] * 0.04, E[2], E[0] + ARM[0] * 0.1, E[1] + ARM[1] * 0.1, E[2] + 0.004, 0.046 * k, 0.04 * k)
+  const hands = hand(m, sk, 1.04 * (0.55 + k * 0.45))
+  const arms = (x, y, z) => {
+    const ax = Math.abs(x)
+    if (along(x, y) < (rolled ? sleeveLen - 0.03 : 0.13)) return 1
+    const d = smin(smin(upper(ax, y, z), biceps(ax, y, z), 0.03), smin(fore(ax, y, z), bulk(ax, y, z), 0.03), 0.02)
+    return smin(d, hands(x, y, z), 0.02)
+  }
+  const nk = o.neck
+  const neck = capsule(0, 1.47, -0.03, 0, 1.665, -0.016, 0.063 * nk, 0.056 * nk)
+  const adam = ellipsoid(0, 1.6, 0.034 * nk, 0.009, 0.014, 0.009)
+  const jowl = o.jowl > 0 ? capsule(0, 1.634, 0.055, 0.036, 1.644, 0.04, 0.019 * o.jowl, 0.019 * o.jowl) : null
+  const skin = (x, y, z) => {
+    let n = smin(neck(x, y, z), adam(x, y, z), 0.03)
+    // Only the open collar shows any chest.
+    n = smin(n, chestShape(x, y, z) + 0.009 + 0.03 * smooth(0.012, 0.03, vee(x, y)) + 0.03 * smooth(0.03, 0, z), 0.036)
+    let d = h.skin(x, y, z)
+    if (jowl !== null) d = smin(d, jowl(Math.abs(x), y, z), 0.026)
+    return smin(d, Math.max(n, 1.33 - y), 0.026)
+  }
+
+  const { trousers, belt, buckle } = trouserShapes(m)
+  const shoes = shoeShape(m)
+  const collar = (x, y, z) => {
+    const ax = Math.abs(x)
+    const top = 1.572 - 0.03 * smooth(-0.04, 0.05, z)
+    const flare = 0.077 * (0.4 + nk * 0.6) + 0.022 * smooth(top, top - 0.05, y)
+    let fold = smax(Math.abs(Math.hypot(x, (z + 0.022) * 0.96) - flare) - 0.006, Math.max(y - top, top - 0.05 - y), 0.006)
+    if (z > 0) fold = smax(fold, -vee(x, y) + 0.002, 0.004)
+    if (z < 0) return fold
+    const side = (px, py, qx, qy) => ((ax - px) * (qy - py) - (y - py) * (qx - px)) / Math.hypot(qx - px, qy - py)
+    const wing = Math.max(side(0.027, 1.484, 0.072, 1.55), side(0.072, 1.55, 0.09, 1.462), side(0.09, 1.462, 0.027, 1.484))
+    const other = Math.max(-side(0.027, 1.484, 0.072, 1.55), -side(0.072, 1.55, 0.09, 1.462), -side(0.09, 1.462, 0.027, 1.484))
+    const flat = Math.abs(chestShape(x, y, z) - 0.0095 - lift) - 0.0062
+    return smin(fold, smax(Math.min(wing, other), flat, 0.007), 0.014)
+  }
+  const buttons = (x, y, z) => {
+    if (z < 0) return 1
+    const low = o.vest ? 1.02 : 1.06
+    const high = o.vest ? 1.235 : o.open - 0.03
+    const n = o.vest ? 5 : 5
+    const i = clamp(Math.round(((y - low) / (high - low)) * (n - 1)), 0, n - 1)
+    return smax(Math.hypot(x - (o.vest ? -0.008 : 0), y - (low + ((high - low) * i) / (n - 1))) - 0.0058, Math.abs(chestShape(x, y, z) - 0.0045 - lift * 1.25) - 0.0034, 0.002)
+  }
+  const vest = (x, y, z) => {
+    const ax = Math.abs(x)
+    let d = chestShape(x, y, z) - lift
+    d -= 0.0024 * noise(ax * 14 + y * 18, y * 8, z * 12) + (z > 0 ? 0.0016 * (1 - smooth(0.016, 0.019, Math.abs(x + 0.006))) : 0)
+    // Welted pockets low on each side.
+    if (z > 0.03) d -= 0.0026 * (1 - smooth(0.006, 0.0085, Math.abs(y - 1.1 - (ax - 0.1) * 0.12))) * (1 - smooth(0.036, 0.04, Math.abs(ax - 0.105)))
+    if (z > -0.02) d = smax(d, -(ax * 0.95 + (1.262 - y) * 0.42), 0.005)
+    // Armholes, deep to the side of the chest.
+    const hole = Math.hypot((ax - A[0] - 0.012) / 0.052, (y - 1.4) / 0.105) - 1
+    d = smax(d, -hole * 0.05, 0.007)
+    d = smax(d, ax - mix(0.24, 0.152, smooth(1.3, 1.43, y)), 0.006)
+    const hem = z > 0 ? 0.996 - 0.05 * Math.max(0, 1 - Math.abs(ax - 0.045) / 0.075) : 0.985
+    d = smax(d, hem - y, 0.006)
+    return smax(d, y - 1.525, 0.008)
+  }
+
+  const cut = shortHair(h, o.cut)
+  const tail = o.ponytail
+    ? (x, y, z) => {
+        const s = 0.0035 * noise(x * 160, y * 16, z * 160)
+        const knot = ellipsoid(0, HY - 0.005, HZ - 0.112, 0.022, 0.022, 0.02)(x, y, z)
+        const a = capsule(0, HY - 0.004, HZ - 0.122, 0.004, HY - 0.08, HZ - 0.15, 0.021, 0.029)(x, y, z)
+        const b = capsule(0.004, HY - 0.08, HZ - 0.15, 0.01, HY - 0.185, HZ - 0.158, 0.029, 0.009)(x, y, z)
+        return smin(knot, smin(a, b, 0.03) - s, 0.006)
+      }
+    : null
+  const hair = tail === null ? cut : (x, y, z) => smin(cut(x, y, z), tail(x, y, z), 0.008)
+  const hairPaint = (x, y, z) => mixRgb(hex(o.hair[0]), hex(o.hair[1]), clamp(0.5 + 0.7 * (o.cut?.slick ? noise(x * 420, y * 70, z * 22) : noise(x * 520 + z * 80, y * 160, z * 160)), 0, 1))
+  const byTorso = (x, y) => r.pack(r.torso(y))
+  const byShirt = (x, y, z) => {
+    const share = smooth(-0.03, 0.03, chestShape(x, y, z) - sleeveCore(Math.abs(x), y, z)) * smooth(0.1 * w, 0.17 * w, Math.abs(x))
+    return r.pack([...r.torso(Math.min(y, m.neckY - 0.03)).map(([n, v]) => [n, v * (1 - share)]), ...r.arm(x, y, share)])
+  }
+  const onHead = () => r.pack([['head', 1]])
+  const reach = W[0] + 0.18
+  const cloth = plain(o.shirt, 0.03)
+  // Skin inside an open collar catches the light like the rest of him.
+  const defs = [
+    { name: 'skin', roughness: 0.58, cell: 0.0034, bounds: [-0.125, 0.125, 1.34, 1.86, -0.14, 0.19], sdf: skin, shade: 0.7, shadeScale: 0.55,
+      paint: (x, y, z) => facePaint(f, x, y - HY, z - HZ), weigh: (x, y) => r.pack(r.torso(y > 1.52 ? Math.max(y, m.neckY) : y)) },
+    { name: 'arms', roughness: 0.6, cell: 0.0074, bounds: [-reach, reach, W[1] - 0.21, A[1] - 0.08, -0.1, 0.11], sdf: arms, shadeScale: 0.5, paint: plain(o.armSkin, 0.07, 70), weigh: (x, y) => r.pack(r.arm(x, y, 1)) },
+    { name: 'eyes', roughness: 0.12, cell: 0.0026, bounds: [-0.05, 0.05, HY - 0.02, HY + 0.016, HZ + 0.054, HZ + 0.09], sdf: h.eyes, shade: 0.35, shadeScale: 0.2,
+      paint: (x, y, z) => eyePaint(h, f, x, y - HY, z - HZ), weigh: onHead },
+    { name: 'hair', roughness: o.cut?.slick ? 0.36 : 0.62, cell: 0.0056, bounds: [-0.105, 0.105, tail === null ? HY - 0.075 : HY - 0.24, HY + 0.15, HZ - (tail === null ? 0.14 : 0.2), HZ + 0.125], sdf: hair, shade: 0.5, shadeScale: 0.4, paint: hairPaint, weigh: onHead },
+    { name: 'brows', roughness: 0.85, cell: 0.0025, bounds: [-0.062, 0.062, HY + 0.006, HY + 0.034, HZ + 0.045, HZ + 0.11], sdf: h.brows, shade: 0.2, paint: plain(o.brows, 0.2, 500), weigh: onHead },
+    { name: 'shirt', roughness: 0.84, cell: 0.0115, bounds: [-reach, reach, 0.98, 1.57, -0.21, 0.24], sdf: shirt, paint: cloth, weigh: byShirt },
+    { name: 'cuffs', roughness: 0.84, cell: 0.0066, bounds: [-reach, reach, A[1] + ARM[1] * sleeveLen - 0.09, A[1] + ARM[1] * sleeveLen + 0.13, -0.12, 0.11], sdf: (x, y, z) => (Math.abs(x) < A[0] + 0.02 ? 1 : cuffs(x, y, z)), shade: 0.5, shadeScale: 0.5, paint: cloth, weigh: (x, y) => r.pack(r.arm(x, y, 1)) },
+    { name: 'collar', roughness: 0.82, cell: 0.0046, bounds: [-0.12, 0.12, 1.45, 1.585, -0.14, 0.15], sdf: collar, shadeScale: 0.5, paint: cloth, weigh: (x, y) => r.pack(r.torso(Math.min(y, m.neckY - 0.005))) },
+    { name: 'pockets', roughness: 0.4, cell: 0.0036, bounds: [-0.03, 0.03, 1.0, 1.42, 0.05, 0.24], sdf: buttons, shade: 0.3, shadeScale: 0.4, bury: 0.006, paint: plain(o.buttons, 0.05), weigh: byTorso },
+    { name: 'trousers', roughness: 0.88, cell: 0.0142, bounds: [-0.26, 0.26, 0.03, 1.04, -0.18, 0.18], sdf: trousers, paint: plain(o.trousers, 0.05, 60), weigh: (x, y, z) => r.pack(r.leg(x, Math.max(y, m.ankleY + 0.03), z)) },
+    { name: 'belt', roughness: 0.42, cell: 0.0085, bounds: [-0.21, 0.21, 0.975, 1.04, -0.17, 0.17], sdf: belt, shade: 0.4, paint: plain(o.belt, 0.1), weigh: byTorso },
+    { name: 'buckle', roughness: 0.28, metalness: 0.9, cell: 0.0042, bounds: [-0.035, 0.035, 0.978, 1.034, 0.13, 0.165], sdf: buckle, shade: 0.2, paint: plain(o.metal, 0), weigh: byTorso },
+    { name: 'shoes', roughness: 0.32, cell: 0.0085, bounds: [-0.2, 0.2, -0.008, 0.18, -0.12, 0.24], sdf: shoes, shade: 0.5, paint: plain(o.shoes, 0.12), weigh: (x, y, z) => r.pack(r.leg(x, Math.min(y, m.ankleY - 0.02), z)) },
+  ]
+  if (o.vest) {
+    const weave = plain(o.vest, 0.05, 90)
+    defs.push({ name: 'vest', roughness: 0.9, cell: 0.0078, bounds: [-0.24, 0.24, 0.93, 1.54, -0.2, 0.23], sdf: vest, shade: 0.6, bury: 0.006, paint: weave, weigh: (x, y) => r.pack(r.torso(Math.min(y, m.neckY - 0.03))) })
+  }
+  if (o.watch) {
+    // On his left wrist, over the bone.
+    const at = m.upperArm + m.foreArm - 0.03
+    const dial = [A[0] + ARM[0] * at, A[1] + ARM[1] * at, A[2] + 0.01]
+    const strap = (x, y, z) => {
+      const band = smax(Math.abs(fore(x, y, z) - 0.0035) - 0.0028, Math.abs(along(x, y) - at) - 0.0075, 0.003)
+      // The face sits on the outside of the wrist.
+      const ox = x - dial[0] + ARM[1] * 0.032
+      const oy = y - dial[1] - ARM[0] * 0.032
+      const u = ox * ARM[0] + oy * ARM[1]
+      const v = -ox * ARM[1] + oy * ARM[0]
+      return x < 0 ? 1 : Math.min(band, smax(Math.hypot(u, z - dial[2]) - 0.0175, Math.abs(v) - 0.0055, 0.003))
+    }
+    defs.push({ name: 'badge', roughness: 0.24, metalness: 0.9, cell: 0.004, bounds: [dial[0] - 0.06, dial[0] + 0.07, dial[1] - 0.06, dial[1] + 0.06, -0.06, 0.06], sdf: strap, shade: 0.2, paint: plain(o.watch, 0), weigh: () => r.pack([['foreArmL', 1]]) })
+  }
+  if (o.beard) {
+    const beard = h.at((px, y, z) => {
+      const x = Math.abs(px)
+      if (z < 0.035) return 0.02
+      const bar = capsule(0.003, -0.053, 0, 0.027, -0.0605, 0, 0.0068, 0.0052)(x, y, 0)
+      if (o.beard === 'moustache') return smax(bar, Math.abs(h.raw(px, y, z) - 0.0022) - 0.0045 - 0.001 * noise(px * 600, y * 120, z * 120), 0.003)
+      // Goatee: moustache, down round the mouth, and full on the chin.
+      const down = capsule(0.028, -0.062, 0, 0.026, -0.092, 0, 0.0062, 0.009)(x, y, 0)
+      const chin = ellipsoid(0, -0.101, 0, 0.029, 0.0185, 1)(x, y, 0)
+      const shape = smin(smin(bar, down, 0.006), chin, 0.01)
+      const thick = 0.0036 + 0.006 * smooth(-0.075, -0.1, y)
+      return smax(shape, Math.abs(h.raw(px, y, z) - 0.001) - thick - 0.0009 * noise(px * 500, y * 90, z * 200), 0.003)
+    })
+    defs.push({ name: 'moustache', roughness: 0.85, cell: 0.0027, bounds: [-0.05, 0.05, HY - 0.13, HY - 0.038, HZ + 0.03, HZ + 0.135], sdf: beard, shade: 0.3, shadeScale: 0.3, paint: plain(o.beardColor, 0.22, 500), weigh: onHead })
+  }
+  write(name, sk, defs)
+}
+
+/** Mark: very big, black shirt, hair tied back, goatee. */
+const mark = () =>
+  civilian('mark', {
+    wide: 1.17, girth: 1.03, belly: 0, chest: 0.014, trap: 0.012, arm: 1.22, neck: 1.15, jowl: 0, sleeve: 0.215, open: 1.415,
+    shirt: 0x1c1c1f, buttons: 0x37373b, trousers: 0x1a1b1e, belt: 0x0f0e0d, metal: 0xb9b7b0, shoes: 0x100f0e, armSkin: 0xb27d5c,
+    hair: [0x0e0b0a, 0x2a211d], brows: 0x17110e, cut: { slick: true, recede: 0.004, full: 0.72 }, ponytail: true, beard: 'goatee', beardColor: 0x1b1411,
+    face: {
+      width: 1.02, jaw: 1.16, brow: 1.2, nose: 1.08, lips: 0.95, age: 0.3, eyesClosed: false, eyeOpen: 0.0045, browHair: 1.2,
+      skin: 0xbb8765, flush: 0xa4604a, shadow: 0x835642, lipColor: 0x96594b, stubble: 0.5, stubbleColor: 0x40322b, iris: 0x4b3321,
+    },
+  })
+
+/** Mr Sterling: fifties, well fed, good shirt, gold watch. */
+const sterling = () =>
+  civilian('sterling', {
+    wide: 1.02, girth: 1.1, belly: 0.024, chest: 0, trap: 0, arm: 1.05, neck: 1.1, jowl: 1, sleeve: 0.372, open: 1.45, pocket: true,
+    shirt: 0xabc2e0, buttons: 0xe6e9ee, trousers: 0x2a3142, belt: 0x4a2a18, metal: 0xc7a860, shoes: 0x55301b, armSkin: 0xcb9a80, watch: 0xc9a24c,
+    hair: [0x74583c, 0xb0926c], brows: 0x9a7c5c, cut: { recede: 0.017, full: 0.9 },
+    face: {
+      width: 1.05, jaw: 1.14, brow: 0.92, nose: 1.14, lips: 0.82, age: 0.85, eyesClosed: false, eyeOpen: 0.0044, browHair: 0.85, browLift: 0.003,
+      skin: 0xd0a086, flush: 0xbe6f58, shadow: 0xa06f5b, lipColor: 0xab6c5f, stubble: 0.05, stubbleColor: 0x8a7768, iris: 0x6b87a0,
+    },
+  })
+
+/** The barman: sixties, silver hair and moustache, wine-coloured waistcoat. */
+const barman = () =>
+  civilian('barman', {
+    wide: 0.99, girth: 1.02, belly: 0.01, chest: 0, trap: 0, arm: 1, neck: 1.02, jowl: 0.75, sleeve: 0.34, open: 1.462,
+    shirt: 0xe9e7e2, buttons: 0x1c1012, trousers: 0x1c1c20, belt: 0x121110, metal: 0xb9b7b0, shoes: 0x121110, armSkin: 0xc9957b, vest: 0x431c26,
+    hair: [0x8b8883, 0xcfccc6], brows: 0x8f8a83, cut: { recede: 0.003, full: 1.35 }, beard: 'moustache', beardColor: 0xb0aca4,
+    face: {
+      width: 0.99, jaw: 1.02, brow: 1.0, nose: 1.12, lips: 0.8, age: 1, eyesClosed: false, eyeOpen: 0.0046, browHair: 1.2,
+      skin: 0xd0a088, flush: 0xbf6e59, shadow: 0x9c6a57, lipColor: 0xa9685b, stubble: 0.08, stubbleColor: 0x9a938b, iris: 0x5d7488,
+    },
+  })
+
+const cast = { miller, crystal, moretti, 'constable-a': constableA, 'constable-b': constableB, rosie, mark, sterling, barman }
 const wanted = process.argv.slice(2)
 for (const [name, build] of Object.entries(cast)) if (wanted.length === 0 || wanted.includes(name)) build()
