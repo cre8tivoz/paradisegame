@@ -140,6 +140,7 @@ export class MorettiNpc {
 
   update(delta: number, playerFeet: Vector3): void {
     let moved = 0
+    let cornered = false
 
     if (this.stateValue === 'waiting') {
       if (playerFeet.distanceTo(this.position) < PICKUP) {
@@ -233,6 +234,8 @@ export class MorettiNpc {
       this.goalPoint.copy(this.position).addScaledVector(this.step.normalize(), YIELD)
       this.goalPoint.y = this.position.y
       moved = this.walkToward(this.goalPoint, delta)
+      // Nowhere to back into, in a doorway say: let Miller squeeze past.
+      cornered = moved <= 1e-4
     } else if (this.stateValue === 'following') {
       this.rejoin(this.crumbs)
       const goal = this.crumbs[0]
@@ -262,7 +265,7 @@ export class MorettiNpc {
     this.body.lookAt = this.isBusy || playerFeet.distanceTo(this.position) > 6 ? null : playerFeet
     this.body.setPosition(this.position.x, this.position.y, this.position.z)
     this.body.animate(delta, delta > 0 ? moved / delta : 0)
-    this.setSolid(moved <= 1e-4)
+    this.setSolid(moved <= 1e-4 && !cornered)
   }
 
   private setSolid(present: boolean): void {

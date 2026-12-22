@@ -8,22 +8,23 @@ export interface Step {
   readonly y: number
 }
 
-const CELL = 0.2
+const CELL = 0.15
 /** How far round the outside of the two ends a route may wander. */
 const MARGIN = 4.5
 const NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
 
 const probe = new Vector3()
 
-/** Can someone walk straight from one point to the other? */
-export function clearWalk(solver: CollisionSolver, from: Step, to: Step): boolean {
-  const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 0.1))
+/** Can someone walk straight from one point to the other, with `spare` room either side? */
+export function clearWalk(solver: CollisionSolver, from: Step, to: Step, spare = 0): boolean {
+  // Fine steps: a coarse one can hop through a gap he then gets wedged in.
+  const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 0.025))
   let y = from.y
   for (let i = 1; i <= steps; i += 1) {
     const x = from.x + ((to.x - from.x) * i) / steps
     const z = from.z + ((to.z - from.z) * i) / steps
     const ground = solver.groundAt(x, z, y)
-    if (ground === undefined || !solver.isClear(probe.set(x, ground.y, z), PLAYER.radius)) return false
+    if (ground === undefined || !solver.isClear(probe.set(x, ground.y, z), PLAYER.radius + spare)) return false
     y = ground.y
   }
   return Math.abs(y - to.y) <= 0.3
@@ -36,8 +37,9 @@ export function clearWalk(solver: CollisionSolver, from: Step, to: Step): boolea
  */
 export function gridRoute(solver: CollisionSolver, from: Step, to: Step): Step[] {
   if (clearWalk(solver, from, to)) return [to]
-  const minX = Math.min(from.x, to.x) - MARGIN
-  const minZ = Math.min(from.z, to.z) - MARGIN
+  // Lined up with where he stands, so the first cell is not inside a chair.
+  const minX = from.x - Math.ceil((from.x - Math.min(from.x, to.x) + MARGIN) / CELL) * CELL
+  const minZ = from.z - Math.ceil((from.z - Math.min(from.z, to.z) + MARGIN) / CELL) * CELL
   const columns = Math.ceil((Math.abs(from.x - to.x) + MARGIN * 2) / CELL) + 1
   const rows = Math.ceil((Math.abs(from.z - to.z) + MARGIN * 2) / CELL) + 1
   const index = (x: number, z: number): number => Math.round((z - minZ) / CELL) * columns + Math.round((x - minX) / CELL)
@@ -81,7 +83,7 @@ export function gridRoute(solver: CollisionSolver, from: Step, to: Step): Step[]
   let at = from
   while (trail.length > 0) {
     let furthest = trail.length - 1
-    while (furthest > 0 && !clearWalk(solver, at, trail[furthest]!)) furthest -= 1
+    while (furthest > 0 && !clearWalk(solver, at, trail[furthest]!, 0.02)) furthest -= 1
     at = trail[furthest]!
     trail.splice(0, furthest + 1)
     route.push(at)

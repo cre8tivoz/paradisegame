@@ -223,7 +223,7 @@ function buildKiosk(parent: Object3D, m: LodgeMaterials, white: MeshStandardMate
 
 /** City lights, palms and the breakwater. Shapes against the sky, nothing more. */
 function roundTheBay(parent: Object3D, white: MeshStandardMaterial, dark: MeshStandardMaterial): { city: Group; yachts: Group } {
-  const haze = mat(0x3c4462, 1)
+  const haze = mat(0x6d5a72, 1)
   const nearer = mat(0x2a2f3e, 1)
   const window = new MeshStandardMaterial({ color: 0x000000, emissive: 0xffc878, emissiveIntensity: 1.5 })
   const shore = new Piece('pier.shore', parent)
@@ -245,6 +245,13 @@ function roundTheBay(parent: Object3D, white: MeshStandardMaterial, dark: MeshSt
     skyline.box(haze, 150, 156, SEA, h, z, z + 5, 0, 1)
     for (let k = 0; k < Math.floor(h / 3); k += 1) for (let w = 0; w < 3; w += 1) if ((i * 7 + k * 5 + w * 3) % 3 === 0) skyline.box(window, 149.8, 149.95, 2 + k * 2.8, 3 + k * 2.8, z + 0.6 + w * 1.5, z + 1.4 + w * 1.5, 0, 1)
   })
+  // Port Melbourne along the waterline, so the towers stand on something.
+  for (let i = 0; i < 34; i += 1) {
+    const z = -110 + i * 6.4
+    skyline.box(haze, 146, 150.5, SEA - 1, 2.2 + ((i * 7) % 5) * 0.8, z, z + 6.6, 0, 1)
+    if (i % 3 !== 0) skyline.box(window, 145.8, 146, 1, 1.5, z + 2, z + 2.7, 0, 1)
+  }
+  skyline.box(haze, 144, 146.5, SEA - 1, 0.5, -130, 125, 0, 1)
   const city = skyline.bake({ castShadow: false })
   const paint = mat(0xd9d8d0, 0.5)
   const blue = mat(0x2a3f5c, 0.5)

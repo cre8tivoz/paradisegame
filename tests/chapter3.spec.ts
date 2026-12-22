@@ -249,6 +249,12 @@ test('Chapter 3: everything can be looked at, place by place', async ({ page }) 
   await hear(page, 'chapter3.lodge.rosie.day')
   await goTo(page, 'pl.room4')
   await expect(page.locator('#action-button')).toContainText('Look')
+
+  // Out of the parlour with Moretti in the doorway, then round by the yard: 1A is still sealed.
+  await goTo(page, 'lodge.tv')
+  await goTo(page, 'kitchen.sink')
+  await goTo(page, 'lodge.tv')
+  await goTo(page, 'verandah.stairs')
   expect(errors).toEqual([])
 })
 

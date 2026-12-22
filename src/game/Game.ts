@@ -264,8 +264,8 @@ export class Game {
   /** The Chapter 2 story, once it has begun. */
   private chapter2: Chapter2 | null = null
   private chapter3: Chapter3 | null = null
-  /** Has gone after somebody who moved, once already. */
-  private chased = false
+  /** Times this walk has had to find another way. */
+  private retries = 0
   /** What Chapter 1 had in the case file, for when Chapter 3 is over. */
   private filedBefore: string[] = []
   /** What to come back to after talking, in Chapter 2. */
@@ -1357,6 +1357,8 @@ export class Game {
     while (queue.length > 0) {
       const id = queue.shift()!
       for (const [a, b] of ROUTE_EDGES) {
+        // Room 1A is taped off once Chapter 1 is done, so go round by the yard.
+        if (this.story !== null && b === 'room1ADoor') continue
         const next = a === id ? b : b === id ? a : null
         if (next === null || previous.has(next)) {
           continue
@@ -1447,7 +1449,7 @@ export class Game {
     if (!entry.active) {
       return
     }
-    this.chased = false
+    this.retries = 0
     this.clearLook()
     this.closeUp = null
     this.player.stop()
@@ -1524,10 +1526,12 @@ export class Game {
     const heightDiff = Math.abs(this.player.position.y - entry.standPoint.y)
     const inRange =
       heightDiff < 1.0 && distanceToProxy(this.player.position, entry.proxy) <= entry.range
-    // Moretti moves about. If he has, go to where he is now, but don't chase him.
-    if (!inRange && entry.dynamicStand === true && !this.chased) {
+    // Somebody stepped in the way, or Moretti has moved off. Look for another
+    // way from here, but don't chase him.
+    if (!inRange && this.story !== null && this.retries < 2) {
+      const retries = this.retries + 1
       this.selectEntry(entry)
-      this.chased = true
+      this.retries = retries
       return
     }
     if (!inRange) {
