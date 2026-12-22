@@ -417,6 +417,40 @@ body {
   font-size: 0.82rem;
 }
 
+.chapter-more {
+  display: none;
+}
+
+/* One row on phones, to leave the road and the front door clear to tap. */
+@media (pointer: coarse), (max-width: 760px) {
+  .chapter-picker {
+    flex-flow: row wrap;
+    justify-content: flex-end;
+    max-width: 350px;
+  }
+
+  .chapter-picker .chapter-more {
+    display: block;
+    order: 1;
+  }
+
+  .chapter-picker .chapter-continue {
+    order: 0;
+  }
+
+  .chapter-picker button {
+    order: 2;
+  }
+
+  .chapter-picker:not(.is-open) button:not(.chapter-more, .chapter-continue) {
+    display: none;
+  }
+
+  .chapter-picker.is-open button:not(.chapter-more, .chapter-continue) {
+    flex: 1 0 100%;
+  }
+}
+
 @media (pointer: coarse), (max-width: 760px) {
   .c2-top {
     top: calc(8px + env(safe-area-inset-top));

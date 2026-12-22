@@ -52,6 +52,9 @@ async function carryOn(page: Page, button: string): Promise<void> {
     g.renderer.render = () => {}
   })
   await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 20_000 })
+  // On a phone the list is folded away.
+  const more = page.getByRole('button', { name: 'Chapters', exact: true })
+  if (!button.startsWith('Continue') && (await more.isVisible())) await more.click()
   await page.getByRole('button', { name: button }).click()
   await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter4', null, { timeout: 60_000 })
   await settled(page)
