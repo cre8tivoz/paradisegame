@@ -220,8 +220,11 @@ test('Chapter 3: from the lab report to the thumb on the glass', async ({ page, 
   await expect(page.locator('.notebook-pair figure')).toHaveCount(2)
   await page.getByRole('button', { name: 'Show Moretti' }).click()
   await hear(page, 'chapter3.moretti.wrap')
-  await expect(goal(page)).toHaveText("Sterling's office, first thing. To be continued")
-  expect(await state(page)).toMatchObject({ indoors: 'room4', done: true })
+
+  // On to Chapter 4, with everything he has found.
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter4', null, { timeout: 60_000 })
+  await expect(goal(page)).toHaveText('Serve the warrant on Sterling')
+  expect(await evidence(page)).toEqual(expect.arrayContaining(['print', 'glass', 'ticket']))
   expect(errors).toEqual([])
 })
 
@@ -277,11 +280,12 @@ test('Chapter 3: closing the game keeps the place, and Chapter 1 gets its notebo
   await putAway(page)
   await hear(page, 'chapter3.moretti.wrap')
 
-  // Back to the start: the lodge is as it was in Chapter 1.
+  // Chapter 4 has begun. Back to the start from there: the lodge is as it was in Chapter 1.
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter4', null, { timeout: 60_000 })
   const before = await page.evaluate(() => {
     const g = (window as WindowWithExtras).__GAME__
     g.teardownStory()
-    return { evidence: g.caseFile.listIds(), room: g.lodge.room4.group.visible, chapter: g.chapter3 }
+    return { evidence: g.caseFile.listIds(), room: g.lodge.room4.group.visible, chapters: [g.chapter3, g.chapter4] }
   })
-  expect(before).toEqual({ evidence: [], room: false, chapter: null })
+  expect(before).toEqual({ evidence: [], room: false, chapters: [null, null] })
 })

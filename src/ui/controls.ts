@@ -6,7 +6,7 @@
  * keyboard focus. The zoom buttons only show on touch screens.
  */
 
-export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk' | 'Get in' | 'Search' | 'Read' | 'Leave' | 'Unlock' | 'Confront'
+export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk' | 'Get in' | 'Search' | 'Read' | 'Leave' | 'Unlock' | 'Open' | 'Confront'
 
 /** Something else within reach, offered beside the main action. */
 export interface ReachOption {

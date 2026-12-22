@@ -46,6 +46,7 @@ const DEFAULT: IsoCameraConfig = {
 
 /** Height of the point the camera looks at, up from Miller's feet. */
 const CHEST = 1.3
+const FOCUS_POLAR = Math.PI * 0.39
 
 export interface CameraFocus {
   /** What to look at. */
@@ -53,6 +54,10 @@ export interface CameraFocus {
   /** Heading from Miller to it. The camera comes round to one side of this. */
   readonly heading: number
   readonly distance: number
+  /** From straight up, down. Past a right angle it looks up at things. */
+  readonly polar?: number
+  /** How far round to one side. */
+  readonly swing?: number
 }
 
 export class IsoCamera {
@@ -74,6 +79,9 @@ export class IsoCamera {
   private readonly focusPoint = new THREE.Vector3()
   private focusAzimuth = 0
   private focusDistance = 2
+  private focusPolar = FOCUS_POLAR
+  /** Where the last four are gliding to. */
+  private readonly goal = { point: new THREE.Vector3(), azimuth: 0, distance: 2, polar: FOCUS_POLAR }
   private readonly look = new THREE.Vector3()
 
   constructor(aspect: number, cfg: Partial<IsoCameraConfig> = {}) {
@@ -114,18 +122,19 @@ export class IsoCamera {
   }
 
   setFocus(focus: CameraFocus | null): void {
-    if (focus !== null && this.focus === null) {
+    if (focus !== null && (this.focus === null || focus.point.distanceTo(this.goal.point) > 1)) {
       // Come round whichever side is the shorter swing.
       const behind = focus.heading + Math.PI
-      const swing = 0.95
+      const swing = focus.swing ?? 0.95
       const a = nearestAngle(this.cfg.azimuth, behind + swing)
       const b = nearestAngle(this.cfg.azimuth, behind - swing)
-      this.focusAzimuth = Math.abs(a - this.cfg.azimuth) < Math.abs(b - this.cfg.azimuth) ? a : b
-      if (this.cfg.azimuthClamp !== undefined) {
-        this.focusAzimuth = THREE.MathUtils.clamp(this.focusAzimuth, ...this.cfg.azimuthClamp)
-      }
-      this.focusPoint.copy(focus.point)
-      this.focusDistance = focus.distance
+      const { goal } = this
+      goal.azimuth = this.clampAzimuth(Math.abs(a - this.cfg.azimuth) < Math.abs(b - this.cfg.azimuth) ? a : b)
+      goal.point.copy(focus.point)
+      goal.distance = focus.distance
+      goal.polar = focus.polar ?? FOCUS_POLAR
+      // Already in on something: glide from there. Otherwise start at the goal.
+      if (this.focusAmount < 0.05) this.glide(1)
     }
     this.focus = focus
   }
@@ -162,6 +171,7 @@ export class IsoCamera {
     this.wide = wide
     this.cfg.target.lerpVectors(this.chest, overview, wide)
 
+    this.glide(1 - Math.exp(-3 * delta))
     const focusing = this.focus !== null && wide === 0
     this.focusAmount = approach(this.focusAmount, focusing ? 1 : 0, focusing ? 3.6 : 4.5, delta)
     if (this.focusAmount < 0.002) this.focusAmount = 0
@@ -248,7 +258,7 @@ export class IsoCamera {
     const mix = THREE.MathUtils.lerp
     const azimuth = mix(this.cfg.azimuth, this.focusAzimuth, t)
     const lifted = Math.max(this.cfg.polarClamp[0], this.cfg.polar - OVERVIEW_LIFT * this.wide)
-    const polar = mix(lifted, Math.PI * 0.39, t)
+    const polar = mix(lifted, this.focusPolar, t)
     const distance = mix(this.cfg.distance, this.focusDistance, t)
     this.look.lerpVectors(this.cfg.target, this.focusPoint, t)
     this.camera.position.set(
@@ -273,6 +283,14 @@ export class IsoCamera {
     this.easeTo = null
     this.cfg.distance = THREE.MathUtils.clamp(distance, this.cfg.minDistance, this.cfg.maxDistance)
     this.apply()
+  }
+
+  private glide(amount: number): void {
+    const { goal } = this
+    this.focusPoint.lerp(goal.point, amount)
+    this.focusAzimuth += (goal.azimuth - this.focusAzimuth) * amount
+    this.focusDistance += (goal.distance - this.focusDistance) * amount
+    this.focusPolar += (goal.polar - this.focusPolar) * amount
   }
 
   private clampAzimuth(azimuth: number): number {

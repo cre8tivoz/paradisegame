@@ -1,7 +1,7 @@
 import type { PlaceId } from '../game/place.ts'
 
 /** The places this chapter goes to. */
-export type Chapter2Place = Exclude<PlaceId, 'bank' | 'pier'>
+export type Chapter2Place = Extract<PlaceId, 'street' | 'station' | 'office'>
 
 /**
  * How far Miller has got through Chapter 2, and nothing else. No scene, no

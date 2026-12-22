@@ -1,4 +1,4 @@
-import { CARRIED, CHAPTER3_EVIDENCE } from './casework.ts'
+import { CARRIED, CHAPTER3_EVIDENCE, CHAPTER4_EVIDENCE } from './casework.ts'
 
 /**
  * Evidence definitions. Knowledge that lands in the case file, not objects
@@ -117,7 +117,7 @@ export const SCENE1_EVIDENCE: readonly EvidenceDef[] = [
 ]
 
 /** Everything there is to file, in the order it turns up. */
-export const ALL_EVIDENCE: readonly EvidenceDef[] = [...SCENE1_EVIDENCE, ...CARRIED, ...CHAPTER3_EVIDENCE]
+export const ALL_EVIDENCE: readonly EvidenceDef[] = [...SCENE1_EVIDENCE, ...CARRIED, ...CHAPTER3_EVIDENCE, ...CHAPTER4_EVIDENCE]
 
 const byId = new Map(ALL_EVIDENCE.map((entry) => [entry.id, entry]))
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { Loop } from '../core/loop.ts'
-import { IsoCamera, LODGE_OVERVIEW } from '../systems/iso-camera.ts'
+import { type CameraFocus, IsoCamera, LODGE_OVERVIEW } from '../systems/iso-camera.ts'
 import { Cutaway, LODGE_INSIDE } from '../systems/cutaway.ts'
 import { BAR_INSIDE } from '../world/chapter2/bar.ts'
 import { DetailCulling } from '../systems/detailCulling.ts'
@@ -19,8 +19,10 @@ import type { Chapter2Save } from '../chapter2/story.ts'
 import type { StoryHost } from '../chapter2/Chapter2.ts'
 import { Chapter3, loadChapter3Cast } from '../chapter3/Chapter3.ts'
 import type { Chapter3Save } from '../chapter3/story.ts'
-import { CARRIED } from '../case/casework.ts'
-import { SCENE1_EVIDENCE } from '../case/evidence.ts'
+import { Chapter4, loadChapter4Cast } from '../chapter4/Chapter4.ts'
+import type { Chapter4Save } from '../chapter4/story.ts'
+import { CARRIED, CHAPTER3_EVIDENCE } from '../case/casework.ts'
+import { type EvidenceDef, SCENE1_EVIDENCE } from '../case/evidence.ts'
 import { EXTERIOR } from '../materials/palette.ts'
 import { PLAYER } from '../core/config.ts'
 import { emit, on } from '../core/events.ts'
@@ -264,6 +266,7 @@ export class Game {
   /** The Chapter 2 story, once it has begun. */
   private chapter2: Chapter2 | null = null
   private chapter3: Chapter3 | null = null
+  private chapter4: Chapter4 | null = null
   /** Times this walk has had to find another way. */
   private retries = 0
   /** What Chapter 1 had in the case file, for when Chapter 3 is over. */
@@ -457,6 +460,7 @@ export class Game {
       backdrop: EXTERIOR.sky,
       furthest: this.iso.furthest,
     }
+    this.street.details?.putAway(room1a.props.spreadFlat, true)
     this.place = this.street
 
     this.player = player
@@ -476,7 +480,7 @@ export class Game {
     this.hud = new Hud(this.hudRoot, (objectId) => this.registry.get(objectId)?.description)
     this.panel = new DialoguePanel(this.hudRoot, this.runner)
     this.notebook = new Notebook(this.hudRoot, this.caseFile)
-    this.notebook.onPair = (pair) => this.chapter3?.handlePair(pair)
+    this.notebook.onPair = (pair) => (this.chapter3 ?? this.chapter4)?.handlePair(pair)
     this.notebook.onDone = () => {
       this.closeNotebook()
     }
@@ -1118,8 +1122,10 @@ export class Game {
   }
 
   /** What the camera should move in on, if anything. */
-  private cameraFocus(): { point: THREE.Vector3; heading: number; distance: number } | null {
+  private cameraFocus(): CameraFocus | null {
     const p = this.player.position
+    const view = this.chapter4?.view ?? null
+    if (view !== null) return view
     const speaker = this.activeDialogueGraph === null ? null : this.dialoguePartner()
     if (speaker !== null) {
       const dx = speaker.x - p.x
@@ -1358,7 +1364,8 @@ export class Game {
       const id = queue.shift()!
       for (const [a, b] of ROUTE_EDGES) {
         // Room 1A is taped off once Chapter 1 is done, so go round by the yard.
-        if (this.story !== null && b === 'room1ADoor') continue
+        // Chapter 4 has him inside already, or the tape is off it again.
+        if (this.story !== null && this.chapter4 === null && b === 'room1ADoor') continue
         const next = a === id ? b : b === id ? a : null
         if (next === null || previous.has(next)) {
           continue
@@ -1938,29 +1945,33 @@ export class Game {
     this.flushBagDialogue()
     this.updateAction()
     this.chapter3?.handleNotebookClosed()
+    this.chapter4?.handleNotebookClosed()
   }
 
   private focusCanvas(): void {
     this.renderer.domElement.focus({ preventScroll: true })
   }
 
-  // === Chapters 2 and 3 ===
+  // === Chapters 2 to 4 ===
 
   /** Whichever later chapter is being played. */
-  private get story(): Chapter2 | Chapter3 | null {
-    return this.chapter2 ?? this.chapter3
+  private get story(): Chapter2 | Chapter3 | Chapter4 | null {
+    return this.chapter2 ?? this.chapter3 ?? this.chapter4
   }
 
   /** What to offer on the opening card. */
   private chapterChoices(stored: SceneManager['stored']): ChapterChoice[] {
     const second = stored?.chapter2
     const third = stored?.chapter3
+    const fourth = stored?.chapter4
     const choices: ChapterChoice[] = []
-    if (third !== undefined) choices.push({ text: 'Continue Chapter 3', open: () => this.openChapter3(third) })
+    if (fourth !== undefined && !fourth.progress.done) choices.push({ text: 'Continue Chapter 4', open: () => this.openChapter4(fourth) })
+    else if (third !== undefined && !third.progress.done) choices.push({ text: 'Continue Chapter 3', open: () => this.openChapter3(third) })
     else if (second !== undefined && !second.progress.caseMade) choices.push({ text: 'Continue Chapter 2', open: () => this.openChapter2(second) })
     const finished = stored?.completed.includes('scene1') === true
     choices.push({ text: second !== undefined ? 'Restart Chapter 2' : finished ? 'Start Chapter 2' : 'Skip to Chapter 2', open: () => this.openChapter2() })
     choices.push({ text: third !== undefined ? 'Restart Chapter 3' : second?.progress.caseMade === true ? 'Start Chapter 3' : 'Skip to Chapter 3', open: () => this.openChapter3() })
+    choices.push({ text: fourth !== undefined ? 'Restart Chapter 4' : third?.progress.done === true ? 'Start Chapter 4' : 'Skip to Chapter 4', open: () => this.openChapter4() })
     return choices
   }
 
@@ -1972,6 +1983,11 @@ export class Game {
   /** The same for Chapter 3. */
   openChapter3(saved?: Chapter3Save): void {
     if (this.leaveForLater()) void this.enterChapter3(saved)
+  }
+
+  /** And for Chapter 4. */
+  openChapter4(saved?: Chapter4Save): void {
+    if (this.leaveForLater()) void this.enterChapter4(saved)
   }
 
   /** Clear Chapter 1 off the screen. False if a later chapter is already up. */
@@ -1996,7 +2012,8 @@ export class Game {
       rosie: this.rosie,
       lodge: this.lodge,
       street: this.street,
-      gone: [this.room1a.props.body, ...['lodge.diary', 'yard.hammer', 'lodge.ashtray'].map((id) => this.street.registry.get(id)!.object)],
+      gone: [this.room1a.props.body, this.room1a.props.spread, ...['lodge.diary', 'yard.hammer', 'lodge.ashtray'].map((id) => this.street.registry.get(id)!.object)],
+      left: [this.room1a.props.spreadFlat],
       enter: (place, [x, y, z, yaw]) => {
         this.enterPlace(place, x, y, z, yaw)
       },
@@ -2080,20 +2097,15 @@ export class Game {
       }
       this.teardownStory()
       this.readyForStory(true)
-      this.filedBefore = this.caseFile.listIds()
-      const carried = [...SCENE1_EVIDENCE, ...CARRIED].map(({ id }) => id)
-      this.notebook.setComparing(true)
+      const setEvidence = this.keepFile([...SCENE1_EVIDENCE, ...CARRIED])
       this.chapter3 = new Chapter3(
         {
           ...this.storyHost(),
           save: (progress) => {
             this.sceneManager.saveChapter3(progress)
           },
-          setEvidence: (found) => {
-            if (this.caseFile.size === carried.length + found.length) return
-            this.caseFile.restore([...carried, ...found])
-            this.notebook.refresh()
-          },
+          setEvidence,
+          finish: () => this.enterChapter4(),
         },
         saved,
       )
@@ -2105,6 +2117,59 @@ export class Game {
       console.error('Chapter 3 failed to start', err)
     } finally {
       this.storyStarting = false
+    }
+  }
+
+  /** Set Chapter 4 up, after Chapter 3 or from the title. The screen is black by now. */
+  private async enterChapter4(saved?: Chapter4Save): Promise<void> {
+    if (this.chapter4 !== null || this.storyStarting || this.disposed) {
+      return
+    }
+    this.storyStarting = true
+    this.picker.dismiss()
+    try {
+      await loadChapter4Cast()
+      if (this.disposed || !this.storyStarting) {
+        return
+      }
+      this.teardownStory()
+      this.readyForStory(true)
+      const setEvidence = this.keepFile([...SCENE1_EVIDENCE, ...CARRIED, ...CHAPTER3_EVIDENCE])
+      this.chapter4 = new Chapter4(
+        {
+          ...this.storyHost(),
+          room: this.room1a,
+          save: (progress) => {
+            this.sceneManager.saveChapter4(progress)
+          },
+          setEvidence,
+          restart: () => {
+            history.replaceState(null, '', window.location.pathname)
+            window.location.reload()
+          },
+        },
+        saved,
+      )
+      this.chapter4.begin(saved)
+      this.sceneManager.revealNextScene()
+      this.updateAction()
+      this.publishDiagnostics()
+    } catch (err) {
+      console.error('Chapter 4 failed to start', err)
+    } finally {
+      this.storyStarting = false
+    }
+  }
+
+  /** The notebook holds what a chapter starts with, and whatever has been found since. */
+  private keepFile(start: readonly EvidenceDef[]): (found: readonly string[]) => void {
+    this.filedBefore = this.caseFile.listIds()
+    const carried = start.map(({ id }) => id)
+    this.notebook.setComparing(true)
+    return (found) => {
+      if (this.caseFile.size === carried.length + found.length) return
+      this.caseFile.restore([...carried, ...found])
+      this.notebook.refresh()
     }
   }
 
@@ -2133,7 +2198,7 @@ export class Game {
       return
     }
     this.talkingTo = null
-    if (this.chapter3 !== null) {
+    if (this.story.hasNotebook) {
       this.notebook.setComparing(false)
       this.caseFile.restore(this.filedBefore)
       this.notebook.refresh()
@@ -2141,6 +2206,7 @@ export class Game {
     this.story.dispose()
     this.chapter2 = null
     this.chapter3 = null
+    this.chapter4 = null
     this.enterPlace(this.street, this.lodge.spawn.x, this.lodge.spawn.y, this.lodge.spawn.z, this.lodge.spawnYaw)
     this.moretti.reset(this.street.solver)
     this.rosie.setStation(this.rosieMoved ? 'parlour' : 'reception')
@@ -2304,8 +2370,9 @@ export class Game {
       elapsed: this.elapsedTime,
       complete: this.sceneManager.isComplete,
       completedSceneId: this.sceneManager.isComplete ? this.sceneManager.currentId : null,
-      chapter: this.chapter3 !== null ? 'chapter3' : this.chapter2 !== null ? 'chapter2' : 'scene1',
+      chapter: this.chapter4 !== null ? 'chapter4' : this.chapter3 !== null ? 'chapter3' : this.chapter2 !== null ? 'chapter2' : 'scene1',
       chapter3: this.chapter3?.debugState() ?? null,
+      chapter4: this.chapter4?.debugState() ?? null,
       chapter2: this.chapter2 === null ? null : {
         ...this.chapter2.debugState(),
         selectedId: this.selected?.id ?? null,

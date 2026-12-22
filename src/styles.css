@@ -118,6 +118,75 @@ body {
 
 .c2-record,
 .c2-complaint,
+.c4-end {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 24px max(18px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  background: linear-gradient(rgba(5, 10, 8, 0) 25%, rgba(5, 10, 8, 0.86) 72%);
+  z-index: 30;
+  pointer-events: auto;
+  overflow-y: auto;
+}
+
+.c4-end.is-open {
+  display: flex;
+}
+
+.c4-end-card {
+  width: min(560px, 92vw);
+  color: #f6f1df;
+  text-align: center;
+  animation: c4-end-in 1.6s ease-out both;
+}
+
+.c4-end-card p {
+  margin: 0 0 10px;
+  font-size: 0.98rem;
+  line-height: 1.5;
+}
+
+.c4-end-card .c4-end-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 2rem;
+  line-height: 1.2;
+}
+
+.c4-end-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 18px;
+}
+
+.c4-end-buttons button {
+  min-height: 48px;
+  padding: 10px 20px;
+  border: 1px solid rgba(246, 241, 223, 0.6);
+  border-radius: 4px;
+  background: rgba(5, 10, 8, 0.4);
+  color: #f6f1df;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.c4-end-buttons button:focus-visible {
+  outline: 2px solid #f6f1df;
+  outline-offset: 2px;
+}
+
+@keyframes c4-end-in {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .c4-end-card { animation: none; }
+}
+
 .c2-page,
 .c2-map {
   position: absolute;
@@ -434,6 +503,11 @@ body {
 }
 
 .hint.is-done {
+  opacity: 0;
+}
+
+.c4-end.is-open ~ .hint,
+.hud:has(.c4-end.is-open) .hint {
   opacity: 0;
 }
 

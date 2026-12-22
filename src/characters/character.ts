@@ -88,6 +88,9 @@ const MANNERS: Readonly<Record<CharacterId, Manner>> = {
   teller: { hang: 10, rightBend: 0 },
 }
 
+/** How high the hip joint is on a chair. */
+const SEAT = 0.57
+
 type Side = 'L' | 'R'
 
 interface Leg {
@@ -135,6 +138,8 @@ export class Character implements Actor {
   crouch = 0
   /** 0 to 1, how far the right hand reaches out in front. Eased. */
   reach = 0
+  /** Sat down on something of ordinary height, hands in front. */
+  seated = false
   /** 0 to 1, how far each arm is lifted out sideways to above the shoulder. */
   readonly raise = { L: 0, R: 0 }
   /** A world point to turn the head to, or null to look ahead. */
@@ -310,6 +315,7 @@ export class Character implements Actor {
     )
     const twist = move * Math.sin(wave) * MathUtils.lerp(0.1, 0.17, pace)
     this.hips.rotation.set(0, -twist, 0)
+    if (this.seated) this.hips.position.set(0, SEAT, 0)
 
     // Upper body: counter-twists, leans into speed, turns and crouches.
     const lean = move * MathUtils.lerp(0.045, 0.2, pace) + crouch * 0.62
@@ -346,12 +352,20 @@ export class Character implements Actor {
       lift = MathUtils.lerp(0.095, 0.13, pace) * (1 - t) ** 2 + arc * MathUtils.lerp(0.075, 0.27, pace)
       pitch = MathUtils.lerp(0.85, -0.32 * (1 - pace * 0.7), MathUtils.smoothstep(t, 0, 0.75))
     }
+    if (this.seated) {
+      // Knees over the front of the chair, one foot a little ahead of the other.
+      z = 0.4 + leg.sign * 0.05
+      lift = 0
+      pitch = 0
+    }
     const c = this.crouchNow
     const idleZ = leg.sign * 0.03 + leg.sign * c * 0.17
     const backFoot = leg.sign < 0 ? c : 0
-    z = MathUtils.lerp(idleZ, z * 0.98, move)
-    lift = MathUtils.lerp(backFoot * 0.075, lift, move)
-    pitch = MathUtils.lerp(backFoot * 0.6, pitch, move)
+    if (!this.seated) {
+      z = MathUtils.lerp(idleZ, z * 0.98, move)
+      lift = MathUtils.lerp(backFoot * 0.075, lift, move)
+      pitch = MathUtils.lerp(backFoot * 0.6, pitch, move)
+    }
 
     // Two-bone leg in the side plane.
     const hipY = this.hips.position.y + leg.thigh.position.y
@@ -386,6 +400,11 @@ export class Character implements Actor {
       0.16 + move * (0.14 - swing * 0.16) + pace * 1.15 + c * (arm.sign > 0 ? 0.4 : 0.35) + reach * 0.25 +
       (arm.sign < 0 ? this.manner.rightBend * (1 - move) : 0)
     arm.fore.quaternion.setFromAxisAngle(arm.bendAxis, bend * (1 - lifted * 0.9))
+    if (this.seated) {
+      // Forearms on the table.
+      arm.upper.rotation.set(-0.62, 0, -arm.sign * (REST_ARM - this.hang - 0.02))
+      arm.fore.quaternion.setFromAxisAngle(arm.bendAxis, 0.98)
+    }
     arm.hand.quaternion.setFromAxisAngle(arm.bendAxis, 0.08 + pace * 0.1 - reach * 0.2)
   }
 }

@@ -6,7 +6,7 @@ import { BoxCollisionSolver, type WalkableRegion } from '../world/collision.ts'
 import type { Mood } from '../world/daylight.ts'
 import { InteractableRegistry } from './interactables.ts'
 
-export type PlaceId = 'street' | 'station' | 'office' | 'bank' | 'pier'
+export type PlaceId = 'street' | 'station' | 'office' | 'bank' | 'pier' | 'interview'
 
 /**
  * Somewhere Miller can be. Only one is up at a time: its own floors, walls,

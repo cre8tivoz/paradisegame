@@ -29,6 +29,8 @@ export interface NextDay {
   readonly register: Object3D
   /** Mark's packed bag. It comes and goes with him. */
   readonly suitcase: Object3D
+  /** The tape on the door from the verandah into 1A. */
+  readonly verandahTape: Object3D
 }
 
 /** Things that are only here the day after: tape on 1A, the guest register, Mark's bag. */
@@ -38,15 +40,18 @@ export function nextDay(parent: Object3D, m: LodgeMaterials, strip: (from: reado
   parent.add(group)
 
   const F = FIRST_FLOOR
-  const tape = (x: number, z0: number, z1: number): void => {
+  const tape = (x: number, z0: number, z1: number): Group => {
+    const across = new Group()
+    group.add(across)
     for (const [a, b] of [[0.55, 1.5], [1.5, 0.55], [1.02, 1.02]] as const) {
       const mesh = strip([x, F + a, z0], [x, F + b, z1], 0.02)
       mesh.userData = { kind: 'prop', storey: 1 }
-      group.add(mesh)
+      across.add(mesh)
     }
+    return across
   }
   tape(INNER - 0.02, ROOM_1A_DOOR.z0 - 0.08, ROOM_1A_DOOR.z1 + 0.08)
-  tape(VERANDAH_DOOR.x + 0.12, VERANDAH_DOOR.z0 - 0.08, VERANDAH_DOOR.z1 + 0.08)
+  const verandahTape = tape(VERANDAH_DOOR.x + 0.12, VERANDAH_DOOR.z0 - 0.08, VERANDAH_DOOR.z1 + 0.08)
 
   // The guest register, open on the desk where the ashtray was.
   const register = new Piece('guest-register', group)
@@ -78,5 +83,5 @@ export function nextDay(parent: Object3D, m: LodgeMaterials, strip: (from: reado
   suitcase.box(m.paper, 1.24, 1.32, 0.2, 0.3, z0 + 0.024, z0 + 0.031, 0.001, 1)
   suitcase.bake()
 
-  return { group, register: register.group, suitcase: suitcase.group }
+  return { group, register: register.group, suitcase: suitcase.group, verandahTape }
 }

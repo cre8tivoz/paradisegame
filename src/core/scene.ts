@@ -4,6 +4,7 @@ import { Save } from './save.ts'
 import type { SceneId } from './save.ts'
 import type { Chapter2Save } from '../chapter2/story.ts'
 import type { Chapter3Save } from '../chapter3/story.ts'
+import type { Chapter4Save } from '../chapter4/story.ts'
 
 /**
  * Scene manager. Owns the fade and the save written on a scene boundary.
@@ -79,6 +80,10 @@ export class SceneManager {
 
   saveChapter3(progress: Chapter3Save): void {
     this.save.writeChapter3(progress)
+  }
+
+  saveChapter4(progress: Chapter4Save): void {
+    this.save.writeChapter4(progress)
   }
 
   /** Emit load for the active scene. Call once the world is up. */

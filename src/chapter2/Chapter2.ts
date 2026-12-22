@@ -75,6 +75,8 @@ export interface StoryHost {
   readonly street: Place
   /** What was taken away yesterday: the evidence, and Crystal. */
   readonly gone: readonly Object3D[]
+  /** What is there instead. */
+  readonly left: readonly Object3D[]
   /** Put Miller somewhere. */
   enter(place: Place, spot: Spot): void
   talk(graph: DialogueGraph): void
@@ -590,7 +592,9 @@ export class Chapter2 {
   }
 
   private putAwayYesterday(away: boolean): void {
-    for (const object of this.host.gone) this.host.street.details?.putAway(object, away)
+    const { gone, left, street } = this.host
+    for (const object of gone) street.details?.putAway(object, away)
+    for (const object of left) street.details?.putAway(object, !away)
   }
 }
 

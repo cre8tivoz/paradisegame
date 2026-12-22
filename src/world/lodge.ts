@@ -124,6 +124,12 @@ export interface Lodge {
   setNextDay(on: boolean): void
   /** Chapter 3, after dark: lamps lit, the street in shadow, Room 4 ready to be let into. */
   setNight(on: boolean): void
+  /** Chapter 4, waiting in 1A with the lamp off. `lamp` puts it on; `entered` is the verandah tape torn through. */
+  setVigil(on: boolean, lamp?: boolean, entered?: boolean): void
+  /** Chapter 4, dawn: the constables go and the tape comes down off the steps. */
+  setTapeDown(down: boolean): void
+  /** Somebody turns the sign off at the switch. It stutters first. */
+  setSign(on: boolean): void
   /** What the hall clock says. */
   setClock(hours: number, minutes: number): void
   /** One tube in the sign is crook. Called once a frame with elapsed and delta seconds. */
@@ -475,6 +481,8 @@ export function buildLodge(): Lodge {
   })
   const neonPlateMesh = new Mesh(new PlaneGeometry(4.05, 2.7), neonMat)
   neonPlateMesh.position.set(0, 4.25, frontZ0 - 0.2)
+  // Turned to face the street.
+  neonPlateMesh.rotation.y = Math.PI
   neon.add(neonPlateMesh)
   tagStorey(neonPlateMesh, 0, 'wall', FRONT_NORMAL)
 
@@ -797,6 +805,29 @@ export function buildLodge(): Lodge {
   }
   group.add(night)
 
+  // The neon through Crystal's window, and the lamp in the ceiling.
+  const vigil = new Group()
+  vigil.name = 'lodge.vigil'
+  vigil.visible = false
+  const glow = new PointLight(0xff5f82, 5, 6, 1.4)
+  glow.position.set(3.1, FIRST + 1.75, 0.25)
+  const moon = new PointLight(0x8fb0e8, 2.6, 7, 1.3)
+  moon.position.set(5.7, FIRST + 1.9, 1.1)
+  const ceilingLamp = new PointLight(0xffd29a, 0, 9, 1.5)
+  ceilingLamp.position.set(4.2, FIRST + 2.2, 2.5)
+  vigil.add(glow, moon, ceilingLamp)
+  group.add(vigil)
+
+  /** 1 is lit. Below nothing means it is still stuttering out. */
+  let sign = 1
+  let signGoal = 1
+  let down = false
+  const post = (on: boolean): void => {
+    uniforms.visible = on
+    tape.visible = on
+    for (const { shut, solid } of posted) { if (on) solid.copy(shut); else solid.makeEmpty() }
+  }
+
   return {
     group,
     constables,
@@ -838,9 +869,8 @@ export function buildLodge(): Lodge {
     setNextDay(on: boolean): void {
       dayAfterNow = on
       dayAfter.group.visible = on
-      uniforms.visible = !on
-      tape.visible = !on
-      for (const { shut, solid } of posted) { if (on) solid.makeEmpty(); else solid.copy(shut) }
+      down = false
+      post(!on)
       for (const { shut, solid } of sealed) { if (on) solid.copy(shut); else solid.makeEmpty() }
       clock.set(on ? 13 : 15, on ? 50 : 0)
       bar.setOpen(on)
@@ -851,16 +881,30 @@ export function buildLodge(): Lodge {
       street.setNight(on)
       room4.setUsed(on)
     },
+    setVigil(on: boolean, lamp = false, entered = false): void {
+      vigil.visible = on
+      if (on) night.visible = false
+      ceilingLamp.intensity = on && lamp ? 15 : 0
+      dayAfter.verandahTape.visible = !entered
+    },
+    setTapeDown(on: boolean): void {
+      down = on
+      post(!on && !dayAfterNow)
+    },
+    setSign(on: boolean): void {
+      if (on) sign = 1
+      signGoal = on ? 1 : 0
+    },
     setClock: clock.set,
     update(elapsed: number, delta: number, playerPos: Vector3): void {
       if (bar.group.visible) bar.update(elapsed)
-      if (!dayAfterNow) constables.forEach((constable) => {
+      if (!dayAfterNow && !down) constables.forEach((constable) => {
         constable.lookAt = playerPos.distanceTo(constable.root.position) < 9 ? playerPos : null
         constable.animate(delta, 0)
       })
       const dz = Math.abs(playerPos.z - TAPE_Z)
       const dx = Math.abs(playerPos.x)
-      if (!dayAfterNow && dz < 3.6 && dx < 3 && playerPos.y < 1) tapeLifting = true
+      if (!dayAfterNow && !down && dz < 3.6 && dx < 3 && playerPos.y < 1) tapeLifting = true
       else if (dz > 4.8 || dx > 4.2 || playerPos.y > 1.5) tapeLifting = false
       const goal = tapeLifting ? 1 : 0
       if (tapeLiftT !== goal) {
@@ -886,6 +930,11 @@ export function buildLodge(): Lodge {
       const failing = beat < -1.72
       neonMat.map = failing ? neonTexB : neonTexA
       neonMat.opacity = failing ? 0.35 : 1
+      if (signGoal === 0) {
+        sign = Math.max(0, sign - delta / 1.6)
+        neonMat.opacity = sign === 0 ? 0.07 : Math.sin(sign * 47) + Math.sin(sign * 23) > 0.2 ? 0.9 * sign + 0.1 : 0.1
+        neonMat.map = neonTexB
+      }
       neonMat.needsUpdate = true
     },
     setFlickerPhase(phase: number): void {

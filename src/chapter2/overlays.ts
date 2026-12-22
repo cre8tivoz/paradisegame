@@ -5,7 +5,7 @@ import { asset } from '../core/asset.ts'
 
 export type Paper = 'record' | 'complaint'
 
-type Showing = Paper | 'map' | 'page' | 'confront'
+type Showing = Paper | 'map' | 'page' | 'confront' | 'end'
 
 /** One sheet with a picture on it. */
 export interface Page {
@@ -66,6 +66,7 @@ export class Overlays {
   private readonly fade = document.createElement('div')
   private timeline: gsap.core.Timeline | undefined = undefined
   private readonly page: HTMLDivElement
+  private readonly end: HTMLDivElement
   private showing: Showing | null = null
   private readonly onClose: () => void
 
@@ -83,10 +84,11 @@ export class Overlays {
     }
     this.map = sheet('c2-map', 'Where to?', '')
     this.page = sheet('c2-page', 'Paper', '')
+    this.end = sheet('c4-end', 'The end', '')
     for (const paper of Object.values(this.papers)) paper.querySelector('button')!.addEventListener('click', () => this.close())
     this.fade.className = 'c2-fade'
     this.fade.setAttribute('aria-hidden', 'true')
-    hud.append(this.top, this.papers.record, this.papers.complaint, this.map, this.page, this.fade)
+    hud.append(this.top, this.papers.record, this.papers.complaint, this.map, this.page, this.end, this.fade)
   }
 
   get open(): Showing | null {
@@ -131,6 +133,33 @@ export class Overlays {
     this.page.setAttribute('aria-label', title)
     this.page.replaceChildren(card)
     this.reveal('page', this.page)
+  }
+
+  /** The last card in the game. */
+  showEnding(title: string, words: readonly string[], again: () => void): void {
+    const card = document.createElement('div')
+    card.className = 'c4-end-card'
+    const heading = document.createElement('p')
+    heading.className = 'c4-end-title'
+    heading.textContent = title
+    card.append(heading)
+    for (const text of words) {
+      const line = document.createElement('p')
+      line.textContent = text
+      card.append(line)
+    }
+    const row = document.createElement('div')
+    row.className = 'c4-end-buttons'
+    for (const [text, act] of [['Stay a while', () => this.close()], ['Back to the start', again]] as const) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = text
+      button.addEventListener('click', act)
+      row.append(button)
+    }
+    card.append(row)
+    this.end.replaceChildren(card)
+    this.reveal('end', this.end)
   }
 
   /** The car: pick somewhere to go. */
@@ -230,7 +259,7 @@ export class Overlays {
   dispose(): void {
     this.timeline?.kill()
     gsap.killTweensOf(this.fade)
-    for (const element of [this.top, this.papers.record, this.papers.complaint, this.map, this.page, this.fade]) element.remove()
+    for (const element of [this.top, this.papers.record, this.papers.complaint, this.map, this.page, this.end, this.fade]) element.remove()
   }
 
   private reveal(name: Showing, element: HTMLElement): void {
@@ -243,7 +272,7 @@ export class Overlays {
 
   private hide(): void {
     this.showing = null
-    for (const element of [this.papers.record, this.papers.complaint, this.map, this.page]) {
+    for (const element of [this.papers.record, this.papers.complaint, this.map, this.page, this.end]) {
       element.classList.remove('is-open')
       element.setAttribute('aria-hidden', 'true')
       element.inert = true

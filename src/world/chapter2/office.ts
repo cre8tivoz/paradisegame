@@ -21,7 +21,12 @@ export interface Office {
   readonly solids: Box3[]
   readonly floors: WalkableRegion[]
   readonly inside: Box3
-  readonly props: Record<'ledger' | 'diary' | 'files' | 'safe' | 'books' | 'certificates' | 'window' | 'coats' | 'clock' | 'door' | 'desk', Object3D>
+  readonly props: Record<'ledger' | 'diary' | 'files' | 'safe' | 'deed' | 'birth' | 'books' | 'certificates' | 'window' | 'coats' | 'clock' | 'door' | 'desk', Object3D>
+  /** Chapter 4: the safe door, and what the hands on the wall say. */
+  setSafeOpen(open: boolean, atOnce?: boolean): void
+  setClock(hours: number, minutes: number): void
+  setCoat(there: boolean): void
+  update(delta: number): void
 }
 
 const [X0, X1, Z0, Z1, H] = [-5.4, 5.4, -3.4, 3.8, 3.3]
@@ -175,7 +180,9 @@ export function buildOffice(m: LodgeMaterials): Office {
   })
   frames.bake({ castShadow: false, storey: 0, wall: OUT.back })
 
-  const safe = safePiece(group, m, iron)
+  const { safe, leaf: safeDoor, deed: trustPapers, birth } = safePiece(group, m, iron)
+  let ajar = 0
+  let ajarGoal = 0
   solids.push(aabb(3.38, 4.28, 0, 1.3, 3.0, 3.8))
 
   // === Law reports ===
@@ -252,7 +259,10 @@ export function buildOffice(m: LodgeMaterials): Office {
   const coatsGroup = coats.bake()
   const wool = blindMaterial(OFFICE.coat)
   wool.roughness = 0.97
-  hangingCoat(group, wool, m.black, 4.17, 1.64, -2.22, -0.8, 1.05)
+  const overcoat = new Group()
+  overcoat.name = 'office.overcoat'
+  group.add(overcoat)
+  hangingCoat(overcoat, wool, m.black, 4.17, 1.64, -2.22, -0.8, 1.05)
   solids.push(aabb(4.0, 4.6, 0, 1.8, -2.62, -2.05))
 
   const globe = new Piece('office.globe', group)
@@ -292,7 +302,18 @@ export function buildOffice(m: LodgeMaterials): Office {
   return {
     group, solids, floors,
     inside: aabb(X0, X1, -2, 12, Z0, Z1),
-    props: { ledger, diary, files: filesGroup, safe, books, certificates, window, coats: coatsGroup, clock: clock.group, door, desk: deskGroup },
+    setSafeOpen(open, atOnce = false) {
+      ajarGoal = open ? 1 : 0
+      if (atOnce) safeDoor.rotation.y = -(ajar = ajarGoal) * SAFE_SWING
+    },
+    setClock: clock.set,
+    setCoat(there) { overcoat.visible = there },
+    update(delta) {
+      if (ajar === ajarGoal) return
+      ajar = ajar < ajarGoal ? Math.min(ajarGoal, ajar + delta * 0.8) : Math.max(ajarGoal, ajar - delta * 0.8)
+      safeDoor.rotation.y = -ajar * ajar * (3 - 2 * ajar) * SAFE_SWING
+    },
+    props: { ledger, diary, files: filesGroup, safe, deed: trustPapers, birth, books, certificates, window, coats: coatsGroup, clock: clock.group, door, desk: deskGroup },
   }
 }
 
@@ -346,33 +367,87 @@ function clientChair(parent: Object3D, timber: MeshStandardMaterial, leather: Me
   group.rotation.y = turn
 }
 
-/** The firm's safe: cast iron, a dial, a wheel and somebody's coat of arms. */
-function safePiece(parent: Object3D, m: LodgeMaterials, iron: MeshStandardMaterial): Group {
-  const p = new Piece('office.safe', parent)
+const SAFE_SWING = 1.85
+
+/** The firm's safe: cast iron, a dial, a wheel and a deed box with Crystal's name on it. */
+function safePiece(parent: Object3D, m: LodgeMaterials, iron: MeshStandardMaterial): Record<'safe' | 'leaf' | 'deed' | 'birth', Group> {
+  const safe = new Group()
+  safe.name = 'office.safe'
+  parent.add(safe)
+  const p = new Piece('office.safe.body', safe)
   const [x0, x1, z0, z1] = [3.4, 4.26, 3.08, 3.74]
-  p.box(iron, x0, x1, 0.08, 1.28, z0 + 0.04, z1, 0.03, 4)
-  p.box(iron, x0 + 0.05, x1 - 0.05, 0.14, 1.22, z0, z0 + 0.06, 0.02, 4)
-  p.box(iron, x0 + 0.11, x1 - 0.11, 0.2, 1.16, z0 - 0.014, z0 + 0.02, 0.014, 3)
+  const lining = mat(0x3a2f26, 0.9)
+  // A box with a hollow in it.
+  p.box(iron, x0, x0 + 0.1, 0.08, 1.28, z0 + 0.04, z1, 0.02, 3)
+  p.box(iron, x1 - 0.1, x1, 0.08, 1.28, z0 + 0.04, z1, 0.02, 3)
+  p.box(iron, x0 + 0.02, x1 - 0.02, 1.15, 1.28, z0 + 0.04, z1, 0.02, 3)
+  p.box(iron, x0 + 0.02, x1 - 0.02, 0.08, 0.2, z0 + 0.04, z1, 0.02, 3)
+  p.box(lining, x0 + 0.08, x1 - 0.08, 0.18, 1.17, z1 - 0.12, z1 - 0.1, 0, 1)
+  for (const [a, b] of [[x0 + 0.098, x0 + 0.104], [x1 - 0.104, x1 - 0.098]] as const) p.box(lining, a, b, 0.2, 1.15, z0 + 0.06, z1 - 0.1, 0, 1)
+  p.box(lining, x0 + 0.1, x1 - 0.1, 0.68, 0.7, z0 + 0.12, z1 - 0.1, 0.004, 1)
   for (const x of [x0 + 0.1, x1 - 0.1]) for (const z of [z0 + 0.12, z1 - 0.08]) p.turned(iron, x, 0, z, [[0, 0], [0.04, 0], [0.045, 0.03], [0.035, 0.085], [0, 0.085]], 16)
-  for (const y of [0.34, 1.0]) p.rod(iron, [x1 - 0.04, y - 0.07, z0 - 0.01], [x1 - 0.04, y + 0.07, z0 - 0.01], 0.028)
-  const cx = (x0 + x1) / 2
-  p.rod(m.brass, [cx, 0.82, z0 - 0.012], [cx, 0.82, z0 - 0.045], 0.062)
-  p.rod(m.black, [cx, 0.82, z0 - 0.045], [cx, 0.82, z0 - 0.052], 0.048)
-  for (let i = 0; i < 20; i += 1) {
-    const a = (i / 20) * Math.PI * 2
-    p.ball(m.brass, cx + Math.sin(a) * 0.04, 0.82 + Math.cos(a) * 0.04, z0 - 0.053, 0.003)
-  }
-  p.turned(m.brass, cx, 0.82, z0 - 0.07, [[0, -0.018], [0.018, -0.012], [0.018, 0.012], [0, 0.018]], 16)
-  for (let i = 0; i < 3; i += 1) {
-    const a = 0.5 + (i / 3) * Math.PI * 2
-    p.rod(m.brass, [cx - 0.16, 0.6, z0 - 0.04], [cx - 0.16 + Math.cos(a) * 0.1, 0.6 + Math.sin(a) * 0.1, z0 - 0.045], 0.009)
-    p.ball(m.brass, cx - 0.16 + Math.cos(a) * 0.1, 0.6 + Math.sin(a) * 0.1, z0 - 0.045, 0.016)
-  }
-  p.rod(m.brass, [cx - 0.16, 0.6, z0 - 0.01], [cx - 0.16, 0.6, z0 - 0.06], 0.022)
-  p.box(m.brass, cx - 0.13, cx + 0.13, 1.02, 1.09, z0 - 0.02, z0 - 0.012, 0.004, 1)
   p.box(mat(0x5a4327, 0.8), x0 + 0.1, x0 + 0.5, 1.28, 1.42, 3.3, 3.6, 0.01, 2)
   p.turned(m.brass, x1 - 0.2, 1.28, 3.42, [[0, 0], [0.05, 0], [0.05, 0.01], [0.012, 0.03], [0.012, 0.18], [0.03, 0.2], [0.03, 0.215], [0, 0.215]], 18)
-  return p.bake()
+  // Cash book, bundles of deeds in pink tape, and the box itself, lid back.
+  const tape = mat(0xc97a83, 0.8)
+  const tin = mat(0x1e2420, 0.35, 0.4)
+  for (let i = 0; i < 3; i += 1) {
+    const y = 0.2 + i * 0.062
+    p.box(m.paper, x0 + 0.16, x0 + 0.42, y, y + 0.055, 3.28, 3.6, 0.008, 2)
+    p.box(tape, x0 + 0.275, x0 + 0.292, y - 0.001, y + 0.057, 3.277, 3.603, 0.002, 1)
+  }
+  p.box(mat(0x5c241f, 0.6), x0 + 0.5, x0 + 0.7, 0.2, 0.5, 3.3, 3.6, 0.006, 2)
+  for (const [a, b, c, d] of [[3.52, 4.14, 3.24, 3.25], [3.52, 4.14, 3.59, 3.6], [3.52, 3.53, 3.24, 3.6], [4.13, 4.14, 3.24, 3.6]] as const) p.box(tin, a, b, 0.7, 0.84, c, d, 0.003, 1)
+  p.box(tin, 3.52, 4.14, 0.7, 0.71, 3.24, 3.6, 0, 1)
+  p.box(tin, 3.515, 4.145, 0.84, 1.1, 3.605, 3.62, 0.004, 1)
+  p.box(m.paper, 3.72, 3.94, 0.745, 0.8, 3.234, 3.241, 0, 1)
+  p.box(m.paper, 3.55, 4.11, 0.712, 0.79, 3.27, 3.58, 0.006, 1)
+  p.bake()
+
+  const paper = (name: string, x: number, turn: number, tint: number): Group => {
+    const sheet = new Piece(name, safe)
+    sheet.box(mat(tint, 0.9), -0.12, 0.12, 0, 0.012, -0.16, 0.16, 0.002, 1)
+    for (let i = 0; i < 7; i += 1) sheet.box(mat(0x4a4338, 0.9), -0.09, 0.07 - (i % 3) * 0.03, 0.012, 0.0126, -0.12 + i * 0.034, -0.116 + i * 0.034, 0, 1)
+    if (name === 'office.deed') sheet.box(tape, -0.122, 0.122, 0.001, 0.0135, 0.04, 0.056, 0, 1)
+    const holder = sheet.bake({ castShadow: false })
+    holder.position.set(x, 0.795, 3.4)
+    holder.rotation.set(-0.12, turn, 0)
+    return holder
+  }
+  const deed = paper('office.deed', 3.68, 0.1, 0xe9dfc4)
+  const birth = paper('office.birth', 3.98, -0.14, 0xd5e0d2)
+
+  // The door, on hinges down its right-hand side.
+  const leaf = new Group()
+  leaf.name = 'office.safe.door'
+  leaf.position.set(x1 - 0.05, 0, z0 + 0.03)
+  safe.add(leaf)
+  const d = new Piece('office.safe.leaf', leaf)
+  const [ox, oz] = [leaf.position.x, leaf.position.z]
+  const box = (material: MeshStandardMaterial, a: number, b: number, y0: number, y1: number, c: number, e: number, r: number, k: number): void => { d.box(material, a - ox, b - ox, y0, y1, c - oz, e - oz, r, k) }
+  const at = (x: number, y: number, z: number): [number, number, number] => [x - ox, y, z - oz]
+  box(iron, x0 + 0.05, x1 - 0.05, 0.14, 1.22, z0, z0 + 0.06, 0.02, 4)
+  box(iron, x0 + 0.11, x1 - 0.11, 0.2, 1.16, z0 - 0.014, z0 + 0.02, 0.014, 3)
+  box(lining, x0 + 0.13, x1 - 0.13, 0.24, 1.12, z0 + 0.055, z0 + 0.075, 0.004, 1)
+  for (const y of [0.34, 1.0]) d.rod(iron, at(x1 - 0.04, y - 0.07, z0 - 0.01), at(x1 - 0.04, y + 0.07, z0 - 0.01), 0.028)
+  for (const y of [0.4, 0.68, 0.96]) d.rod(m.steel, at(x0 + 0.02, y, z0 + 0.045), at(x0 + 0.1, y, z0 + 0.045), 0.016)
+  const cx = (x0 + x1) / 2
+  d.rod(m.brass, at(cx, 0.82, z0 - 0.012), at(cx, 0.82, z0 - 0.045), 0.062)
+  d.rod(m.black, at(cx, 0.82, z0 - 0.045), at(cx, 0.82, z0 - 0.052), 0.048)
+  for (let i = 0; i < 20; i += 1) {
+    const a = (i / 20) * Math.PI * 2
+    d.ball(m.brass, ...at(cx + Math.sin(a) * 0.04, 0.82 + Math.cos(a) * 0.04, z0 - 0.053), 0.003)
+  }
+  d.ball(m.brass, ...at(cx, 0.82, z0 - 0.064), 0.018)
+  for (let i = 0; i < 3; i += 1) {
+    const a = 0.5 + (i / 3) * Math.PI * 2
+    d.rod(m.brass, at(cx - 0.16, 0.6, z0 - 0.04), at(cx - 0.16 + Math.cos(a) * 0.1, 0.6 + Math.sin(a) * 0.1, z0 - 0.045), 0.009)
+    d.ball(m.brass, ...at(cx - 0.16 + Math.cos(a) * 0.1, 0.6 + Math.sin(a) * 0.1, z0 - 0.045), 0.016)
+  }
+  d.rod(m.brass, at(cx - 0.16, 0.6, z0 - 0.01), at(cx - 0.16, 0.6, z0 - 0.06), 0.022)
+  box(m.brass, cx - 0.13, cx + 0.13, 1.02, 1.09, z0 - 0.02, z0 - 0.012, 0.004, 1)
+  d.bake()
+  return { safe, leaf, deed, birth }
 }
 
 /** Shelves of law reports. Stands with its back at z = 0, facing -Z. */

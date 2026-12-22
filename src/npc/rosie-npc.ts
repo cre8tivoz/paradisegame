@@ -6,7 +6,7 @@ import type { Character } from '../characters/character.ts'
  * Rosie at her two stations.
  */
 
-export type RosieStationId = 'reception' | 'parlour'
+export type RosieStationId = 'reception' | 'parlour' | 'footpath'
 
 export interface RosieStationDef {
   readonly position: Vector3
@@ -33,6 +33,14 @@ export const ROSIE_STATIONS: Readonly<Record<RosieStationId, RosieStationDef>> =
     dialogueId: 'rosie.parlour',
     description: "She's at the window now. Cigarette going.",
     standPoint: new Vector3(-2.35, 0, 1.05),
+  },
+  /** Chapter 4: out the front at first light, watching the car go. */
+  footpath: {
+    position: new Vector3(-1.05, -0.72, -3.15),
+    facing: Math.PI - 0.35,
+    dialogueId: '',
+    description: 'Rosie, out on the footpath in her cardigan.',
+    standPoint: new Vector3(-0.55, -0.72, -4.0),
   },
 }
 

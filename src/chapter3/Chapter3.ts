@@ -69,6 +69,8 @@ export interface Chapter3Host extends StoryHost {
   save(progress: Chapter3Save): void
   /** Make the notebook hold what he has. */
   setEvidence(found: readonly string[]): void
+  /** Chapter 4 takes over. Called on black. */
+  finish(): Promise<void>
 }
 
 /** Fetch the people who are only in this chapter. */
@@ -345,7 +347,9 @@ export class Chapter3 {
         break
       case talk.WRAP.id:
         p.done = true
-        break
+        this.changed()
+        this.finish()
+        return
       default:
         return
     }
@@ -455,6 +459,20 @@ export class Chapter3 {
   private arrivalFor(place: Chapter3Place): Arrival {
     if (place === 'station') return this.progress.leadDone ? ARRIVALS.station : ARRIVALS.desk
     return place === 'street' ? ARRIVALS.lodge : ARRIVALS[place]
+  }
+
+  private finish(): void {
+    this.travelling = true
+    this.host.letGo()
+    this.host.setCovered(true)
+    this.overlays.through(
+      () => this.host.finish(),
+      () => {
+        // Still here, so Chapter 4 did not start. Let him carry on.
+        this.travelling = false
+        this.host.setCovered(false)
+      },
+    )
   }
 
   private travel(arrival: Arrival, phase = this.progress.phase): void {
@@ -623,9 +641,10 @@ export class Chapter3 {
   }
 
   private putAwayYesterday(away: boolean): void {
-    const { gone, street, lodge } = this.host
+    const { gone, left, street, lodge } = this.host
     const objects: Object3D[] = [...gone, lodge.props.suitcase]
     for (const object of objects) street.details?.putAway(object, away)
+    for (const object of left) street.details?.putAway(object, !away)
   }
 }
 

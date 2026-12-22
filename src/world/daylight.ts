@@ -66,6 +66,14 @@ export const MOODS = {
   dusk: { toSun: new Vector3(-0.42, 0.13, 1).normalize(), color: 0xff9a58, indoor: 3.4, outdoor: 3.4, ambient: 0.16, hemisphere: 0.42, environment: 0.42, sky: true, skyTop: 0x27406f, skyLow: 0xf0925a, glow: 2.6, cloud: 0.85 },
   /** Twenty past nine at night outside the lodge. */
   late: { toSun: new Vector3(3, 6, -5).normalize(), color: 0x8fa9d8, indoor: 0.35, outdoor: 0.75, ambient: 0.07, hemisphere: 0.14, environment: 0.16, sky: true, skyTop: 0x070c1a, skyLow: 0x1c2238, glow: 0 },
+  /** Five to eight on Acland Street, the sun not long up. */
+  early: { toSun: new Vector3(-0.62, 0.34, 1).normalize(), color: 0xffe3bd, indoor: 4.4, outdoor: 4.4, ambient: 0.13, hemisphere: 0.4, environment: 0.54, sky: false, still: true },
+  /** The interview room has no window. Just the tube. */
+  tube: { toSun: new Vector3(0.12, 1, -0.2).normalize(), color: 0xe9f2e4, indoor: 1.7, outdoor: 1.7, ambient: 0.13, hemisphere: 0.36, environment: 0.42, sky: false, still: true },
+  /** Ten to two in the morning, waiting in 1A. */
+  vigil: { toSun: new Vector3(-2.6, 4, -9).normalize(), color: 0x8fa9d8, indoor: 0.7, outdoor: 0.75, ambient: 0.05, hemisphere: 0.1, environment: 0.12, sky: true, skyTop: 0x070c1a, skyLow: 0x1c2238, glow: 0 },
+  /** First light down Fitzroy Street. */
+  dawn: { toSun: new Vector3(-0.62, 0.2, -1).normalize(), color: 0xffb98a, indoor: 2.4, outdoor: 2.5, ambient: 0.14, hemisphere: 0.42, environment: 0.44, sky: true, skyTop: 0x54719c, skyLow: 0xf2b99a, glow: 1.7, cloud: 0.55 },
 } satisfies Record<string, Mood>
 
 const SKY_TOP = 0x3f7fb8

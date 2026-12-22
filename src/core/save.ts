@@ -1,3 +1,4 @@
+import { type Chapter4Save, isChapter4Save } from '../chapter4/story.ts'
 import { type Chapter3Save, isChapter3Save } from '../chapter3/story.ts'
 import { type Chapter2Save, isChapter2Save } from '../chapter2/story.ts'
 
@@ -20,6 +21,8 @@ export interface SaveData {
   readonly chapter2?: Chapter2Save
   /** The same for Chapter 3. */
   readonly chapter3?: Chapter3Save
+  /** And for Chapter 4. */
+  readonly chapter4?: Chapter4Save
 }
 
 const KEY = 'paradise-lodge.save'
@@ -37,8 +40,8 @@ export class Save {
         return undefined
       }
       // A save from some other build must not lose the scene 1 record with it.
-      const { chapter2, chapter3, ...scenes } = parsed
-      return { ...scenes, ...(isChapter2Save(chapter2) ? { chapter2 } : {}), ...(isChapter3Save(chapter3) ? { chapter3 } : {}) }
+      const { chapter2, chapter3, chapter4, ...scenes } = parsed
+      return { ...scenes, ...(isChapter2Save(chapter2) ? { chapter2 } : {}), ...(isChapter3Save(chapter3) ? { chapter3 } : {}), ...(isChapter4Save(chapter4) ? { chapter4 } : {}) }
     } catch {
       return undefined
     }
@@ -81,6 +84,16 @@ export class Save {
     this.write({
       version: VERSION, current: 'scene1', completed: existing?.completed ?? [], evidence: existing?.evidence ?? [],
       ...(existing?.chapter2 === undefined ? {} : { chapter2: existing.chapter2 }), chapter3: progress,
+    })
+  }
+
+  /** Progress through Chapter 4. Playing an earlier chapter again starts it afresh. */
+  writeChapter4(progress: Chapter4Save): void {
+    const existing = this.read()
+    this.write({
+      version: VERSION, current: 'scene1', completed: existing?.completed ?? [], evidence: existing?.evidence ?? [],
+      ...(existing?.chapter2 === undefined ? {} : { chapter2: existing.chapter2 }),
+      ...(existing?.chapter3 === undefined ? {} : { chapter3: existing.chapter3 }), chapter4: progress,
     })
   }
 

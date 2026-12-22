@@ -60,6 +60,9 @@ export interface Room1A {
   readonly props: {
     readonly bed: Object3D
     readonly body: Object3D
+    /** The bedspread over her, and as it lies once she has been taken away. */
+    readonly spread: Object3D
+    readonly spreadFlat: Object3D
     readonly needle: Object3D
     readonly temple: Object3D
     readonly sling: Object3D
@@ -414,7 +417,7 @@ export function buildRoom1A(): Room1A {
     }, [0.8, 0.5])
   }
   // Bedspread turned down to her waist, draped over her legs and the sides.
-  bed.cloth(bedspread, 130, 90, (u, v) => {
+  const cover = (lying: number): ((u: number, v: number) => [number, number, number]) => (u, v) => {
     const across = (u - 0.5) * 2.22
     const z = 1.47 + 0.95 * v + 0.02 * Math.sin(u * 9) * (1 - v)
     const half = 0.71
@@ -425,14 +428,20 @@ export function buildRoom1A(): Room1A {
     const width = 0.37 - 0.11 * t
     const shape = Math.max(0, 1 - (Math.abs(across) / width) ** 2.4) ** 0.8
     const between = 1 - 0.3 * t * Math.exp(-((across / 0.045) ** 2))
-    const raise = shape * between * (0.3 - 0.12 * t + 0.1 * feet)
+    const raise = lying * shape * between * (0.3 - 0.12 * t + 0.1 * feet) + (1 - lying) * 0.012 * (1 + Math.sin(across * 7 + z * 11) * Math.sin(z * 6 - across * 3))
     const ripple = 0.005 * Math.sin(across * 23 + z * 8) + 0.004 * Math.sin(z * 31 - across * 14)
     const fold = Math.sin(z * 26 + (across > 0 ? 0 : 2)) * 0.02 * Math.min(1, over * 6)
     const corner = over > 0 ? Math.min(over, 0.05) : 0
     const x = 2.72 + Math.sign(across) * (Math.min(Math.abs(across), half) + corner * 0.5 + fold)
     const hem = 0.02 * Math.max(0, 1 - v * 14)
     return [x, M + 0.028 + raise + ripple + hem - Math.max(0, over - corner * 0.4), z]
-  }, [2.2, 0.98])
+  }
+  const [spread, spreadFlat] = [1, 0].map((lying) => {
+    const cloth = new Piece(lying === 1 ? '1a.spread' : '1a.spread.flat', group)
+    cloth.cloth(bedspread, 130, 90, cover(lying), [2.2, 0.98])
+    return cloth.bake()
+  }) as [Group, Group]
+  spreadFlat.visible = false
   bed.bake()
   solids.push(aabb(1.99, 3.45, F, F + 0.68, 0.28, 2.47))
 
@@ -772,6 +781,8 @@ export function buildRoom1A(): Room1A {
     props: {
       bed: bed.group,
       body,
+      spread,
+      spreadFlat,
       needle: needle.group,
       temple,
       sling: sling.group,
