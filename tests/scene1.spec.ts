@@ -345,7 +345,10 @@ async function findClickPoint(page: Page, id: string) {
       const cy = Math.round(p.y + oy)
       if (cx < 1 || cy < 1 || cx > window.innerWidth - 1 || cy > window.innerHeight - 1) continue
       if (g.pickEntryAt(cx, cy)?.id !== id) continue
-      if (document.elementFromPoint(cx, cy)?.id !== 'game-canvas') continue
+      // The walking zone hands quick taps on to the scene, so a thing under it
+      // can still be tapped. The click below has to select it either way.
+      const top = document.elementFromPoint(cx, cy)
+      if (top?.id !== 'game-canvas' && !top?.classList.contains('move-zone')) continue
       return { ok: true as const, x: cx, y: cy }
     }
     return {
