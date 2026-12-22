@@ -10,6 +10,7 @@ import { buildVerandah, STAIR_FOOT } from '../world/verandah.ts'
 import { buildYard } from '../world/yard.ts'
 import { createHitProxy } from '../world/hitProxy.ts'
 import { BoxCollisionSolver } from '../world/collision.ts'
+import type { WalkableRegion } from '../world/collision.ts'
 import { gridRoute, type Step } from './gridRoute.ts'
 import type { Place } from './place.ts'
 import { Player } from '../player/player.ts'
@@ -273,6 +274,10 @@ export class Game {
 
   private get solver(): BoxCollisionSolver {
     return this.place.solver
+  }
+
+  private get floors(): WalkableRegion[] {
+    return this.place.floors
   }
 
   private get cutaway(): Cutaway {
@@ -888,7 +893,7 @@ export class Game {
     // Walk the same floors the collision solver uses, restricted to the band
     // around Miller's current height, so the upper storey is not picked from
     // below and the ground floor is not picked above.
-    for (const region of this.place.floors) {
+    for (const region of this.floors) {
       const top = region.box.max.y
       if (top < minY || top > maxY) {
         continue
