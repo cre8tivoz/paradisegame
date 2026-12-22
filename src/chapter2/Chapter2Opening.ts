@@ -1,3 +1,4 @@
+import { asset } from '../core/asset.ts'
 import * as THREE from 'three'
 import { gsap } from 'gsap'
 import { PLAYER } from '../core/config.ts'
@@ -422,7 +423,7 @@ export class Chapter2Opening {
         <p class="c2-record-kicker">Victoria Police &mdash; Criminal Record</p>
         <div class="c2-record-body">
           <figure class="c2-record-photo">
-            <img src="/textures/victor-record.jpg" alt="V. Rakov, 1993" width="1024" height="1024" />
+            <img src="${asset('textures/victor-record.jpg')}" alt="V. Rakov, 1993" width="1024" height="1024" />
             <figcaption>V. Rakov &middot; 1993</figcaption>
           </figure>
           <dl class="c2-record-fields">

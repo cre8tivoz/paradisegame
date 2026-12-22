@@ -6,11 +6,14 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
+  SkinnedMesh,
+  Sphere,
   Vector3,
   type Object3D,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
+import { asset } from '../core/asset.ts'
 import { approach } from '../core/loop.ts'
 import type { Actor } from './actor.ts'
 
@@ -22,23 +25,26 @@ import type { Actor } from './actor.ts'
  * leg IK, so a planted foot stays where it is on the floor at any speed.
  */
 
-export type CharacterId = 'miller' | 'crystal'
+export type CharacterId = 'miller' | 'crystal' | 'moretti' | 'rosie' | 'constable-a' | 'constable-b'
 
 const models = new Map<CharacterId, Promise<Group>>()
 const ready = new Map<CharacterId, Group>()
+
+/** Phones and small tablets get the lighter models. */
+const LITE = window.matchMedia('(pointer: coarse)').matches && Math.min(window.screen.width, window.screen.height) < 820
 
 /** Fetch a model once. Safe to call again. */
 export function loadCharacter(id: CharacterId): Promise<Group> {
   const existing = models.get(id)
   if (existing !== undefined) return existing
-  const pending = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${id}.glb`).then(({ scene }) => {
+  const pending = new GLTFLoader().loadAsync(asset(`models/${id}${LITE ? '-lite' : ''}.glb`)).then(({ scene }) => {
     scene.traverse((object) => {
       const mesh = object as Mesh
       if (!mesh.isMesh) return
       mesh.castShadow = !SMALL_PARTS.has(mesh.name)
       mesh.receiveShadow = true
-      // Bones move the mesh well outside its resting bounds.
-      mesh.frustumCulled = false
+      // Bones move the mesh outside its resting bounds, so give it a roomy one.
+      if (mesh instanceof SkinnedMesh) mesh.boundingSphere = new Sphere(new Vector3(0, 0.95, 0), 1.6)
       if (mesh.material instanceof MeshStandardMaterial) mesh.material.envMapIntensity = 0.9
     })
     ready.set(id, scene)
@@ -49,7 +55,7 @@ export function loadCharacter(id: CharacterId): Promise<Group> {
 }
 
 /** Too small to throw a visible shadow of their own. */
-const SMALL_PARTS = new Set(['eyes', 'brows', 'buckle', 'tie', 'belt', 'collar'])
+const SMALL_PARTS = new Set(['eyes', 'brows', 'buckle', 'tie', 'belt', 'collar', 'pockets', 'epaulettes', 'badge', 'star', 'moustache', 'glasses', 'cigarette'])
 
 /** A fresh copy of a loaded model. Geometry and materials are shared. */
 export function characterModel(id: CharacterId): Object3D {
@@ -60,7 +66,22 @@ export function characterModel(id: CharacterId): Object3D {
 
 /** Arms are sculpted 38 degrees out from the body. */
 const REST_ARM = MathUtils.degToRad(38)
-const HANG_ARM = MathUtils.degToRad(8)
+
+/** How each person stands. Angles are degrees out from the body. */
+interface Manner {
+  /** Arms clear a duty belt or a thick cardigan. */
+  readonly hang: number
+  /** Extra bend in the right elbow when standing: a cigarette, say. */
+  readonly rightBend: number
+}
+const MANNERS: Readonly<Record<CharacterId, Manner>> = {
+  miller: { hang: 8, rightBend: 0 },
+  crystal: { hang: 8, rightBend: 0 },
+  moretti: { hang: 13, rightBend: 0 },
+  'constable-a': { hang: 14, rightBend: 0 },
+  'constable-b': { hang: 13, rightBend: 0 },
+  rosie: { hang: 17, rightBend: 1.15 },
+}
 
 type Side = 'L' | 'R'
 
@@ -109,7 +130,15 @@ export class Character implements Actor {
   crouch = 0
   /** 0 to 1, how far the right hand reaches out in front. Eased. */
   reach = 0
+  /** 0 to 1, how far each arm is lifted out sideways to above the shoulder. */
+  readonly raise = { L: 0, R: 0 }
+  /** A world point to turn the head to, or null to look ahead. */
+  lookAt: Vector3 | null = null
 
+  private readonly manner: Manner
+  private readonly hang: number
+  private look = 0
+  private shadowed = true
   private readonly body = new Group()
   private readonly hips: Object3D
   private readonly spine: Object3D
@@ -137,16 +166,41 @@ export class Character implements Actor {
 
   static async create(id: CharacterId, scale = 1): Promise<Character> {
     await loadCharacter(id)
+    return Character.from(id, scale)
+  }
+
+  /** The same, for a model that has already been loaded. */
+  static from(id: CharacterId, scale = 1): Character {
     return new Character(characterModel(id), id, scale)
   }
 
-  private constructor(model: Object3D, id: string, scale: number) {
+  /** Skip the drawing cost of someone who cannot be seen from here. */
+  setShown(shown: boolean, shadow = shown): void {
+    this.body.visible = shown
+    if (shadow === this.shadowed) return
+    this.shadowed = shadow
+    this.body.traverse((object) => {
+      if ((object as Mesh).isMesh) object.castShadow = shadow && !SMALL_PARTS.has(object.name)
+    })
+  }
+
+  /** World position of a hand, as last posed. */
+  handPosition(side: Side, target: Vector3): Vector3 {
+    const { hand } = this.arms[side === 'L' ? 0 : 1]!
+    this.root.updateWorldMatrix(true, true)
+    // The palm, a little past the wrist.
+    return hand.localToWorld(target.set((side === 'L' ? 1 : -1) * Math.sin(REST_ARM) * 0.08, -Math.cos(REST_ARM) * 0.08, 0))
+  }
+
+  private constructor(model: Object3D, id: CharacterId, scale: number) {
     const bone = (name: string): Object3D => {
       const found = model.getObjectByName(name)
       if (found === undefined) throw new Error(`Character "${id}" has no bone "${name}"`)
       return found
     }
     this.scale = scale
+    this.manner = MANNERS[id]
+    this.hang = MathUtils.degToRad(this.manner.hang)
     this.root.name = id
     this.body.scale.setScalar(scale)
     this.body.add(model)
@@ -216,7 +270,20 @@ export class Character implements Actor {
     const turned = gap * (1 - Math.exp(-12 * delta))
     this.yaw += turned
     this.turn = approach(this.turn, delta > 0 ? MathUtils.clamp(turned / delta, -5, 5) : 0, 8, delta)
+    this.look = approach(this.look, this.lookAngle(), 4, delta)
     this.pose()
+  }
+
+  /** How far to turn the head towards `lookAt`. Behind them, they give up. */
+  private lookAngle(): number {
+    if (this.lookAt === null) return 0
+    const p = this.root.position
+    const dx = this.lookAt.x - p.x
+    const dz = this.lookAt.z - p.z
+    if (Math.hypot(dx, dz) < 0.2) return 0
+    const angle = Math.atan2(dx, dz) - this.yaw
+    const wrapped = Math.atan2(Math.sin(angle), Math.cos(angle))
+    return Math.abs(wrapped) > 1.9 ? 0 : MathUtils.clamp(wrapped, -1.05, 1.05)
   }
 
   private pose(): void {
@@ -243,8 +310,8 @@ export class Character implements Actor {
     const lean = move * MathUtils.lerp(0.045, 0.2, pace) + crouch * 0.62
     this.spine.rotation.set(lean * 0.55, twist * 0.9, -this.turn * 0.018 * move)
     this.chest.rotation.set(lean * 0.45 + still * breathe * 0.011, twist * 0.85, -this.turn * 0.014 * move)
-    this.neck.rotation.set(-lean * 0.3, -twist * 0.3 + this.turn * 0.03, 0)
-    this.head.rotation.set(-lean * 0.32 + still * Math.sin(time * 0.83) * 0.018, still * Math.sin(time * 0.41) * 0.07 - twist * 0.3, 0)
+    this.neck.rotation.set(-lean * 0.3, -twist * 0.3 + this.turn * 0.03 + this.look * 0.4, 0)
+    this.head.rotation.set(-lean * 0.32 + still * Math.sin(time * 0.83) * 0.018, still * Math.sin(time * 0.41) * 0.07 - twist * 0.3 + this.look * 0.6, 0)
 
     for (const leg of this.legs) this.poseLeg(leg)
     for (const arm of this.arms) this.poseArm(arm, wave, breathe)
@@ -307,10 +374,12 @@ export class Character implements Actor {
     const c = this.crouchNow
     const forward =
       -0.04 + swing * MathUtils.lerp(0.42, 0.72, pace) - c * (arm.sign > 0 ? 1 : 0.35) - reach * 0.95
-    const out = HANG_ARM + (1 - move) * breathe * 0.006 + pace * 0.07 + c * 0.1 - reach * 0.12
+    const lifted = this.raise[arm.sign > 0 ? 'L' : 'R']
+    const out = this.hang + (1 - move) * breathe * 0.006 + pace * 0.07 + c * 0.1 - reach * 0.12 + lifted * 1.9
     arm.upper.rotation.set(forward, 0, -arm.sign * (REST_ARM - out))
     const bend =
-      0.16 + move * (0.14 - swing * 0.16) + pace * 1.15 + c * (arm.sign > 0 ? 0.4 : 0.35) + reach * 0.25
+      0.16 + move * (0.14 - swing * 0.16) + pace * 1.15 + c * (arm.sign > 0 ? 0.4 : 0.35) + reach * 0.25 +
+      (arm.sign < 0 ? this.manner.rightBend * (1 - move) : 0)
     arm.fore.quaternion.setFromAxisAngle(arm.bendAxis, bend)
     arm.hand.quaternion.setFromAxisAngle(arm.bendAxis, 0.08 + pace * 0.1 - reach * 0.2)
   }

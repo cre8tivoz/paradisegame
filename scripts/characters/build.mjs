@@ -4,6 +4,8 @@
  *   npm run build:characters            all characters
  *   npm run build:characters -- miller  one character
  *
+ * Phones load <name>-lite.glb, the same person with about 40% of the triangles.
+ *
  * Units are metres. Characters stand on y = 0 and face +Z, so their left side
  * is +X. Arms are sculpted held away from the body; the game lowers them.
  */
@@ -243,7 +245,7 @@ function head(cx, cy, cz, f) {
     const layer = Math.abs(skin(px, y, z) - 0.0002) - 0.0017
     return smax(smin(a, b, 0.004), layer, 0.0025)
   }
-  return { at, base, skin: at(skin), eyes: at(eyes), brows: at(browHair), eyeX, eyeY, eyeZ }
+  return { at, base, raw: skin, skin: at(skin), eyes: at(eyes), brows: at(browHair), eyeX, eyeY, eyeZ }
 }
 
 const EYE_WHITE = hex(0xc9c0b6)
@@ -334,7 +336,17 @@ function finish(def, everything, others) {
   return part
 }
 
+/** Thin parts tear if they are built any coarser. */
+const THIN = new Set(['collar', 'pockets', 'epaulettes', 'peak', 'band', 'tie', 'badge', 'eyes', 'brows', 'glasses', 'moustache', 'cigarette', 'star', 'buckle'])
+
+/** Everyone is built twice: in full, and lighter for phones. */
 function write(name, sk, defs) {
+  bake(name, sk, defs)
+  // Faces keep most of their detail; cloth, hair and hands give up the rest.
+  bake(`${name}-lite`, sk, defs.map((def) => ({ ...def, cell: def.cell * (THIN.has(def.name) ? 1.08 : def.name === 'skin' ? 1.4 : 1.6) })))
+}
+
+function bake(name, sk, defs) {
   const near = (skip, x, y, z) => {
     let d = 1
     for (const def of defs) {
@@ -361,6 +373,106 @@ const plain = (c, amount = 0.05, scale = 40) => {
     const k = 1 + amount * noise(x * scale, y * scale, z * scale)
     return base.map((v) => v * k)
   }
+}
+
+// === Shared clothing =========================================================
+
+/** Pressed trousers, a belt and its buckle. */
+function trouserShapes(m) {
+  const pelvis = column([
+    [0.84, 0.172, 0.125, -0.014], [0.9, 0.181, 0.134, -0.012], [0.96, 0.181, 0.135, -0.005], [1.03, 0.181, 0.138, 0.002],
+  ])
+  const thigh = capsule(m.legX - 0.008, 0.885, -0.004, m.legX + 0.006, m.kneeY, 0.012, 0.096, 0.071)
+  const calf = capsule(m.legX + 0.006, m.kneeY, 0.012, m.legX + 0.01, 0.075, -0.014, 0.071, 0.064)
+  const trousers = (x, y, z) => {
+    const ax = Math.abs(x)
+    const legs = smin(thigh(ax, y, z), calf(ax, y, z), 0.04)
+    const seat = ellipsoid(0.075, 0.915, -0.072, 0.088, 0.088, 0.07)(ax, y, z)
+    let d = smin(smin(pelvis(x, y, z), seat, 0.05), legs, 0.055)
+    // Pressed crease, then breaks at the knee, hip and hem.
+    const lx = ax - (m.legX + 0.006)
+    if (y < 0.86) d -= 0.0052 * Math.exp(-((lx / 0.011) ** 2)) * smooth(0.86, 0.7, y)
+    const knee = Math.exp(-(((y - 0.49) / 0.09) ** 2)) * (z < 0.02 ? 1 : 0.5)
+    const hem = Math.exp(-(((y - 0.12) / 0.065) ** 2))
+    const hip = Math.exp(-(((y - 0.87) / 0.05) ** 2)) * (z > 0 ? 1 : 0.4)
+    d -= (0.009 * knee + 0.0115 * hem + 0.008 * hip + 0.0028) * noise(lx * 14 + y * 6, y * 27 + ax * 12, z * 12)
+    d = smax(d, y - 1.018, 0.004)
+    return smax(d, 0.05 - y, 0.004)
+  }
+  const belt = (x, y, z) => {
+    return smax(pelvis(x, clamp(y, 0.98, 1.03), z) - 0.0085, Math.abs(y - 1.006) - 0.0185, 0.011)
+  }
+  const buckleZ = 0.138 + 0.002 + 0.0085
+  const buckle = (x, y, z) =>
+    Math.max(roundBox(0, 1.006, buckleZ, 0.024, 0.0195, 0.004, 0.003)(x, y, z), -roundBox(0.002, 1.006, buckleZ, 0.016, 0.0125, 0.02, 0.002)(x, y, z))
+
+  return { pelvis, trousers, belt, buckle }
+}
+
+/** Laced leather shoes. */
+function shoeShape(m) {
+  const fx = m.legX + 0.016
+  return (x, y, z) => {
+    const ax = Math.abs(x) - z * 0.06
+    const toe = ellipsoid(fx, 0.03, 0.128, 0.051, 0.037, 0.083)
+    const mid = ellipsoid(fx, 0.045, 0.045, 0.043, 0.05, 0.095)
+    const heel = ellipsoid(fx, 0.05, -0.05, 0.039, 0.058, 0.046)
+    const ankle = capsule(fx - 0.004, 0.05, -0.028, fx - 0.004, 0.13, -0.022, 0.043, 0.041)
+    let d = smin(smin(toe(ax, y, z), mid(ax, y, z), 0.04), smin(heel(ax, y, z), ankle(ax, y, z), 0.03), 0.035)
+    d = smin(d, capsule(fx, 0.086, 0.05, fx, 0.06, 0.098, 0.012, 0.012)(ax, y, z), 0.02)
+    // Toe cap seam.
+    d += 0.0016 * Math.exp(-(((z - 0.142) / 0.0025) ** 2))
+    // Welt and sole, with a raised heel block.
+    const outline = Math.min(ellipsoid(fx, 0.012, 0.108, 0.054, 0.5, 0.108)(ax, 0.012, z), ellipsoid(fx, 0.012, -0.042, 0.043, 0.5, 0.056)(ax, 0.012, z))
+    const waist = Math.max(Math.abs(ax - fx) - 0.036, Math.abs(z - 0.03) - 0.07)
+    const plan = smin(outline, waist, 0.03)
+    const arch = z > -0.012 && z < 0.04 ? 0.011 : 0
+    const sole = smax(plan - 0.003, Math.max(y - 0.022, arch - y), 0.012)
+    return Math.min(smax(d, 0.012 - y, 0.004), sole)
+  }
+}
+
+/** A folded shirt collar lying on the given chest. */
+function collarShape(chestShape) {
+  return (x, y, z) => {
+    // A folded collar: a tilted band, open at the front, with two points.
+    const cz = z + 0.022
+    const rr = Math.hypot(x, cz * 0.96)
+    const top = 1.574 - 0.026 * smooth(-0.02, 0.07, cz)
+    const flare = 0.0675 + 0.022 * smooth(top, top - 0.05, y)
+    let d = smax(Math.abs(rr - flare) - 0.0052, Math.max(y - top, top - 0.046 - y), 0.005)
+    const ax = Math.abs(x)
+    const front = ax * 0.72 + (1.548 - y) * 0.42 - 0.004
+    d = Math.max(d, z > 0 ? -front : -1)
+    // The points lie flat on the shirt front.
+    const p = capsule(0.024, 1.54, 0, 0.05, 1.482, 0, 0.0165, 0.003)(ax, y, 0)
+    const flat = Math.abs(chestShape(x, y, z) - 0.0085) - 0.0042
+    return smin(d, z > 0 ? smax(p, flat, 0.004) : 1, 0.006)
+  }
+}
+
+/** Short back and sides. */
+function shortHair(h) {
+  const hairLine = (x, y, z) => {
+    // Where hair is allowed, in head space. Negative is hair.
+    const ax = Math.abs(x)
+    const front = 0.078 - 0.02 * smooth(0.028, 0.052, ax) - 0.004 * Math.cos(x * 90)
+    const side = mix(front, -0.018, smooth(0.052, 0.022, z))
+    const back = mix(side, -0.062, smooth(-0.012, -0.05, z))
+    const round = Math.hypot((z + 0.012) / 0.024, (y + 0.012) / 0.036) - 1
+    return Math.max(back - y, -round * 0.02)
+  }
+  return h.at((x, y, z) => {
+    const top = smooth(0.03, 0.1, y)
+    const thick = 0.0042 + 0.0105 * top + 0.0025 * smooth(0.03, 0.08, z) * top
+    // Short, combed forward and to one side.
+    const s = noise(x * 210 + z * 60, y * 90, z * 70) * 0.0016 + noise(x * 480 + z * 90, y * 200, z * 130) * 0.0008
+    // Taper to nothing at the hairline, so it grows out of the scalp.
+    const line = hairLine(x, y, z)
+    const taper = smooth(-0.002, 0.024, -line)
+    const shell = h.base(x, y, z) - 0.0012 - (thick + s * (0.6 + top)) * taper
+    return smax(shell, line * 0.75, 0.003)
+  })
 }
 
 // === Detective Miller ========================================================
@@ -431,21 +543,6 @@ function miller() {
     d = smax(d, 1.012 - y, 0.012)
     return smax(d, y - 1.545, 0.01)
   }
-  const collar = (x, y, z) => {
-    // A folded collar: a tilted band, open at the front, with two points.
-    const cz = z + 0.022
-    const rr = Math.hypot(x, cz * 0.96)
-    const top = 1.574 - 0.026 * smooth(-0.02, 0.07, cz)
-    const flare = 0.0675 + 0.022 * smooth(top, top - 0.05, y)
-    let d = smax(Math.abs(rr - flare) - 0.0052, Math.max(y - top, top - 0.046 - y), 0.005)
-    const ax = Math.abs(x)
-    const front = ax * 0.72 + (1.548 - y) * 0.42 - 0.004
-    d = Math.max(d, z > 0 ? -front : -1)
-    // The points lie flat on the shirt front.
-    const p = capsule(0.024, 1.54, 0, 0.05, 1.482, 0, 0.0165, 0.003)(ax, y, 0)
-    const flat = Math.abs(chestShape(x, y, z) - 0.0085) - 0.0042
-    return smin(d, z > 0 ? smax(p, flat, 0.004) : 1, 0.006)
-  }
   const frontZ = (y) => {
     let lo = 0
     let hi = 0.24
@@ -468,52 +565,10 @@ function miller() {
     return smin(Math.max(blade, 1.03 - y, y - 1.52), Math.max(knot(x, y, z), y - 1.54), 0.006)
   }
 
-  const pelvis = column([
-    [0.84, 0.172, 0.125, -0.014], [0.9, 0.181, 0.134, -0.012], [0.96, 0.181, 0.135, -0.005], [1.03, 0.181, 0.138, 0.002],
-  ])
-  const thigh = capsule(m.legX - 0.008, 0.885, -0.004, m.legX + 0.006, m.kneeY, 0.012, 0.096, 0.071)
-  const calf = capsule(m.legX + 0.006, m.kneeY, 0.012, m.legX + 0.01, 0.075, -0.014, 0.071, 0.064)
-  const trousers = (x, y, z) => {
-    const ax = Math.abs(x)
-    const legs = smin(thigh(ax, y, z), calf(ax, y, z), 0.04)
-    const seat = ellipsoid(0.075, 0.915, -0.072, 0.088, 0.088, 0.07)(ax, y, z)
-    let d = smin(smin(pelvis(x, y, z), seat, 0.05), legs, 0.055)
-    // Pressed crease, then breaks at the knee, hip and hem.
-    const lx = ax - (m.legX + 0.006)
-    if (y < 0.86) d -= 0.0052 * Math.exp(-((lx / 0.011) ** 2)) * smooth(0.86, 0.7, y)
-    const knee = Math.exp(-(((y - 0.49) / 0.09) ** 2)) * (z < 0.02 ? 1 : 0.5)
-    const hem = Math.exp(-(((y - 0.12) / 0.065) ** 2))
-    const hip = Math.exp(-(((y - 0.87) / 0.05) ** 2)) * (z > 0 ? 1 : 0.4)
-    d -= (0.009 * knee + 0.0115 * hem + 0.008 * hip + 0.0028) * noise(lx * 14 + y * 6, y * 27 + ax * 12, z * 12)
-    d = smax(d, y - 1.018, 0.004)
-    return smax(d, 0.05 - y, 0.004)
-  }
-  const belt = (x, y, z) => {
-    return smax(pelvis(x, clamp(y, 0.98, 1.03), z) - 0.0085, Math.abs(y - 1.006) - 0.0185, 0.011)
-  }
-  const buckleZ = 0.138 + 0.002 + 0.0085
-  const buckle = (x, y, z) =>
-    Math.max(roundBox(0, 1.006, buckleZ, 0.024, 0.0195, 0.004, 0.003)(x, y, z), -roundBox(0.002, 1.006, buckleZ, 0.016, 0.0125, 0.02, 0.002)(x, y, z))
-
-  const fx = m.legX + 0.016
-  const shoes = (x, y, z) => {
-    const ax = Math.abs(x) - z * 0.06
-    const toe = ellipsoid(fx, 0.03, 0.128, 0.051, 0.037, 0.083)
-    const mid = ellipsoid(fx, 0.045, 0.045, 0.043, 0.05, 0.095)
-    const heel = ellipsoid(fx, 0.05, -0.05, 0.039, 0.058, 0.046)
-    const ankle = capsule(fx - 0.004, 0.05, -0.028, fx - 0.004, 0.13, -0.022, 0.043, 0.041)
-    let d = smin(smin(toe(ax, y, z), mid(ax, y, z), 0.04), smin(heel(ax, y, z), ankle(ax, y, z), 0.03), 0.035)
-    d = smin(d, capsule(fx, 0.086, 0.05, fx, 0.06, 0.098, 0.012, 0.012)(ax, y, z), 0.02)
-    // Toe cap seam.
-    d += 0.0016 * Math.exp(-(((z - 0.142) / 0.0025) ** 2))
-    // Welt and sole, with a raised heel block.
-    const outline = Math.min(ellipsoid(fx, 0.012, 0.108, 0.054, 0.5, 0.108)(ax, 0.012, z), ellipsoid(fx, 0.012, -0.042, 0.043, 0.5, 0.056)(ax, 0.012, z))
-    const waist = Math.max(Math.abs(ax - fx) - 0.036, Math.abs(z - 0.03) - 0.07)
-    const plan = smin(outline, waist, 0.03)
-    const arch = z > -0.012 && z < 0.04 ? 0.011 : 0
-    const sole = smax(plan - 0.003, Math.max(y - 0.022, arch - y), 0.012)
-    return Math.min(smax(d, 0.012 - y, 0.004), sole)
-  }
+  const { trousers, belt, buckle } = trouserShapes(m)
+  const shoes = shoeShape(m)
+  const collar = collarShape(chestShape)
+  const hair = shortHair(h)
   const hands = hand(m, sk, 1.08)
 
   const skinAll = (x, y, z) => {
@@ -522,27 +577,6 @@ function miller() {
     n = Math.max(n, 1.49 - y)
     return smin(d, n, 0.026)
   }
-  const hairLine = (x, y, z) => {
-    // Where hair is allowed, in head space. Negative is hair.
-    const ax = Math.abs(x)
-    const front = 0.078 - 0.02 * smooth(0.028, 0.052, ax) - 0.004 * Math.cos(x * 90)
-    const side = mix(front, -0.018, smooth(0.052, 0.022, z))
-    const back = mix(side, -0.062, smooth(-0.012, -0.05, z))
-    const round = Math.hypot((z + 0.012) / 0.024, (y + 0.012) / 0.036) - 1
-    return Math.max(back - y, -round * 0.02)
-  }
-  const hair = h.at((x, y, z) => {
-    const top = smooth(0.03, 0.1, y)
-    const thick = 0.0042 + 0.0105 * top + 0.0025 * smooth(0.03, 0.08, z) * top
-    // Short, combed forward and to one side.
-    const s = noise(x * 210 + z * 60, y * 90, z * 70) * 0.0016 + noise(x * 480 + z * 90, y * 200, z * 130) * 0.0008
-    // Taper to nothing at the hairline, so it grows out of the scalp.
-    const line = hairLine(x, y, z)
-    const taper = smooth(-0.002, 0.024, -line)
-    const shell = h.base(x, y, z) - 0.0012 - (thick + s * (0.6 + top)) * taper
-    return smax(shell, line * 0.75, 0.003)
-  })
-
   const hairPaint = (x, y, z) => {
     const grey = smooth(0.05, -0.02, y - HY) * 0.65 + 0.16
     const s = 0.5 + 0.5 * noise(x * 520 + z * 80, y * 160, z * 160)
@@ -680,6 +714,448 @@ function crystal() {
   write('crystal', sk, defs)
 }
 
-const cast = { miller, crystal }
+// === Police ==================================================================
+
+/**
+ * A uniformed constable in summer blues: open collar, short sleeves, duty belt.
+ * `o` holds the face, hair, build and whether the cap is on.
+ */
+function officer(name, o) {
+  const m = {
+    hipY: 0.985, waistY: 1.09, chestY: 1.27, neckY: 1.545, shoulderX: 0.2, shoulderY: 1.442, armZ: -0.012,
+    upperArm: 0.292, foreArm: 0.262, legX: 0.102, kneeY: 0.515, ankleY: 0.092,
+  }
+  const sk = skeleton(m)
+  const r = rig(m, sk)
+  const f = o.face
+  const q = o.coarse ?? 1
+  const HY = 1.722
+  const HZ = 0.012
+  const h = head(0, HY, HZ, f)
+  const A = [m.shoulderX, m.shoulderY, m.armZ]
+  const E = sk.elbow
+  const W = sk.wrist
+  const along = (x, y) => (Math.abs(x) - A[0]) * ARM[0] + (y - A[1]) * ARM[1]
+
+  const g = o.girth
+  const torso = column([
+    [0.94, 0.174, 0.126, -0.002], [1.02, 0.176 * g, 0.132 * g, 0.002], [1.08, 0.178 * g, 0.136 * g, 0.006], [1.17, 0.184 * g, 0.138 * g, 0.006],
+    [1.28, 0.202, 0.143, 0.005], [1.37, 0.204, 0.134, 0], [1.43, 0.174, 0.112, -0.012], [1.48, 0.117, 0.09, -0.02], [1.55, 0.07, 0.072, -0.02],
+  ])
+  const chestShape = (x, y, z) => {
+    const ax = Math.abs(x)
+    let d = smin(torso(x, y, z), ellipsoid(0.088, 1.37, 0.064, 0.09, 0.066, 0.06)(ax, y, z), 0.05)
+    d = smin(d, capsule(0.045, 1.508, -0.032, 0.17, 1.45, -0.018, 0.046, 0.054)(ax, y, z), 0.05)
+    return d
+  }
+  // The open neck shows the throat and the top of the chest.
+  const vee = (x, y) => Math.abs(x) * 0.9 + (1.46 - y) * 0.42
+  const sleeveLen = 0.232
+  const sleeveCore = capsule(A[0] - 0.014, A[1] - 0.012, A[2], A[0] + ARM[0] * 0.26, A[1] + ARM[1] * 0.26, A[2], 0.069, 0.071)
+  const shirt = (x, y, z) => {
+    const ax = Math.abs(x)
+    const t = along(x, y)
+    let sleeve = sleeveCore(ax, y, z)
+    sleeve -= 0.0045 * noise(t * 34 + z * 18, x * 8, z * 14) * smooth(0.03, 0.12, t)
+    sleeve = smax(sleeve, t - sleeveLen, 0.012)
+    let d = smin(chestShape(x, y, z), sleeve, 0.045)
+    const waist = Math.exp(-(((y - 1.07) / 0.045) ** 2))
+    d -= waist * (0.004 + 0.008 * noise(x * 30, y * 9, z * 30))
+    const side = smooth(0.05, 0.16, ax)
+    d -= (0.002 + 0.0042 * side) * noise(ax * 15 + y * 25, y * 9 - ax * 16, z * 13)
+    const pit = Math.exp(-(((ax - 0.17) / 0.055) ** 2) - ((y - 1.36) / 0.07) ** 2)
+    d -= 0.0045 * pit * Math.sin((ax * 0.8 + y * 0.9) * 150)
+    if (z > 0.05) d -= 0.0016 * (1 - smooth(0.013, 0.016, ax))
+    if (z > 0) d = smax(d, -vee(x, y), 0.004)
+    d = smax(d, 1.012 - y, 0.012)
+    return smax(d, y - 1.545, 0.01)
+  }
+  // Flapped chest pockets, buttons, name badge and epaulettes sit on the cloth.
+  const onChest = (x, y, z, lift, half) => (z < 0 ? 1 : Math.abs(chestShape(x, y, z) - lift) - half)
+  const pockets = (x, y, z) => {
+    const ax = Math.abs(x) - 0.092
+    const bag = smax(Math.max(Math.abs(ax) - 0.049, Math.abs(y - 1.325) - 0.058), onChest(x, y, z, 0.005, 0.0042), 0.004)
+    const drop = 1.349 + 0.016 * Math.min(1, Math.abs(ax) / 0.05)
+    const flap = smax(Math.max(Math.abs(ax) - 0.052, drop - y, y - 1.394), onChest(x, y, z, 0.0085, 0.0042), 0.004)
+    const button = Math.max(Math.hypot(ax, y - 1.359) - 0.0062, onChest(x, y, z, 0.0125, 0.002))
+    return Math.min(bag, flap, button)
+  }
+  const epaulettes = (x, y, z) => {
+    const strip = Math.max(Math.abs(z + 0.02) - 0.024, 0.104 - Math.abs(x), Math.abs(x) - 0.2)
+    return y < 1.4 ? 1 : smax(strip, Math.abs(Math.min(chestShape(x, y, z), sleeveCore(Math.abs(x), y, z)) - 0.0075) - 0.006, 0.006)
+  }
+  const badge = (x, y, z) => smax(Math.max(Math.abs(x + 0.092) - 0.036, Math.abs(y - 1.412) - 0.0085), onChest(x, y, z, 0.007, 0.005), 0.003)
+
+  const upper = capsule(A[0] + ARM[0] * 0.1, A[1] + ARM[1] * 0.1, A[2], ...E, 0.05, 0.043)
+  const biceps = ellipsoid(A[0] + ARM[0] * 0.19, A[1] + ARM[1] * 0.19, A[2] + 0.014, 0.043, 0.06, 0.044)
+  const fore = capsule(...E, ...W, 0.043, 0.0275)
+  const bulk = capsule(E[0] + ARM[0] * 0.04, E[1] + ARM[1] * 0.04, E[2], E[0] + ARM[0] * 0.1, E[1] + ARM[1] * 0.1, E[2] + 0.004, 0.046, 0.04)
+  const hands = hand(m, sk, 1.06)
+  const arms = (x, y, z) => {
+    const ax = Math.abs(x)
+    if (along(x, y) < 0.13) return 1
+    const d = smin(smin(upper(ax, y, z), biceps(ax, y, z), 0.03), smin(fore(ax, y, z), bulk(ax, y, z), 0.03), 0.02)
+    return smin(d, hands(x, y, z), 0.02)
+  }
+  const neck = capsule(0, 1.47, -0.03, 0, 1.665, -0.016, 0.063, 0.056)
+  const adam = ellipsoid(0, 1.6, 0.034, 0.009, 0.014, 0.009)
+  const skin = (x, y, z) => {
+    let n = smin(neck(x, y, z), adam(x, y, z), 0.03)
+    n = smin(n, chestShape(x, y, z) + 0.009, 0.036)
+    return smin(h.skin(x, y, z), Math.max(n, 1.4 - y), 0.026)
+  }
+
+  const { pelvis, trousers, belt, buckle } = trouserShapes(m)
+  const shoes = shoeShape(m)
+  const collar = (x, y, z) => {
+    // Worn open: a fold round the back and sides, and two wings flat on the chest.
+    const ax = Math.abs(x)
+    const top = 1.572 - 0.03 * smooth(-0.04, 0.05, z)
+    const flare = 0.077 + 0.022 * smooth(top, top - 0.05, y)
+    let fold = smax(Math.abs(Math.hypot(x, (z + 0.022) * 0.96) - flare) - 0.006, Math.max(y - top, top - 0.05 - y), 0.006)
+    if (z > 0) fold = smax(fold, -vee(x, y) + 0.002, 0.004)
+    if (z < 0) return fold
+    const side = (px, py, qx, qy) => ((ax - px) * (qy - py) - (y - py) * (qx - px)) / Math.hypot(qx - px, qy - py)
+    const wing = Math.max(side(0.027, 1.484, 0.072, 1.55), side(0.072, 1.55, 0.09, 1.462), side(0.09, 1.462, 0.027, 1.484))
+    const other = Math.max(-side(0.027, 1.484, 0.072, 1.55), -side(0.072, 1.55, 0.09, 1.462), -side(0.09, 1.462, 0.027, 1.484))
+    const flat = Math.abs(chestShape(x, y, z) - 0.0095) - 0.0062
+    return smin(fold, smax(Math.min(wing, other), flat, 0.007), 0.014)
+  }
+  const dutyBelt = (x, y, z) => smax(belt(x, y, z) - 0.002, Math.abs(y - 1.006) - 0.025, 0.006)
+  // Pouches round the belt. Angle runs from the front towards the left hip.
+  const pouches = [[42, 0.026, 0.036, 0.018, -0.004], [-46, 0.032, 0.046, 0.02, -0.014], [128, 0.03, 0.04, 0.018, -0.004], [-128, 0.036, 0.055, 0.022, -0.028], [180, 0.03, 0.036, 0.016, 0]].map(
+    ([deg, hw, hh, hd, dy]) => {
+      const a = (deg * Math.PI) / 180
+      const px = Math.sin(a) * 0.206
+      const pz = Math.cos(a) * 0.158
+      const n = Math.atan2(Math.sin(a) / 0.206, Math.cos(a) / 0.158)
+      const c = Math.cos(n)
+      const s = Math.sin(n)
+      const box = roundBox(0, 1.004 + dy, 0, hw, hh, hd, 0.008)
+      const lid = roundBox(0, 1.004 + dy + hh * 0.55, 0.003, hw + 0.003, hh * 0.45, hd + 0.002, 0.007)
+      return (x, y, z) => {
+        const u = (x - px) * c - (z - pz) * s
+        const w = (x - px) * s + (z - pz) * c
+        return Math.min(box(u, y, w), lid(u, y, w))
+      }
+    },
+  )
+  const kit = (x, y, z) => pouches.reduce((d, p) => Math.min(d, p(x, y, z)), 1)
+  const uncut = shortHair(h)
+  // Under a cap, hair stops at the band.
+  const hair = o.cap ? (x, y, z) => smax(uncut(x, y, z), y - HY - 0.07 - (z - HZ) * 0.1, 0.004) : uncut
+
+  const hairPaint = (x, y, z) => mixRgb(hex(o.hair[0]), hex(o.hair[1]), clamp(0.5 + 0.7 * noise(x * 520 + z * 80, y * 160, z * 160), 0, 1))
+  const byTorso = (x, y) => r.pack(r.torso(y))
+  const byShirt = (x, y, z) => {
+    const share = smooth(-0.03, 0.03, chestShape(x, y, z) - sleeveCore(Math.abs(x), y, z)) * smooth(0.1, 0.17, Math.abs(x))
+    return r.pack([...r.torso(Math.min(y, m.neckY - 0.03)).map(([n, w]) => [n, w * (1 - share)]), ...r.arm(x, y, share)])
+  }
+  const onHead = () => r.pack([['head', 1]])
+  const byLeg = (x, y, z) => r.pack(r.leg(x, Math.max(y, m.ankleY + 0.03), z))
+  const byFoot = (x, y, z) => r.pack(r.leg(x, Math.min(y, m.ankleY - 0.02), z))
+  const reach = W[0] + 0.16
+  const SHIRT = 0x9db6d8
+  const cloth = plain(SHIRT, 0.03)
+  const armSkin = plain(o.armSkin, 0.06, 70)
+  const defs = [
+    { name: 'skin', roughness: 0.58, cell: 0.0034 * Math.min(q, 1.12), bounds: [-0.105, 0.105, 1.41, 1.86, -0.14, 0.16], sdf: skin, shade: 0.7, shadeScale: 0.55,
+      paint: (x, y, z) => facePaint(f, x, y - HY, z - HZ), weigh: (x, y) => r.pack(r.torso(y > 1.52 ? Math.max(y, m.neckY) : y)) },
+    { name: 'arms', roughness: 0.6, cell: 0.0074 * q, bounds: [-reach, reach, W[1] - 0.2, A[1] - 0.08, -0.09, 0.1], sdf: arms, shadeScale: 0.5, paint: armSkin, weigh: (x, y) => r.pack(r.arm(x, y, 1)) },
+    { name: 'eyes', roughness: 0.12, cell: 0.0026, bounds: [-0.05, 0.05, HY - 0.02, HY + 0.016, HZ + 0.054, HZ + 0.09], sdf: h.eyes, shade: 0.35, shadeScale: 0.2,
+      paint: (x, y, z) => eyePaint(h, f, x, y - HY, z - HZ), weigh: onHead },
+    { name: 'hair', roughness: 0.6, cell: 0.0058 * q, bounds: [-0.1, 0.1, HY - 0.075, HY + 0.15, HZ - 0.14, HZ + 0.125], sdf: hair, shade: 0.5, shadeScale: 0.4, paint: hairPaint, weigh: onHead },
+    { name: 'brows', roughness: 0.85, cell: 0.0025, bounds: [-0.062, 0.062, HY + 0.006, HY + 0.034, HZ + 0.045, HZ + 0.11], sdf: h.brows, shade: 0.2, paint: plain(o.brows, 0.2, 500), weigh: onHead },
+    { name: 'shirt', roughness: 0.82, cell: 0.0115 * q, bounds: [-reach, reach, 0.98, 1.57, -0.2, 0.2], sdf: shirt, paint: cloth, weigh: byShirt },
+    { name: 'pockets', roughness: 0.82, cell: 0.005 * q, bounds: [-0.16, 0.16, 1.255, 1.405, 0.03, 0.2], sdf: pockets, shade: 0.6, shadeScale: 0.5, bury: 0.0075, paint: cloth, weigh: byTorso },
+    { name: 'epaulettes', roughness: 0.82, cell: 0.0062, bounds: [-0.21, 0.21, 1.4, 1.56, -0.06, 0.02], sdf: epaulettes, shade: 0.4, shadeScale: 0.4, bury: 0.008, paint: plain(0x1d2740, 0.04), weigh: byShirt },
+    { name: 'badge', roughness: 0.3, metalness: 0.3, cell: 0.0045, bounds: [-0.14, -0.05, 1.395, 1.43, 0.03, 0.2], sdf: badge, shade: 0.2, paint: plain(0x10131c, 0), weigh: byTorso },
+    { name: 'collar', roughness: 0.8, cell: 0.0046, bounds: [-0.115, 0.11, 1.48, 1.585, -0.13, 0.12], sdf: collar, shadeScale: 0.5, paint: cloth, weigh: (x, y) => r.pack(r.torso(Math.min(y, m.neckY - 0.005))) },
+    { name: 'trousers', roughness: 0.88, cell: 0.0145 * q, bounds: [-0.26, 0.26, 0.03, 1.04, -0.18, 0.18], sdf: trousers, paint: plain(0x1f2a45, 0.05, 60), weigh: byLeg },
+    { name: 'belt', roughness: 0.42, cell: 0.0085 * q, bounds: [-0.22, 0.22, 0.97, 1.045, -0.18, 0.18], sdf: dutyBelt, shade: 0.4, paint: plain(0x12110f, 0.1), weigh: byTorso },
+    { name: 'kit', roughness: 0.4, cell: 0.0072 * q, bounds: [-0.25, 0.25, 0.9, 1.06, -0.2, 0.2], sdf: kit, shade: 0.5, shadeScale: 0.5, paint: plain(0x151412, 0.1), weigh: () => r.pack([['hips', 1]]) },
+    { name: 'buckle', roughness: 0.28, metalness: 0.9, cell: 0.0045, bounds: [-0.035, 0.035, 0.978, 1.034, 0.13, 0.165], sdf: buckle, shade: 0.2, paint: plain(0xc4bfae, 0), weigh: byTorso },
+    { name: 'shoes', roughness: 0.34, cell: 0.0088 * q, bounds: [-0.2, 0.2, -0.008, 0.18, -0.12, 0.24], sdf: shoes, shade: 0.5, paint: plain(0x121110, 0.1), weigh: byFoot },
+  ]
+  if (o.moustache) {
+    const tache = h.at((px, y, z) => {
+      const x = Math.abs(px)
+      const bar = capsule(0.004, -0.0535, 0, 0.028, -0.0625, 0, 0.0062, 0.0034)(x, y, 0)
+      if (z < 0.05) return 0.02
+      return smax(bar, Math.abs(h.raw(px, y, z) - 0.0015) - 0.0034 - 0.0008 * noise(px * 600, y * 120, z * 120), 0.003)
+    })
+    defs.push({ name: 'moustache', roughness: 0.85, cell: 0.0027, bounds: [-0.045, 0.045, HY - 0.076, HY - 0.04, HZ + 0.06, HZ + 0.13], sdf: tache, shade: 0.3, shadeScale: 0.3, paint: plain(o.brows, 0.25, 500), weigh: onHead })
+  }
+  if (o.cap) {
+    // Peaked cap: a checked band, a soft crown that rises to the front, a gloss peak.
+    const ring = (x, z) => (Math.hypot(x / 0.0905, (z - HZ + 0.012) / 0.113) - 1) * 0.1
+    const lean = (y, z) => y - HY - 0.062 - (z - HZ) * 0.1
+    const band = (x, y, z) => smax(Math.abs(ring(x, z)) - 0.004, Math.abs(lean(y, z) - 0.004) - 0.019, 0.004)
+    const crown = (x, y, z) => {
+      const l = lean(y, z) - 0.018 - Math.max(0, z - HZ) * 0.12
+      const wide = 0.024 * smooth(-0.002, 0.03, l)
+      const plan = ring(x, z) - wide
+      return smax(plan, Math.max(l - 0.05 + 0.09 * Math.hypot(x, z), -l - 0.002), 0.014)
+    }
+    const peak = (x, y, z) => {
+      const dz = z - HZ - 0.075
+      const drop = y - (HY + 0.054 - dz * 0.52 - x * x * 3.2)
+      const plan = (Math.hypot(x / 0.082, (z - HZ - 0.066) / 0.088) - 1) * 0.08
+      return smax(Math.max(plan, -ring(x, z) - 0.002), Math.abs(drop) - 0.0046, 0.005)
+    }
+    const star = (x, y, z) => ellipsoid(0, HY + 0.108, HZ + 0.128, 0.015, 0.019, 0.007)(x, y, z)
+    const checks = (x, y, z) => {
+      const u = Math.floor((Math.atan2(x, z - HZ + 0.012) / (Math.PI * 2)) * 40)
+      const v = Math.floor((lean(y, z) + 0.015) / 0.0127)
+      return hex(((u + v) & 1) === 0 ? 0xdfe3e6 : 0x1c2b57)
+    }
+    const box = [-0.13, 0.13, HY + 0.01, HY + 0.18, HZ - 0.16, HZ + 0.17]
+    defs.push(
+      { name: 'cap', roughness: 0.85, cell: 0.0078, bounds: box, sdf: crown, shade: 0.5, paint: plain(0x1c2540, 0.04), weigh: onHead },
+      { name: 'band', roughness: 0.75, cell: 0.0046, bounds: box, sdf: band, shade: 0.3, shadeScale: 0.5, paint: checks, weigh: onHead },
+      { name: 'peak', roughness: 0.16, cell: 0.0048, bury: 0.02, bounds: box, sdf: peak, shade: 0.3, paint: plain(0x0c0c0e, 0), weigh: onHead },
+      { name: 'star', roughness: 0.3, metalness: 0.85, cell: 0.004, bounds: [-0.03, 0.03, HY + 0.08, HY + 0.135, HZ + 0.1, HZ + 0.15], sdf: star, shade: 0.1, paint: plain(0xc9ccd0, 0), weigh: onHead },
+    )
+  }
+  write(name, sk, defs)
+}
+
+/** Constable Moretti, Miller's offsider: young, dark, bareheaded. */
+const moretti = () =>
+  officer('moretti', {
+    girth: 0.97, hair: [0x14100e, 0x2e2520], brows: 0x1d1512, armSkin: 0xb98662,
+    face: {
+      width: 0.98, jaw: 1.04, brow: 1.02, nose: 1.02, lips: 1.25, age: 0.1, eyesClosed: false, eyeOpen: 0.0054, browHair: 0.95, browLift: 0.0015,
+      skin: 0xbf8b69, flush: 0xa8624b, shadow: 0x8c5c45, lipColor: 0xa0604f, stubble: 0.42, stubbleColor: 0x4a3b34, iris: 0x4a2f1c,
+    },
+  })
+
+/** The two on the tape. */
+const constableA = () =>
+  officer('constable-a', {
+    girth: 1.04, coarse: 1.32, cap: true, moustache: true, hair: [0x4d3420, 0x7c5a38], brows: 0x5e4127, armSkin: 0xc99a7e,
+    face: {
+      width: 1.03, jaw: 1.12, brow: 1.05, nose: 1.12, lips: 0.85, age: 0.7, eyesClosed: false, eyeOpen: 0.0046, browHair: 1.15,
+      skin: 0xcb9a80, flush: 0xb4644f, shadow: 0x976452, lipColor: 0xa5665a, stubble: 0.12, stubbleColor: 0x6d5a4c, iris: 0x54707f,
+    },
+  })
+const constableB = () =>
+  officer('constable-b', {
+    girth: 0.96, coarse: 1.32, cap: true, hair: [0x231a15, 0x43332a], brows: 0x2c201a, armSkin: 0xc6977b,
+    face: {
+      width: 0.96, jaw: 0.98, brow: 0.95, nose: 0.94, lips: 1.02, age: 0, eyesClosed: false, eyeOpen: 0.0055, browHair: 1,
+      skin: 0xcfa288, flush: 0xbb705a, shadow: 0x9c6c58, lipColor: 0xad6c60, stubble: 0.1, stubbleColor: 0x5c4b42, iris: 0x4f5b3c,
+    },
+  })
+
+// === Rosie ===================================================================
+
+/** Rosie: sixties, heavy, red hair growing out grey, and that cardigan. */
+function rosie() {
+  const m = {
+    hipY: 0.89, waistY: 1.01, chestY: 1.165, neckY: 1.415, shoulderX: 0.188, shoulderY: 1.31, armZ: -0.014,
+    upperArm: 0.27, foreArm: 0.235, legX: 0.098, kneeY: 0.455, ankleY: 0.082,
+  }
+  const sk = skeleton(m)
+  const r = rig(m, sk)
+  const f = {
+    width: 1.06, jaw: 1.14, brow: 0.86, nose: 1.0, lips: 0.82, age: 1, eyesClosed: false, eyeOpen: 0.0043, browHair: 0.85, browLift: 0.001,
+    skin: 0xd0a28c, flush: 0xbe7464, shadow: 0xa27062, lipColor: 0xa9665c, stubble: 0, stubbleColor: 0, iris: 0x71808a,
+  }
+  const HY = 1.592
+  const HZ = 0.02
+  const h = head(0, HY, HZ, f)
+  const A = [m.shoulderX, m.shoulderY, m.armZ]
+  const E = sk.elbow
+  const W = sk.wrist
+  const along = (x, y) => (Math.abs(x) - A[0]) * ARM[0] + (y - A[1]) * ARM[1]
+
+  const torso = column([
+    [0.8, 0.21, 0.18, 0.006], [0.88, 0.22, 0.198, 0.016], [0.98, 0.222, 0.202, 0.026], [1.07, 0.212, 0.186, 0.024], [1.16, 0.206, 0.168, 0.014],
+    [1.25, 0.196, 0.142, 0], [1.31, 0.164, 0.114, -0.014], [1.36, 0.112, 0.092, -0.02], [1.43, 0.072, 0.074, -0.02],
+  ])
+  const chestShape = (x, y, z) => {
+    const ax = Math.abs(x)
+    let d = smin(torso(x, y, z), ellipsoid(0.088, 1.135, 0.108, 0.096, 0.088, 0.088)(ax, y, z), 0.05)
+    d = smin(d, capsule(0.04, 1.375, -0.03, 0.16, 1.318, -0.016, 0.048, 0.056)(ax, y, z), 0.05)
+    return d
+  }
+  const tee = (x, y, z) => {
+    let d = chestShape(x, y, z)
+    d -= 0.004 * noise(x * 16, y * 26, z * 14) * smooth(1.12, 1.0, y) + 0.0016 * noise(x * 22, y * 22, z * 22)
+    // Scoop neck with a bound edge, and a hem that hangs over the skirt.
+    const scoop = Math.hypot(x / 0.098, (y - 1.405) / 0.108) - 1
+    d -= 0.002 * Math.exp(-(((scoop - 0.07) / 0.05) ** 2))
+    if (z > -0.03) d = smax(d, -scoop * 0.09, 0.004)
+    d -= 0.002 * (1 - smooth(0.868, 0.872, y))
+    return smax(smax(d, 0.85 - y, 0.005), y - 1.385, 0.006)
+  }
+  const neck = capsule(0, 1.34, -0.026, 0, 1.53, -0.008, 0.064, 0.06)
+  const jowl = capsule(0.0, 1.503, 0.06, 0.038, 1.512, 0.045, 0.021, 0.021)
+  const underChin = ellipsoid(0, 1.487, 0.045, 0.042, 0.03, 0.042)
+  const skin = (x, y, z) => {
+    let n = smin(neck(x, y, z), underChin(x, y, z), 0.04)
+    n = smin(n, chestShape(x, y, z) + 0.007, 0.045)
+    const d = smin(h.skin(x, y, z), jowl(Math.abs(x), y, z), 0.028)
+    return smin(d, Math.max(n, 1.25 - y), 0.028)
+  }
+
+  const legs = (x, y, z) => {
+    const ax = Math.abs(x)
+    const lx = m.legX + 0.008
+    let d = capsule(lx, 0.5, 0, lx + 0.002, 0.28, -0.016, 0.066, 0.064)(ax, y, z)
+    d = smin(d, capsule(lx + 0.002, 0.28, -0.016, lx + 0.005, 0.07, -0.02, 0.058, 0.04)(ax, y, z), 0.03)
+    return smin(d, capsule(lx + 0.006, 0.06, -0.02, lx + 0.012, 0.045, 0.06, 0.036, 0.03)(ax, y, z), 0.03)
+  }
+  const skirtBody = column([[0.32, 0.234, 0.186, 0], [0.45, 0.236, 0.186, 0], [0.62, 0.23, 0.186, -0.004], [0.78, 0.222, 0.184, 0], [0.9, 0.208, 0.182, 0.012]])
+  const skirt = (x, y, z) => {
+    let d = skirtBody(x, y, z)
+    const low = smooth(0.8, 0.36, y)
+    d -= low * 0.0075 * Math.sin(Math.atan2(x, z) * 7 + noise(x * 4, y * 3, z * 4) * 2.4) + 0.002 * noise(x * 20, y * 14, z * 20)
+    return smax(smax(d, 0.355 - y, 0.005), y - 0.9, 0.006)
+  }
+  const fx = m.legX + 0.02
+  const loafers = (x, y, z) => {
+    const ax = Math.abs(x) - z * 0.08
+    let d = smin(ellipsoid(fx, 0.03, 0.105, 0.046, 0.032, 0.078)(ax, y, z), ellipsoid(fx, 0.034, -0.03, 0.038, 0.044, 0.07)(ax, y, z), 0.05)
+    // Cut away for the foot, with a raised apron seam.
+    d = smax(d, -ellipsoid(fx, 0.085, -0.006, 0.031, 0.05, 0.066)(ax, y, z), 0.005)
+    d -= 0.002 * Math.exp(-(((Math.hypot((ax - fx) / 0.03, (z - 0.085) / 0.05) - 1) / 0.12) ** 2)) * (y > 0.03 ? 1 : 0)
+    const plan = Math.min(ellipsoid(fx, 0.01, 0.088, 0.049, 0.5, 0.1)(ax, 0.01, z), ellipsoid(fx, 0.01, -0.03, 0.041, 0.5, 0.076)(ax, 0.01, z))
+    return Math.min(smax(d, 0.01 - y, 0.004), smax(plan, Math.max(y - 0.014, -y), 0.006))
+  }
+
+  // The cardigan hangs open: a thick knit over everything, cut back at the front.
+  const cardBody = column([
+    [0.6, 0.262, 0.216, -0.012], [0.68, 0.268, 0.22, -0.01], [0.82, 0.262, 0.222, 0], [0.98, 0.256, 0.226, 0.012], [1.08, 0.244, 0.208, 0.01],
+    [1.17, 0.234, 0.186, 0.002], [1.26, 0.218, 0.158, -0.01], [1.32, 0.182, 0.13, -0.022], [1.37, 0.128, 0.108, -0.028], [1.43, 0.09, 0.09, -0.032],
+  ])
+  const opening = table([[0.6, 0.118], [0.8, 0.112], [1.0, 0.108], [1.2, 0.094], [1.34, 0.078], [1.42, 0.062]])
+  const sleeveUp = capsule(A[0] - 0.012, A[1] - 0.014, A[2], ...E, 0.09, 0.079)
+  const sleeveLow = capsule(...E, W[0] - ARM[0] * 0.012, W[1] - ARM[1] * 0.012, W[2], 0.079, 0.056)
+  const armLen = m.upperArm + m.foreArm
+  const sleeve = (x, y, z) => {
+    const ax = Math.abs(x)
+    const t = along(x, y)
+    let d = smin(sleeveUp(ax, y, z), sleeveLow(ax, y, z), 0.03)
+    d -= 0.006 * noise(t * 26 + z * 14, x * 7, z * 12) * smooth(0.03, 0.12, t) + 0.004 * smooth(armLen - 0.06, armLen - 0.05, t)
+    return smax(d, t - armLen + 0.004, 0.008)
+  }
+  const STITCH = 0.02
+  const cardBase = (x, y, z) => {
+    const ax = Math.abs(x)
+    let d = smin(cardBody(x, y, z), ellipsoid(0.1, 1.12, 0.1, 0.112, 0.1, 0.104)(ax, y, z), 0.05)
+    return smin(d, capsule(0.05, 1.378, -0.034, 0.165, 1.322, -0.018, 0.062, 0.07)(ax, y, z), 0.05)
+  }
+  const cardigan = (x, y, z) => {
+    const ax = Math.abs(x)
+    const body = cardBase(x, y, z)
+    const edge = opening(clamp(y, 0.6, 1.42))[0]
+    // Knit: rows of stitches, with a ribbed band down the front and round the hem.
+    const arm = sleeve(x, y, z)
+    const row = Math.sin(((arm < body ? along(x, y) : y) / STITCH) * Math.PI * 2) * smooth(1.35, 1.27, arm < body ? 0 : y)
+    const band = z > 0 ? 1 - smooth(edge + 0.03, edge + 0.036, ax) : 0
+    const hem = 1 - smooth(0.672, 0.68, y)
+    let d = smin(body, arm, 0.04)
+    d -= 0.0026 * row * (1 - band) * (1 - hem) + 0.005 * band + 0.004 * hem + 0.004 * noise(x * 13, y * 11, z * 13)
+    if (z > 0) d = smax(d, edge - ax, 0.009)
+    d = smax(d, 0.625 - y, 0.009)
+    return smax(d, y - 1.415 + 0.35 * Math.max(0, z), 0.01)
+  }
+  const TAN = hex(0x68451f)
+  const PATCHES = [hex(0x8f672f), hex(0x471d27), hex(0x35261a), hex(0x6c4822), hex(0x54222b)]
+  const cardPaint = (x, y, z) => {
+    const ax = Math.abs(x)
+    const t = along(x, y)
+    const onArm = ax > A[0] + 0.03 && sleeve(x, y, z) < cardBase(x, y, z)
+    const edge = opening(clamp(y, 0.6, 1.42))[0]
+    const trim = (z > 0 && !onArm && ax < edge + 0.034) || (!onArm && y < 0.676) || (onArm && t > armLen - 0.055)
+    // Colour changes stitch by stitch, so patches have a knitted, stepped edge.
+    const v = Math.round((onArm ? t : y) / STITCH) * STITCH
+    const around = onArm ? Math.atan2(z - A[2], (ax - A[0]) * -ARM[1] + (y - A[1]) * ARM[0]) * 0.07 : Math.atan2(x, z) * 0.23
+    const u = Math.round(around / STITCH) * STITCH + (onArm ? (x > 0 ? 3 : 7) : 0)
+    const jag = 0.02 * noise(u * 60, v * 14, 4)
+    const n = noise(u * 9 + 20, (v + jag) * 11, 1.5) + 0.35 * noise(u * 22, v * 20, 8)
+    const c = trim ? TAN : PATCHES[n > 0.26 ? 0 : n > 0.06 ? 3 : n > -0.12 ? 1 : n > -0.32 ? 2 : 4]
+    const wool = 1 + 0.16 * noise(x * 210, y * 210, z * 210) + 0.1 * Math.sin(((onArm ? t : y) / STITCH) * Math.PI * 2)
+    return c.map((k) => k * wool)
+  }
+
+  const hands = hand(m, sk, 0.98)
+  const cigTo = (u, v, w) => [W[0] + ARM[0] * u - ARM[1] * w, W[1] + ARM[1] * u + ARM[0] * w, W[2] + v]
+  const cig = capsule(...cigTo(0.118, 0.021, -0.018), ...cigTo(0.142, 0.026, 0.052), 0.0042, 0.0042)
+  const cigarette = (x, y, z) => cig(-x, y, z)
+  const cigFrom = cigTo(0.118, 0.021, -0.018)
+  const cigPaint = (x, y, z) => {
+    const along2 = Math.hypot(-x - cigFrom[0], y - cigFrom[1], z - cigFrom[2])
+    return hex(along2 < 0.02 ? 0xb07a45 : along2 > 0.071 ? 0x5b534e : 0xe9e6de)
+  }
+
+  const hair = h.at((x, y, z) => {
+    const ax = Math.abs(x)
+    const ang = Math.atan2(x, z + 0.02)
+    const strand = noise(ang * 15 + y * 6, y * 9, 3) * 0.0062 + noise(ang * 34, y * 14, 9) * 0.002
+    // Centre parting, falling either side of the face to the shoulders.
+    const frontEdge = 0.084 - 0.05 * smooth(0.012, 0.062, ax)
+    const line = mix(frontEdge, -0.2, smooth(0.045, 0.0, z)) - y
+    const part = 0.005 * Math.exp(-((x / 0.006) ** 2)) * smooth(0.06, 0.09, y)
+    const taper = smooth(-0.004, 0.05, -line)
+    const shell = smax(h.base(x, y, z) - 0.001 - (0.0135 + strand - part) * taper, line * 0.8, 0.004)
+    const wave = 0.008 * Math.sin(y * 52 + 1)
+    const sides = capsule(0.073 + wave * 0.4, 0.03, -0.006, 0.096, -0.135, -0.004, 0.024, 0.04)(ax, y, z)
+    const back = ellipsoid(0, -0.065, -0.066, 0.094, 0.112, 0.05)(x, y, z)
+    return smin(shell, smin(sides, back, 0.04) - strand * 1.15 * smooth(0.07, 0.1, Math.max(ax, -z * 1.4)), 0.03)
+  })
+  const hairPaint = (x, y, z) => {
+    const s = clamp(0.5 + 0.75 * noise(Math.atan2(x, z) * 38, (y - HY) * 11, 5), 0, 1)
+    const red = mixRgb(hex(0x3d160b), hex(0x7e3519), s)
+    // Grey roots: strongest at the parting and hairline, gone by the ears.
+    const root = smooth(0.0, 0.075, y - HY) * smooth(-0.075, 0.03, z - HZ)
+    return mixRgb(red, mixRgb(hex(0x6d6157), hex(0xa09587), s), clamp(root * 1.15, 0, 0.92))
+  }
+
+  // Reading glasses pushed up into her hair.
+  const glasses = h.at((px, y, z) => {
+    const x = Math.abs(px)
+    const gy = y - 0.099
+    const gz = z - 0.068
+    const u = gy * 0.62 - gz * 0.78
+    const w = gy * 0.78 + gz * 0.62
+    const lens = Math.abs(Math.hypot((x - 0.034) / 0.029, u / 0.019) - 1) * 0.021
+    const rim = Math.hypot(lens, w) - 0.0024
+    const bridge = capsule(0, 0.004, 0, 0.006, 0.003, 0, 0.0024)(x, u, w)
+    const arm = capsule(0.063, 0.1, 0.064, 0.0885, 0.045, -0.02, 0.0026, 0.0026)(x, y, z)
+    return Math.min(rim, bridge, arm)
+  })
+
+  const byTorso = (x, y) => r.pack(r.torso(y))
+  const armShare = (x, y, z) => smooth(-0.035, 0.035, cardBase(x, y, z) - sleeve(x, y, z)) * smooth(0.11, 0.19, Math.abs(x))
+  const byCardigan = (x, y, z) => {
+    const share = armShare(x, y, z)
+    return r.pack([...r.torso(Math.min(y, m.neckY - 0.03)).map(([n, w]) => [n, w * (1 - share)]), ...r.arm(x, y, share)])
+  }
+  const onHead = () => r.pack([['head', 1]])
+  const onHips = () => r.pack([['hips', 1]])
+  const reach = W[0] + 0.15
+  const defs = [
+    { name: 'skin', roughness: 0.62, cell: 0.0035, bounds: [-0.125, 0.125, 1.26, 1.73, -0.13, 0.17], sdf: skin, shade: 0.65, shadeScale: 0.55,
+      paint: (x, y, z) => facePaint(f, x, y - HY, z - HZ), weigh: (x, y) => r.pack(r.torso(y > 1.39 ? Math.max(y, m.neckY) : y)) },
+    { name: 'hands', roughness: 0.62, cell: 0.007, bounds: [-reach, reach, W[1] - 0.19, W[1] + 0.05, -0.08, 0.1], sdf: hands, shadeScale: 0.5, paint: plain(0xcb9a86, 0.08, 90), weigh: (x, y) => r.pack(r.arm(x, y, 1)) },
+    { name: 'eyes', roughness: 0.12, cell: 0.0026, bounds: [-0.05, 0.05, HY - 0.02, HY + 0.016, HZ + 0.054, HZ + 0.09], sdf: h.eyes, shade: 0.35, shadeScale: 0.2,
+      paint: (x, y, z) => eyePaint(h, f, x, y - HY, z - HZ), weigh: onHead },
+    { name: 'brows', roughness: 0.85, cell: 0.0025, bounds: [-0.062, 0.062, HY + 0.006, HY + 0.034, HZ + 0.045, HZ + 0.11], sdf: h.brows, shade: 0.2, paint: plain(0x9b8272, 0.2, 500), weigh: onHead },
+    { name: 'hair', roughness: 0.55, cell: 0.0056, bounds: [-0.16, 0.16, HY - 0.22, HY + 0.14, -0.15, 0.14], sdf: hair, shade: 0.55, shadeScale: 0.6, bury: 0.014, paint: hairPaint, weigh: onHead },
+    { name: 'glasses', roughness: 0.25, cell: 0.0028, bounds: [-0.1, 0.1, HY + 0.03, HY + 0.135, HZ - 0.03, HZ + 0.1], sdf: glasses, shade: 0.1, bury: 0.002, paint: plain(0x3a2018, 0.1), weigh: onHead },
+    { name: 'tee', roughness: 0.88, cell: 0.0105, bounds: [-0.26, 0.26, 0.83, 1.4, -0.22, 0.26], sdf: tee, paint: plain(0x553f3b, 0.04), weigh: byTorso },
+    { name: 'cardigan', roughness: 0.96, cell: 0.0088, bounds: [-reach, reach, 0.6, 1.44, -0.27, 0.27], sdf: cardigan, shade: 0.7, bury: 0.007, paint: cardPaint, weigh: byCardigan },
+    { name: 'skirt', roughness: 0.9, cell: 0.0125, bounds: [-0.27, 0.27, 0.33, 0.92, -0.22, 0.22], sdf: skirt, paint: plain(0x17171c, 0.06), weigh: onHips },
+    { name: 'legs', roughness: 0.65, cell: 0.0078, bounds: [-0.2, 0.2, 0.01, 0.47, -0.1, 0.12], sdf: legs, shade: 0.6, paint: plain(0xc9a08d, 0.07, 30), weigh: (x, y, z) => r.pack(r.leg(x, y, z)) },
+    { name: 'shoes', roughness: 0.75, cell: 0.0068, bounds: [-0.19, 0.19, -0.008, 0.1, -0.12, 0.21], sdf: loafers, shade: 0.6, paint: plain(0x33261d, 0.12, 80), weigh: (x, y, z) => r.pack(r.leg(x, Math.min(y, m.ankleY - 0.02), z)) },
+    { name: 'cigarette', roughness: 0.9, cell: 0.0026, bounds: [-(W[0] + 0.16), -(W[0] + 0.02), W[1] - 0.17, W[1] - 0.02, W[2] - 0.01, W[2] + 0.06], sdf: cigarette, shade: 0, paint: cigPaint, weigh: () => r.pack([['handR', 1]]) },
+  ]
+  write('rosie', sk, defs)
+}
+
+const cast = { miller, crystal, moretti, 'constable-a': constableA, 'constable-b': constableB, rosie }
 const wanted = process.argv.slice(2)
 for (const [name, build] of Object.entries(cast)) if (wanted.length === 0 || wanted.includes(name)) build()

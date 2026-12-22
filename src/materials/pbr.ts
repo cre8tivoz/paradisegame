@@ -1,3 +1,4 @@
+import { asset } from '../core/asset.ts'
 import {
   MeshStandardMaterial,
   NoColorSpace,
@@ -51,7 +52,7 @@ const SETS: Readonly<Record<PbrSet, SetDef>> = {
 type MapKind = 'diff' | 'nor_gl' | 'rough' | 'ao'
 
 function load(set: SetDef, kind: MapKind, srgb: boolean): Texture {
-  const path = `/textures/pbr/${set.id}/${set.id}_${kind}_2k.jpg`
+  const path = asset(`textures/pbr/${set.id}/${set.id}_${kind}_2k.jpg`)
   const cached = cache.get(path)
   const tex = cached ?? loader.load(path)
   if (cached === undefined) {

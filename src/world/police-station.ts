@@ -1,3 +1,4 @@
+import { asset } from '../core/asset.ts'
 import * as THREE from 'three'
 import { POLICE } from '../materials/palette.ts'
 import type { WalkableRegion } from './collision.ts'
@@ -517,7 +518,7 @@ export function buildPoliceStation(): PoliceStation {
   slab(terminalGroup, beigeDark, TX - 0.33, TX + 0.33, DESK_Y + 0.08, DESK_Y + 0.57, TZ - 0.185, TZ - 0.165)
   // Screen.
   let mugshot: HTMLImageElement | null = null
-  new THREE.TextureLoader().load('/textures/victor-record.jpg', (tex) => {
+  new THREE.TextureLoader().load(asset('textures/victor-record.jpg'), (tex) => {
     const image = tex.image as HTMLImageElement | undefined
     if (image !== undefined) {
       mugshot = image

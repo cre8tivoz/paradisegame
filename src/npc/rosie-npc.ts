@@ -1,20 +1,16 @@
 import { Box3, Vector3 } from 'three'
 import { createHitProxy } from '../world/hitProxy.ts'
-import type { Billboard } from '../sprites/billboard.ts'
+import type { Character } from '../characters/character.ts'
 
 /**
- * Rosie as a sprite at her two stations.
- *
- * Positions, dialogue IDs and look lines mirror STATIONS in src/npc/rosie.ts.
- * That module loads the missing rosie.glb and stays unused; this controller
- * drives the existing sprite sheet instead.
+ * Rosie at her two stations.
  */
 
 export type RosieStationId = 'reception' | 'parlour'
 
 export interface RosieStationDef {
   readonly position: Vector3
-  /** World facing for the billboard view picker (0 = +Z). */
+  /** World facing (0 = +Z). */
   readonly facing: number
   readonly dialogueId: string
   readonly description: string
@@ -43,18 +39,18 @@ export const ROSIE_STATIONS: Readonly<Record<RosieStationId, RosieStationDef>> =
 const GIRTH = 0.25
 const STAND_HEIGHT = 1.7
 
-export class RosieSprite {
-  readonly billboard: Billboard
+export class RosieNpc {
+  readonly body: Character
   readonly hitProxy: ReturnType<typeof createHitProxy>
   /** Dynamic collision box; rewritten in place when she moves station. */
   readonly solid = new Box3()
   private stationId: RosieStationId = 'reception'
 
-  constructor(billboard: Billboard) {
-    this.billboard = billboard
-    billboard.root.name = 'rosie'
+  constructor(body: Character) {
+    this.body = body
+    body.root.name = 'rosie'
     // Generous proxy parented to the root, so it follows her station change.
-    this.hitProxy = createHitProxy('rosie', [0.9, 2.0, 0.9], [0, 1.0, 0], 0, billboard.root)
+    this.hitProxy = createHitProxy('rosie', [0.9, 2.0, 0.9], [0, 1.0, 0], 0, body.root)
     this.place('reception')
   }
 
@@ -67,7 +63,7 @@ export class RosieSprite {
   }
 
   get position(): Vector3 {
-    return this.billboard.root.position
+    return this.body.root.position
   }
 
   setStation(id: RosieStationId): void {
@@ -77,16 +73,17 @@ export class RosieSprite {
     this.place(id)
   }
 
-  update(cameraYaw: number): void {
-    this.billboard.update(cameraYaw)
+  /** She stays where she is, but keeps an eye on Miller when he is near. */
+  update(delta: number, miller: Vector3): void {
+    this.body.lookAt = miller.distanceTo(this.position) < 6 ? miller : null
+    this.body.animate(delta, 0)
   }
 
   private place(id: RosieStationId): void {
     this.stationId = id
     const station = ROSIE_STATIONS[id]
-    this.billboard.setPosition(station.position.x, station.position.y, station.position.z)
-    this.billboard.facing = station.facing
-    this.billboard.root.rotation.y = 0
+    this.body.facing = station.facing
+    this.body.setPosition(station.position.x, station.position.y, station.position.z)
     this.solid.min.set(
       station.position.x - GIRTH,
       station.position.y,

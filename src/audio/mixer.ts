@@ -43,6 +43,9 @@ export class Mixer {
 
   constructor() {
     this.ctx = new AudioContext()
+    // A tap on the loading screen lets some browsers start this straight away.
+    // Hold it until resume(), so sound always begins with the game's own unlock.
+    void this.ctx.suspend().catch(() => undefined)
 
     this.master = this.ctx.createGain()
     this.master.gain.value = BASE_MASTER_GAIN

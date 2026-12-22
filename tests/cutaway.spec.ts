@@ -255,6 +255,8 @@ function expectArrived(walk: any, targetX: number, targetZ: number) {
 test.describe('Cutaway system', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/')
+    // The loading screen goes once the game is running.
+    await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
     await expect(page.locator('#game-canvas')).toBeVisible()
     await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
     // The dollhouse rules below belong to the wide view. freeroam.spec.ts covers the follow camera.

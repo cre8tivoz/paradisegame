@@ -31,6 +31,8 @@ async function skipTitleCard(page: Page): Promise<void> {
 
 async function boot(page: Page): Promise<void> {
   await page.goto('/')
+  // The loading screen goes once the game is running.
+  await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
   await expect(page.locator('#game-canvas')).toBeVisible()
   await page.waitForFunction(() => ((window as Win).__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
   await skipTitleCard(page)
@@ -49,6 +51,8 @@ async function bootClock(page: Page, reducedMotion: 'reduce' | 'no-preference'):
   await page.clock.install({ time: CLOCK_START })
   await page.emulateMedia({ reducedMotion })
   await page.goto('/')
+  // The loading screen goes once the game is running.
+  await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
   await page.waitForFunction(() => Boolean((window as Win).__GAME__))
   await page.evaluate(() => {
     const win = window as Win

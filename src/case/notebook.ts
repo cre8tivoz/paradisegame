@@ -1,3 +1,4 @@
+import { asset } from '../core/asset.ts'
 import { emit, on } from '../core/events.ts'
 import { WINDOWS } from '../materials/textures.ts'
 import type { CaseFile } from './casefile.ts'
@@ -223,7 +224,7 @@ export class Notebook {
       const shot = document.createElement('div')
       shot.className = 'notebook-image'
       const img = document.createElement('img')
-      img.src = `/textures/${entry.image}.jpg`
+      img.src = asset(`textures/${entry.image}.jpg`)
       img.alt = ''
       // Scale the source up so the window fills the frame, then slide it.
       img.style.width = `${100 / (x1 - x0)}%`

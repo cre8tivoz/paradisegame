@@ -1,3 +1,4 @@
+import { asset } from '../core/asset.ts'
 import {
   ClampToEdgeWrapping,
   RepeatWrapping,
@@ -85,7 +86,7 @@ function fresh(path: string): Texture {
 
 /** Document / prop photograph. Shared read-only reference. */
 export function texture(name: DocTexture): Texture {
-  const path = `/textures/${name}.${DOC_EXT[name]}`
+  const path = asset(`textures/${name}.${DOC_EXT[name]}`)
   const existing = docCache.get(path)
   if (existing !== undefined) {
     return existing
@@ -97,7 +98,7 @@ export function texture(name: DocTexture): Texture {
 
 /** Seamless material tile with its own repeat. */
 export function tiled(name: TileTexture, repeatX: number, repeatY: number): Texture {
-  const tex = fresh(`/textures/${name}.${TILE_EXT[name]}`)
+  const tex = fresh(asset(`textures/${name}.${TILE_EXT[name]}`))
   tex.wrapS = RepeatWrapping
   tex.wrapT = RepeatWrapping
   tex.repeat.set(repeatX, repeatY)
@@ -111,7 +112,7 @@ export function tiled(name: TileTexture, repeatX: number, repeatY: number): Text
  * flicker alternate (same plate until a second frame is authored).
  */
 export function neonPlate(name: NeonTexture = 'neon-sign'): Texture {
-  const tex = fresh(`/textures/${name}.webp`)
+  const tex = fresh(asset(`textures/${name}.webp`))
   tex.wrapS = ClampToEdgeWrapping
   tex.wrapT = ClampToEdgeWrapping
   tex.anisotropy = 4
@@ -126,7 +127,7 @@ export function neonPlate(name: NeonTexture = 'neon-sign'): Texture {
  */
 export function windowed(name: DocTexture): Texture {
   const [x0, y0, x1, y1] = WINDOWS[name]
-  const tex = fresh(`/textures/${name}.${DOC_EXT[name]}`)
+  const tex = fresh(asset(`textures/${name}.${DOC_EXT[name]}`))
   tex.wrapS = ClampToEdgeWrapping
   tex.wrapT = ClampToEdgeWrapping
   tex.repeat.set(x1 - x0, y1 - y0)

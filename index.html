@@ -6,8 +6,39 @@
     <meta name="theme-color" content="#f1f4f3" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>The Paradise Lodge</title>
+    <style>
+      /* Inline, so it shows before the game itself has downloaded. */
+      #loading {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: grid;
+        place-content: center;
+        gap: 14px;
+        background: #1b1512;
+        color: #efe6d2;
+        font: 16px/1.4 "Courier New", monospace;
+        text-align: center;
+        pointer-events: none;
+      }
+      #loading progress {
+        width: min(220px, 60vw);
+        height: 4px;
+        appearance: none;
+        border: 0;
+        background: #4a3a30;
+      }
+      #loading progress::-webkit-progress-bar { background: #4a3a30; }
+      #loading progress::-webkit-progress-value { background: #c2553f; }
+      #loading progress::-moz-progress-bar { background: #c2553f; }
+    </style>
   </head>
   <body>
+    <canvas id="game-canvas" tabindex="-1"></canvas>
+    <div id="loading" role="status">
+      <span>The Paradise Lodge</span>
+      <progress max="6" value="0" aria-label="Loading"></progress>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

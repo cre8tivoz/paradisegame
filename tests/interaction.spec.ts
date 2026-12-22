@@ -35,6 +35,8 @@ interface WindowWithExtras extends Window {
 
 async function boot(page: Page): Promise<void> {
   await page.goto('/')
+  // The loading screen goes once the game is running.
+  await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
   await expect(page.locator('#game-canvas')).toBeVisible()
   await page.waitForFunction(
     () => ((window as WindowWithExtras).__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10,

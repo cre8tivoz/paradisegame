@@ -607,6 +607,8 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
 
   // Clean save at start. Reload once so the app boots with no stored save.
   await page.goto('/')
+  // The loading screen goes once the game is running.
+  await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
   await expect(page.locator('#game-canvas')).toBeVisible()
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
   await page.evaluate((key) => localStorage.removeItem(key), SAVE_KEY)
@@ -1909,6 +1911,8 @@ test('Scene 1: blocked storage still finishes the scene', async ({ page }) => {
   })
 
   await page.goto('/')
+  // The loading screen goes once the game is running.
+  await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
   await expect(page.locator('#game-canvas')).toBeVisible()
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.())

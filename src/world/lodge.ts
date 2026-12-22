@@ -3,6 +3,7 @@ import {
   Box3,
   BoxGeometry,
   Group,
+  MathUtils,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -10,6 +11,7 @@ import {
   PlaneGeometry,
   Vector3,
 } from 'three'
+import { Character } from '../characters/character.ts'
 import { EXTERIOR, INTERIOR } from '../materials/palette.ts'
 import { neonPlate, tiled } from '../materials/textures.ts'
 import type { WalkableRegion } from './collision.ts'
@@ -62,6 +64,8 @@ export { FIRST_WINDOW } from './layout.ts'
 export interface Lodge {
   readonly group: Group
   /** Temporary kit interior, detached once the Blender-authored Unit A loads. */
+  /** The two on the tape. */
+  readonly constables: readonly Character[]
   readonly interiorVisuals: Group
   readonly solids: Box3[]
   readonly floors: WalkableRegion[]
@@ -231,29 +235,24 @@ export function buildLodge(): Lodge {
   wall(group, solids, marble, 1.68, 2.05, PATH - 0.1, GROUND + 0.55, -1.75, FRONT - 0.35, new Vector3(-1, 0, 0), 0)
 
   // === Police tape ===
-  // Two halves, each parented to a pivot at its outer post so the cold open
-  // can rotate them upward. The uniforms at the inner posts hold the raised
-  // ends. Until the player approaches the tape hangs at waist height, already
-  // parted at the centre.
+  // Two halves, each hung from its outer post. They start at waist height,
+  // tied to the inner posts, until the constables lift the free ends.
 
   const tape = new Group()
   tape.name = 'tape'
   group.add(tape)
 
+  const TAPE_LENGTH = 3.65
   const tapeLeftPivot = new Group()
-  tapeLeftPivot.position.set(-4.6, 0, -2.335)
-  tape.add(tapeLeftPivot)
+  tapeLeftPivot.position.set(-4.6, PATH + 0.98, -2.335)
   const tapeRightPivot = new Group()
-  tapeRightPivot.position.set(4.6, 0, -2.335)
-  tape.add(tapeRightPivot)
-
-  slab(tapeLeftPivot, tapeBlue, 0, 3.65, PATH + 0.94, PATH + 1.02, -0.015, 0.015)
-  slab(tapeLeftPivot, iron, -0.03, 0.03, PATH, PATH + 1.15, -0.06, 0)
-  slab(tapeLeftPivot, iron, 3.62, 3.68, PATH, PATH + 1.15, -0.06, 0)
-
-  slab(tapeRightPivot, tapeBlue, -3.65, 0, PATH + 0.94, PATH + 1.02, -0.015, 0.015)
-  slab(tapeRightPivot, iron, -0.03, 0.03, PATH, PATH + 1.15, -0.06, 0)
-  slab(tapeRightPivot, iron, -3.68, -3.62, PATH, PATH + 1.15, -0.06, 0)
+  tapeRightPivot.position.set(4.6, PATH + 0.98, -2.335)
+  tape.add(tapeLeftPivot, tapeRightPivot)
+  slab(tapeLeftPivot, tapeBlue, 0, TAPE_LENGTH, -0.04, 0.04, -0.006, 0.006)
+  slab(tapeRightPivot, tapeBlue, -TAPE_LENGTH, 0, -0.04, 0.04, -0.006, 0.006)
+  for (const px of [-4.6, -0.95, 0.95, 4.6]) {
+    slab(tape, iron, px - 0.03, px + 0.03, PATH, PATH + 1.15, -2.395, -2.335)
+  }
 
   // === Exterior shell ===
   // Rendered Victorian, sun-bleached, damp rising up the front.
@@ -891,53 +890,22 @@ export function buildLodge(): Lodge {
   solids.push(aabb(CX - 2.3, CX + 2.3, CY, CY + 1.35, CZ - 0.9, CZ + 0.9))
 
   // === Uniforms ===
-  // Two constables at the inner tape posts. VicPol summer blues, checked cap
-  // bands. Low fidelity, never examined. Arms raise with the tape.
+  // Two constables at the inner tape posts, facing the street. Never examined.
+  // Each lifts his end of the tape when Miller walks up.
 
   const uniforms = new Group()
   uniforms.name = 'uniforms'
   group.add(uniforms)
 
-  const uniShirt = mat(0x4a6a8a, 0.85)
-  const uniPants = mat(0x1a2a3a, 0.8)
-  const uniSkin = mat(0xc4a882, 0.8)
-  const uniCap = mat(0x1a2a3a, 0.7)
-  const uniBand = mat(0x8a8a7a, 0.6)
-
-  interface UniformParts {
-    readonly armL: Group
-    readonly armR: Group
-  }
-
-  const uniformParts: UniformParts[] = []
-
-  for (const ux of [-0.95, 0.95]) {
-    const fig = new Group()
-    fig.position.set(ux, 0, -2.55)
-    uniforms.add(fig)
-
-    slab(fig, uniPants, -0.14, -0.02, PATH, PATH + 0.82, -0.1, 0.1)
-    slab(fig, uniPants, 0.02, 0.14, PATH, PATH + 0.82, -0.1, 0.1)
-    slab(fig, uniShirt, -0.18, 0.18, PATH + 0.82, PATH + 1.38, -0.12, 0.12)
-    slab(fig, uniSkin, -0.08, 0.08, PATH + 1.38, PATH + 1.58, -0.08, 0.08)
-    slab(fig, uniCap, -0.1, 0.1, PATH + 1.56, PATH + 1.64, -0.1, 0.1)
-    slab(fig, uniBand, -0.11, 0.11, PATH + 1.54, PATH + 1.57, -0.11, 0.11)
-
-    const armL = new Group()
-    armL.position.set(-0.2, PATH + 1.32, 0)
-    fig.add(armL)
-    slab(armL, uniShirt, -0.06, 0.06, -0.52, 0, -0.05, 0.05)
-    slab(armL, uniSkin, -0.05, 0.05, -0.62, -0.52, -0.04, 0.04)
-
-    const armR = new Group()
-    armR.position.set(0.2, PATH + 1.32, 0)
-    fig.add(armR)
-    slab(armR, uniShirt, -0.06, 0.06, -0.52, 0, -0.05, 0.05)
-    slab(armR, uniSkin, -0.05, 0.05, -0.62, -0.52, -0.04, 0.04)
-
-    uniformParts.push({ armL, armR })
+  const constables = [Character.from('constable-a', 0.985), Character.from('constable-b', 0.97)] as const
+  constables.forEach((constable, i) => {
+    const ux = i === 0 ? -0.95 : 0.95
+    constable.facing = Math.PI
+    constable.setPosition(ux, PATH, -2.55)
+    uniforms.add(constable.root)
     solids.push(aabb(ux - 0.25, ux + 0.25, PATH, PATH + 1.7, -2.7, -2.4))
-  }
+  })
+  const tapeHand = new Vector3()
 
   // Tape lift state. The cold open raises both halves when Miller approaches.
   let tapeLiftT = 0
@@ -948,6 +916,7 @@ export function buildLodge(): Lodge {
 
   return {
     group,
+    constables,
     interiorVisuals,
     solids,
     floors,
@@ -978,6 +947,22 @@ export function buildLodge(): Lodge {
       backDoor,
     },
     update(elapsed: number, delta: number, playerPos: Vector3): void {
+      constables.forEach((constable, i) => {
+        constable.lookAt = playerPos.distanceTo(constable.root.position) < 9 ? playerPos : null
+        constable.animate(delta, 0)
+        // The tape runs from its outer post to the inner post, then to his hand.
+        const ease = i === 0 ? constable.raise.L : constable.raise.R
+        if (ease === 0) return
+        const pivot = i === 0 ? tapeLeftPivot : tapeRightPivot
+        const dir = i === 0 ? 1 : -1
+        constable.handPosition(i === 0 ? 'L' : 'R', tapeHand)
+        const endX = MathUtils.lerp(pivot.position.x + dir * TAPE_LENGTH, tapeHand.x, ease) - pivot.position.x
+        const endY = MathUtils.lerp(pivot.position.y, tapeHand.y, ease) - pivot.position.y
+        const endZ = MathUtils.lerp(pivot.position.z, tapeHand.z, ease) - pivot.position.z
+        const flat = Math.hypot(endX, endZ)
+        pivot.rotation.set(0, Math.atan2(-endZ * dir, Math.abs(endX)), dir * Math.atan2(endY, flat))
+        pivot.scale.x = Math.hypot(flat, endY) / TAPE_LENGTH
+      })
       const t = elapsed + flickerPhase
       const beat = Math.sin(t * 11.3) + Math.sin(t * 4.1)
       const failing = beat < -1.72
@@ -994,13 +979,9 @@ export function buildLodge(): Lodge {
         if (tapeLifting) {
           tapeLiftT = Math.min(tapeLiftT + TAPE_LIFT_SPEED * delta, 1)
           const ease = tapeLiftT * tapeLiftT * (3 - 2 * tapeLiftT)
-          const angle = ease * 1.1
-          tapeLeftPivot.rotation.z = -angle
-          tapeRightPivot.rotation.z = angle
-          for (const parts of uniformParts) {
-            parts.armL.rotation.z = ease * 1.8
-            parts.armR.rotation.z = -ease * 1.8
-          }
+          // Facing the street, the left-hand constable's outer arm is his left.
+          constables[0].raise.L = ease
+          constables[1].raise.R = ease
           if (tapeLiftT >= 1) {
             tapeLifted = true
           }

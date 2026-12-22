@@ -1,3 +1,4 @@
+import { asset } from '../core/asset.ts'
 import * as THREE from 'three'
 
 /**
@@ -21,51 +22,51 @@ export const SPRITE_PATHS: Record<string, SpriteViews> = {
   // band along the top and bottom edges is keyed out so the sprites sit on
   // dark interiors without a torn-paper backdrop.
   miller: {
-    front: '/sprites/miller-front-clean.png',
-    threequarter: '/sprites/miller-threequarter-clean.png',
-    profile: '/sprites/miller-profile-clean.png',
+    front: asset('sprites/miller-front-clean.png'),
+    threequarter: asset('sprites/miller-threequarter-clean.png'),
+    profile: asset('sprites/miller-profile-clean.png'),
   },
   moretti: {
-    front: '/sprites/moretti-front-clean.png',
-    threequarter: '/sprites/moretti-threequarter-clean.png',
-    profile: '/sprites/moretti-profile-clean.png',
+    front: asset('sprites/moretti-front-clean.png'),
+    threequarter: asset('sprites/moretti-threequarter-clean.png'),
+    profile: asset('sprites/moretti-profile-clean.png'),
   },
   // Rosie and Mark use clean cut-outs too, so the torn-paper corners of the
   // sheets do not show in the lodge lobby. Rosie's glasses on top of her head
   // are kept.
   rosie: {
-    front: '/sprites/rosie-front-clean.png',
-    threequarter: '/sprites/rosie-threequarter-clean.png',
-    profile: '/sprites/rosie-profile-clean.png',
+    front: asset('sprites/rosie-front-clean.png'),
+    threequarter: asset('sprites/rosie-threequarter-clean.png'),
+    profile: asset('sprites/rosie-profile-clean.png'),
   },
   crystal: {
-    front: '/sprites/crystal-front.webp',
-    threequarter: '/sprites/crystal-threequarter.webp',
-    profile: '/sprites/crystal-profile.webp',
+    front: asset('sprites/crystal-front.webp'),
+    threequarter: asset('sprites/crystal-threequarter.webp'),
+    profile: asset('sprites/crystal-profile.webp'),
   },
   mark: {
-    front: '/sprites/mark-front-clean.png',
-    threequarter: '/sprites/mark-threequarter-clean.png',
-    profile: '/sprites/mark-profile-clean.png',
+    front: asset('sprites/mark-front-clean.png'),
+    threequarter: asset('sprites/mark-threequarter-clean.png'),
+    profile: asset('sprites/mark-profile-clean.png'),
   },
   // Sterling uses a clean cut-out too: the torn-paper corners and the grey
   // strip under his shoes are keyed out so he sits on the dark office floor.
   sterling: {
-    front: '/sprites/sterling-front-clean.png',
-    threequarter: '/sprites/sterling-threequarter-clean.png',
-    profile: '/sprites/sterling-profile-clean.png',
+    front: asset('sprites/sterling-front-clean.png'),
+    threequarter: asset('sprites/sterling-threequarter-clean.png'),
+    profile: asset('sprites/sterling-profile-clean.png'),
   },
   victor: {
-    front: '/sprites/victor-front.webp',
-    threequarter: '/sprites/victor-threequarter.webp',
-    profile: '/sprites/victor-profile.webp',
+    front: asset('sprites/victor-front.webp'),
+    threequarter: asset('sprites/victor-threequarter.webp'),
+    profile: asset('sprites/victor-profile.webp'),
   },
   // The barman at Mahoney's Bar. One front-facing cut, used for every view:
   // he stays behind the counter looking out at the room.
   barman: {
-    front: '/sprites/barman-front.png',
-    threequarter: '/sprites/barman-front.png',
-    profile: '/sprites/barman-front.png',
+    front: asset('sprites/barman-front.png'),
+    threequarter: asset('sprites/barman-front.png'),
+    profile: asset('sprites/barman-front.png'),
   },
 }
 

@@ -111,6 +111,8 @@ test('renders a nonblank interactive game canvas', async ({ page }, testInfo) =>
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
   await page.goto('/');
+  // The loading screen goes once the game is running.
+  await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
   await expect(page.locator('#game-canvas')).toBeVisible();
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
   await page.waitForFunction(() => Boolean((window as WindowWithLodge).__lodge));

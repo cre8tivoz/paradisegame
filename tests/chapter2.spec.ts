@@ -644,6 +644,8 @@ async function stopAndPrepare(page: Page): Promise<void> {
 
 async function bootChapter2(page: Page): Promise<void> {
   await page.goto('/')
+  // The loading screen goes once the game is running.
+  await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
   await expect(page.locator('#game-canvas')).toBeVisible()
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10)
   await page.evaluate(() => (window as WindowWithExtras).__THREE_GAME_TEST_HOOKS__?.skipTitleCard?.())

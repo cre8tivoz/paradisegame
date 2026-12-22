@@ -46,8 +46,8 @@ import {
   distanceToProxy,
   type Interactable,
 } from './interactables.ts'
-import { RosieSprite, ROSIE_STATIONS } from '../npc/rosie-sprite.ts'
-import { MorettiSprite } from '../npc/moretti-sprite.ts'
+import { RosieNpc, ROSIE_STATIONS } from '../npc/rosie-npc.ts'
+import { MorettiNpc } from '../npc/moretti-npc.ts'
 import {
   FIRST_FLOOR,
   ROOM_1A_X0,
@@ -205,8 +205,8 @@ export class Game {
   private readonly soundControls: SoundControls
   private readonly controls: ActionControls
   private readonly hudRoot: HTMLDivElement
-  private readonly rosie: RosieSprite
-  private readonly moretti: MorettiSprite
+  private readonly rosie: RosieNpc
+  private readonly moretti: MorettiNpc
   private readonly loop: Loop
   private readonly pointer: PointerControl
   private readonly move: MoveInput
@@ -331,8 +331,10 @@ export class Game {
     }
   }
 
-  constructor(player: Player, rosieBillboard: Billboard, morettiBillboard: Billboard) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true })
+  constructor(player: Player, rosie: Character, moretti: Character) {
+    // The page ships with the canvas in place, behind the loading screen.
+    const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas') ?? undefined
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, canvas })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.shadowMap.enabled = true
@@ -342,7 +344,7 @@ export class Game {
     this.renderer.toneMappingExposure = 1.05
     this.renderer.domElement.id = 'game-canvas'
     this.renderer.domElement.tabIndex = -1
-    document.body.appendChild(this.renderer.domElement)
+    if (canvas === undefined) document.body.appendChild(this.renderer.domElement)
 
     this.scene.background = new THREE.Color(EXTERIOR.sky)
     this.daylight = new Daylight(this.renderer, this.scene)
@@ -376,12 +378,12 @@ export class Game {
     this.solver = new BoxCollisionSolver(solids, this.floors)
 
     // Sprite NPCs live beside the cutaway root, not inside it.
-    this.rosie = new RosieSprite(rosieBillboard)
+    this.rosie = new RosieNpc(rosie)
     solids.push(this.rosie.solid)
-    this.moretti = new MorettiSprite(morettiBillboard, this.solver)
+    this.moretti = new MorettiNpc(moretti, this.solver)
     solids.push(...this.moretti.solids)
-    this.scene.add(this.rosie.billboard.root)
-    this.scene.add(this.moretti.billboard.root)
+    this.scene.add(this.rosie.body.root)
+    this.scene.add(this.moretti.body.root)
 
     this.registerInteractables(lodge, room1a, verandah, yard)
 
@@ -779,7 +781,7 @@ export class Game {
     // NPCs.
     const reception = ROSIE_STATIONS.reception
     add('rosie', {
-      object: this.rosie.billboard.root,
+      object: this.rosie.body.root,
       proxy: this.rosie.hitProxy,
       description: reception.description,
       dialogueId: reception.dialogueId,
@@ -789,7 +791,7 @@ export class Game {
       npc: 'rosie',
     })
     add('moretti', {
-      object: this.moretti.billboard.root,
+      object: this.moretti.body.root,
       proxy: this.moretti.hitProxy,
       description: 'Constable Moretti, your offsider.',
       stand: new THREE.Vector3(2.2, -0.72, -2.85),
@@ -986,10 +988,15 @@ export class Game {
 
   // === Camera ===
 
-  /** Heading from a flat character to the camera, so it is never seen edge-on. */
-  private yawFrom(position: THREE.Vector3): number {
-    const camera = this.iso.camera.position
-    return Math.atan2(camera.x - position.x, camera.z - position.z)
+  /** Only draw people who could be on screen: this floor, or in the open. */
+  private showCast(): void {
+    const p = this.player.position
+    const all = this.iso.overviewAmount > 0 || this.cutaway.outdoors
+    for (const person of [this.rosie.body, this.moretti.body, ...this.lodge.constables]) {
+      const at = person.root.position
+      const shown = all || Math.abs(at.y - p.y) < 2.2
+      person.setShown(shown, shown && at.distanceTo(p) < 8)
+    }
   }
 
   private updateCamera(delta: number, steer: number): void {
@@ -1054,7 +1061,7 @@ export class Game {
 
   private dialoguePartner(): THREE.Vector3 | null {
     const id = this.activeDialogueGraph?.id ?? ''
-    if (id.startsWith('rosie')) return this.rosie.billboard.root.position
+    if (id.startsWith('rosie')) return this.rosie.body.root.position
     if (id.startsWith('moretti')) return this.moretti.position
     return null
   }
@@ -1907,8 +1914,8 @@ export class Game {
     if (morettiEntry !== undefined) {
       morettiEntry.storey = this.moretti.position.y >= FIRST_FLOOR - 0.2 ? 1 : 0
     }
-    this.moretti.billboard.update(this.yawFrom(this.moretti.position))
-    this.rosie.update(this.yawFrom(this.rosie.billboard.root.position))
+    this.rosie.update(delta, this.player.position)
+    this.showCast()
 
     this.gateTracker.update(this.player.position)
     if (!this.ambientMotionFrozen) {

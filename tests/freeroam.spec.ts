@@ -11,6 +11,8 @@ async function boot(page: Page, query = ''): Promise<string[]> {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(`/${query}`)
+  // The loading screen goes once the game is running.
+  await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 1)
   await page.evaluate(() => {
     const win = window as Win
@@ -253,4 +255,108 @@ test('the thumbstick walks on a touch screen', async ({ browser }) => {
   await step(page, 0.8)
   expect((await state(page)).speed).toBe(0)
   await context.close()
+})
+
+test('the whole Chapter 1 cast is 3D, and phones load the lighter models', async ({ browser }) => {
+  for (const phone of [false, true]) {
+    const context = await browser.newContext(
+      phone ? { viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 720 }, hasTouch: false, isMobile: false },
+    )
+    const page = await context.newPage()
+    const models: string[] = []
+    page.on('response', (r) => {
+      if (r.url().endsWith('.glb')) models.push(`${r.status()} ${r.url().split('/').pop()}`)
+    })
+    const errors = await boot(page)
+    const lite = phone ? '-lite' : ''
+    expect(models.sort()).toEqual(
+      ['constable-a', 'constable-b', 'crystal', 'miller', 'moretti', 'rosie'].map((name) => `200 ${name}${lite}.glb`).sort(),
+    )
+    const skinned = await page.evaluate(() => {
+      const g = (window as Win).__GAME__
+      const people = [g.player.billboard, g.rosie.body, g.moretti.body, ...g.lodge.constables]
+      return people.map((person: any) => {
+        let parts = 0
+        person.root.traverse((o: any) => (parts += o.isSkinnedMesh ? 1 : 0))
+        return parts
+      })
+    })
+    expect(skinned).toHaveLength(5)
+    for (const parts of skinned) expect(parts).toBeGreaterThan(10)
+    expect(errors).toEqual([])
+    await context.close()
+  }
+})
+
+test('the constables lift the tape by hand when Miller walks up', async ({ page }) => {
+  await boot(page)
+  const tape = () =>
+    page.evaluate(() => {
+      const g = (window as Win).__GAME__
+      const out: { end: number[]; hand: number[] }[] = []
+      g.lodge.group.updateMatrixWorld(true)
+      const pivots = g.lodge.props.tape.children.filter((o: any) => o.isGroup)
+      pivots.forEach((pivot: any, i: number) => {
+        const v = pivot.position.clone()
+        const end = pivot.localToWorld(v.set(i === 0 ? 3.65 : -3.65, 0, 0)).toArray()
+        const hand = g.lodge.constables[i].handPosition(i === 0 ? 'L' : 'R', v.clone()).toArray()
+        out.push({ end, hand })
+      })
+      return out
+    })
+  for (const side of await tape()) expect(side.end[1]).toBeCloseTo(0.26, 1)
+  await place(page, 0, -0.72, -4.4, 0)
+  await step(page, 2)
+  for (const { end, hand } of await tape()) {
+    expect(end[1]).toBeGreaterThan(0.85)
+    expect(Math.hypot(end[0]! - hand[0]!, end[1]! - hand[1]!, end[2]! - hand[2]!)).toBeLessThan(0.03)
+  }
+})
+
+test('Moretti walks after Miller and gets down to bag evidence', async ({ page }) => {
+  await boot(page)
+  await place(page, 0, -0.72, -3.2, 0)
+  await step(page, 0.3)
+  await place(page, -3.5, -0.72, -6.4, 0)
+  await step(page, 0.8)
+  const walking = await page.evaluate(() => {
+    const g = (window as Win).__GAME__
+    return { state: g.moretti.state as string, move: g.moretti.body.move as number }
+  })
+  expect(walking.state).toBe('following')
+  expect(walking.move).toBeGreaterThan(0.8)
+
+  const down = await page.evaluate(() => {
+    const win = window as Win
+    const g = win.__GAME__
+    const at = g.moretti.position.clone()
+    g.moretti.sendTo(at.clone().add({ x: 0.4, y: 0, z: 0 }), at.clone(), 'test')
+    let deepest = 0
+    let bagged = ''
+    g.moretti.onBagged = (id: string) => (bagged = id)
+    for (let i = 0; i < 60 && bagged === ''; i += 1) {
+      win.__freeroam.step(0.1)
+      deepest = Math.max(deepest, g.moretti.body.crouchNow)
+    }
+    win.__freeroam.step(1)
+    return { deepest, bagged, after: g.moretti.body.crouchNow as number }
+  })
+  expect(down.deepest).toBeGreaterThan(0.6)
+  expect(down.bagged).toBe('test')
+  expect(down.after).toBeLessThan(0.1)
+})
+
+test('people on another floor are not drawn', async ({ page }) => {
+  await boot(page, '?start=1a')
+  await place(page, 4.5, 3.45, 2.6, 0)
+  await step(page, 0.2)
+  const shown = () =>
+    page.evaluate(() => {
+      const g = (window as Win).__GAME__
+      return [g.rosie.body, ...g.lodge.constables].map((person: any) => person.body.visible as boolean)
+    })
+  expect(await shown()).toEqual([false, false, false])
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setCameraView('overview'))
+  await step(page, 0.1)
+  expect(await shown()).toEqual([true, true, true])
 })

@@ -2,18 +2,16 @@ import { Box3, MathUtils, Vector3 } from 'three'
 import { PLAYER } from '../core/config.ts'
 import type { CollisionSolver } from '../world/collision.ts'
 import { createHitProxy } from '../world/hitProxy.ts'
-import type { Billboard } from '../sprites/billboard.ts'
+import type { Character } from '../characters/character.ts'
 
 /**
- * Constable Moretti as a sprite, with the follow and bag logic from
- * src/npc/moretti.ts. That module loads the missing moretti.glb and stays
- * unused; this controller drives the existing sprite sheet instead.
+ * Constable Moretti: waits at the tape, follows Miller, and bags evidence.
  */
 
 export type MorettiState = 'waiting' | 'following' | 'approaching' | 'bagging'
 
-/** Waits near the tape until Miller walks past. */
-export const MORETTI_SPAWN = new Vector3(2.2, -0.72, -1.9)
+/** Waits behind the tape until Miller walks past. */
+export const MORETTI_SPAWN = new Vector3(3.05, -0.72, -1.9)
 const SPAWN_YAW = Math.PI
 
 /** How close Miller has to get before Moretti falls in behind. */
@@ -31,10 +29,9 @@ const BAG_DOWN = 0.7
 const BAG_UP = 0.7
 const STAND_HEIGHT = 1.82
 const GIRTH = 0.28
-const STRIDE = 0.72
 
-export class MorettiSprite {
-  readonly billboard: Billboard
+export class MorettiNpc {
+  readonly body: Character
   readonly hitProxy: ReturnType<typeof createHitProxy>
   /** One dynamic box, empty while he moves so he cannot trap Miller. */
   readonly solids: Box3[] = [new Box3()]
@@ -44,8 +41,6 @@ export class MorettiSprite {
   private readonly solver: CollisionSolver
   private stateValue: MorettiState = 'waiting'
   private yaw = SPAWN_YAW
-  private elapsed = 0
-  private stridePhase = 0
 
   private readonly crumbs: Vector3[] = []
   private readonly lastCrumb = new Vector3()
@@ -63,15 +58,14 @@ export class MorettiSprite {
   private readonly before = new Vector3()
   private readonly goalPoint = new Vector3()
 
-  constructor(billboard: Billboard, solver: CollisionSolver) {
-    this.billboard = billboard
+  constructor(body: Character, solver: CollisionSolver) {
+    this.body = body
     this.solver = solver
-    billboard.root.name = 'moretti'
-    billboard.facing = SPAWN_YAW
-    billboard.setPosition(MORETTI_SPAWN.x, MORETTI_SPAWN.y, MORETTI_SPAWN.z)
-    billboard.setPose(0, 0)
+    body.root.name = 'moretti'
+    body.facing = SPAWN_YAW
+    body.setPosition(MORETTI_SPAWN.x, MORETTI_SPAWN.y, MORETTI_SPAWN.z)
     // Generous proxy parented to the root, so it follows him.
-    this.hitProxy = createHitProxy('moretti', [1.0, 2.0, 0.9], [0, 1.0, 0], 0, billboard.root)
+    this.hitProxy = createHitProxy('moretti', [1.0, 2.0, 0.9], [0, 1.0, 0], 0, body.root)
     this.setSolid(true)
   }
 
@@ -103,7 +97,6 @@ export class MorettiSprite {
   }
 
   update(delta: number, playerFeet: Vector3): void {
-    this.elapsed += delta
     let moved = 0
 
     if (this.stateValue === 'waiting') {
@@ -161,9 +154,11 @@ export class MorettiSprite {
         Math.atan2(this.bagTarget.x - this.position.x, this.bagTarget.z - this.position.z),
         TURN_RATE * delta,
       )
-      this.billboard.setPose(0, crouch)
+      this.body.crouch = crouch * 0.85
+      this.body.reach = crouch
       if (this.bagTimer >= total) {
-        this.billboard.setPose(0, 0)
+        this.body.crouch = 0
+        this.body.reach = 0
         const done = this.bagObjectId
         this.bagObjectId = undefined
         this.stateValue = 'following'
@@ -173,7 +168,7 @@ export class MorettiSprite {
         const dz = playerFeet.z - this.position.z
         if (Math.hypot(dx, dz) > 1e-4) {
           this.yaw = Math.atan2(dx, dz)
-          this.billboard.facing = this.yaw
+          this.body.facing = this.yaw
         }
         if (done !== undefined) {
           this.onBagged?.(done)
@@ -203,24 +198,19 @@ export class MorettiSprite {
     }
 
     if (this.stateValue !== 'bagging') {
-      if (moved > 1e-4) {
-        this.stridePhase += (moved / STRIDE) * Math.PI
-        this.billboard.setPose(Math.abs(Math.sin(this.stridePhase)) * 0.035, 0)
-      } else {
-        this.stridePhase = 0
-        this.billboard.setPose(0, 0)
-        if (this.stateValue === 'following' && playerFeet.distanceTo(this.position) < 3.2) {
-          this.yaw = turnToward(
-            this.yaw,
-            Math.atan2(playerFeet.x - this.position.x, playerFeet.z - this.position.z),
-            2.6 * delta,
-          )
-        }
+      if (moved <= 1e-4 && this.stateValue === 'following' && playerFeet.distanceTo(this.position) < 3.2) {
+        this.yaw = turnToward(
+          this.yaw,
+          Math.atan2(playerFeet.x - this.position.x, playerFeet.z - this.position.z),
+          2.6 * delta,
+        )
       }
     }
 
-    this.billboard.facing = this.yaw
-    this.billboard.setPosition(this.position.x, this.position.y, this.position.z)
+    this.body.facing = this.yaw
+    this.body.lookAt = this.isBusy || playerFeet.distanceTo(this.position) > 6 ? null : playerFeet
+    this.body.setPosition(this.position.x, this.position.y, this.position.z)
+    this.body.animate(delta, delta > 0 ? moved / delta : 0)
     this.setSolid(moved <= 1e-4)
   }
 
@@ -266,7 +256,6 @@ export class MorettiSprite {
     const resolved = this.solver.resolve(this.position, this.scratch, GIRTH)
     const moved = Math.hypot(resolved.x - this.before.x, resolved.z - this.before.z)
     this.position.copy(resolved)
-    this.billboard.root.position.copy(this.position)
 
     if (moved > 1e-4) {
       this.yaw = turnToward(
