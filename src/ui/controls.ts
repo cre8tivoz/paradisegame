@@ -6,7 +6,7 @@
  * keyboard focus. The zoom buttons only show on touch screens.
  */
 
-export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk' | 'Get in' | 'Search' | 'Read' | 'Leave'
+export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk' | 'Get in' | 'Search' | 'Read' | 'Leave' | 'Unlock' | 'Confront'
 
 /** Something else within reach, offered beside the main action. */
 export interface ReachOption {
@@ -153,7 +153,7 @@ export class ActionControls {
     this.zoomControls.hidden = hidden || this.notebookOpen
   }
 
-  /** Chapter 2 has no notebook. */
+  /** Chapter 2 has no notebook. Chapter 3 gives it back. */
   setChapterMode(on: boolean): void {
     this.chapterMode = on
     this.hint.classList.remove('is-done')

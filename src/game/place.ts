@@ -6,7 +6,7 @@ import { BoxCollisionSolver, type WalkableRegion } from '../world/collision.ts'
 import type { Mood } from '../world/daylight.ts'
 import { InteractableRegistry } from './interactables.ts'
 
-export type PlaceId = 'street' | 'station' | 'office'
+export type PlaceId = 'street' | 'station' | 'office' | 'bank' | 'pier'
 
 /**
  * Somewhere Miller can be. Only one is up at a time: its own floors, walls,
@@ -31,12 +31,13 @@ export interface Place {
   readonly furthest: number
 }
 
-/** A single room built round its own origin. */
+/** A single room built round its own origin. `furthest` is how far back the camera can go. */
 export function roomPlace(
   id: PlaceId,
   camera: Camera,
   room: { group: Object3D; solids: Box3[]; floors: WalkableRegion[]; inside: Box3 },
   mood: Mood,
+  furthest = 7,
 ): Place {
   const root = new Group()
   root.name = `place.${id}`
@@ -54,6 +55,6 @@ export function roomPlace(
     people: [],
     mood,
     backdrop: 0x05070a,
-    furthest: 7,
+    furthest,
   }
 }

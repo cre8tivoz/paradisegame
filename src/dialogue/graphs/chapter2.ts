@@ -756,7 +756,7 @@ export const CHAPTER2_OFFICE_STERLING_TALK: DialogueGraph = {
     open: {
       id: 'open',
       speaker: 'Sterling',
-      line: 'Gentlemen. We close at five, but I can spare a moment. Mr...?',
+      line: "Gentlemen. We're closed Sundays. I only came in to go through the books. Mr...?",
       next: 'police',
     },
     police: {
@@ -870,7 +870,7 @@ export const CHAPTER2_OFFICE_STERLING_WRAP: DialogueGraph = {
     away: {
       id: 'away',
       speaker: 'Sterling',
-      line: 'If you have more questions, put them in writing. I have clients waiting.',
+      line: "If you have more questions, put them in writing. I'd like what's left of my Sunday.",
     },
   },
 }

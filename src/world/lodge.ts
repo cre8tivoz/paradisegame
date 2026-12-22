@@ -15,6 +15,7 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
   Vector3,
+  PointLight,
 } from 'three'
 import { Character } from '../characters/character.ts'
 import { EXTERIOR } from '../materials/palette.ts'
@@ -25,6 +26,7 @@ import { dressFacade } from './chapter1/facade.ts'
 import { armchairPiece, coffeeTable, curtains, dressRooms, glassAshtray, hallClutter, keyRackPiece, kitchenFittings, lodgeMaterials, openDiary, openLedger, parlourClutter, payPhone, pendant, receptionClutter, receptionDesk, stairFlight, standardLampPiece, televisionSet } from './chapter1/groundFloor.ts'
 import { asScenery } from './chapter1/outdoors.ts'
 import { panelDoor } from './chapter1/joinery.ts'
+import { buildRoom4, ROOM_4_WINDOW, type Room4 } from './chapter3/room4.ts'
 import { buildStreet, type Street } from './chapter1/street.ts'
 import { BAR_ROW, buildBar, type Bar } from './chapter2/bar.ts'
 import { hallClock, nextDay } from './chapter2/next-day.ts'
@@ -90,6 +92,7 @@ export interface Lodge {
   readonly spawnYaw: number
   readonly street: Street
   readonly bar: Bar
+  readonly room4: Room4
   readonly props: {
     readonly frontDoor: Object3D
     readonly neon: Object3D
@@ -119,6 +122,10 @@ export interface Lodge {
   }
   /** Chapter 2: the tape and the constables have gone from the street, and 1A is sealed. */
   setNextDay(on: boolean): void
+  /** Chapter 3, after dark: lamps lit, the street in shadow, Room 4 ready to be let into. */
+  setNight(on: boolean): void
+  /** What the hall clock says. */
+  setClock(hours: number, minutes: number): void
   /** One tube in the sign is crook. Called once a frame with elapsed and delta seconds. */
   update(elapsed: number, delta: number, playerPos: Vector3): void
   /** Offset the neon flicker clock for deterministic seeded captures. */
@@ -400,7 +407,12 @@ export function buildLodge(): Lodge {
   wall(group, solids, render, BACK_DOOR.x1, RIGHT + 0.25, PATH - 0.4, FIRST, BACK, BACK + 0.25, BACK_NORMAL, 0)
   wall(group, solids, render, BACK_DOOR.x0, BACK_DOOR.x1, PATH - 0.4, GROUND, BACK, BACK + 0.25, BACK_NORMAL, 0)
   wall(group, solids, render, BACK_DOOR.x0, BACK_DOOR.x1, GROUND + DOOR_H, FIRST, BACK, BACK + 0.25, BACK_NORMAL, 0)
-  wall(group, solids, render, LEFT - 0.25, RIGHT + 0.25, FIRST, PARAPET, BACK, BACK + 0.25, new Vector3(0, 0, 1), 1)
+  // The first storey has Room 4's window in it.
+  const back = ROOM_4_WINDOW
+  wall(group, solids, render, LEFT - 0.25, back.x0, FIRST, PARAPET, BACK, BACK + 0.25, BACK_NORMAL, 1)
+  wall(group, solids, render, back.x1, RIGHT + 0.25, FIRST, PARAPET, BACK, BACK + 0.25, BACK_NORMAL, 1)
+  wall(group, solids, render, back.x0, back.x1, FIRST, back.y0, BACK, BACK + 0.25, BACK_NORMAL, 1)
+  wall(group, solids, render, back.x0, back.x1, back.y1, PARAPET, BACK, BACK + 0.25, BACK_NORMAL, 1)
 
   /*
    * Rear elevation. Applied windows, not cut.
@@ -610,7 +622,6 @@ export function buildLodge(): Lodge {
   // Hall walls. The right-hand one only runs behind 1A; 1A's own wall carries
   // the doorway in front of it.
   wall(group, solids, nicotine, STAIR_EDGE - 0.16, STAIR_EDGE - 0.02, FIRST, CEIL_FIRST, FRONT, STAIR_Z0, new Vector3(-1, 0, 0), 1)
-  wall(group, solids, nicotine, HALL_X1 - INT, HALL_X1, FIRST, CEIL_FIRST, STAIR_Z0, BACK, new Vector3(0, 0, -1), 1)
   wall(group, solids, nicotine, STAIR_X0 - 0.05, STAIR_X0 + 0.09, FIRST, CEIL_FIRST, STAIR_Z1 - 0.06, BACK, new Vector3(-1, 0, 0), 1)
 
   /*
@@ -624,9 +635,10 @@ export function buildLodge(): Lodge {
     aabb(STAIR_EDGE - 0.02, STAIR_EDGE + 0.1, FIRST, FIRST + 1.05, hallRailZ0, hallRailZ1),
   )
 
-  // Numbered doors, shut. 1A is the first on the right and is a real room; these
-  // are the neighbours and they stay closed for the whole game.
-  for (const z of [6.0, 8.1]) {
+  // Numbered doors. 1A is the first on the right. Its neighbour stays shut for
+  // the whole game; Room 4, behind that, opens in Chapter 3.
+  const room4 = buildRoom4(group, m, nicotine, solids, floors)
+  for (const z of [6.0]) {
     const shut = new Piece('door-upstairs', group)
     panelDoor(shut, m.timberWarm, m.brass, 0.9, DOOR_H)
     shut.bake({ storey: 1, wall: FRONT_NORMAL })
@@ -770,6 +782,21 @@ export function buildLodge(): Lodge {
   const TAPE_LIFT_SPEED = 1.5
   let dayAfterNow = false
 
+  // === After dark ===
+  const night = new Group()
+  night.name = 'lodge.night'
+  night.visible = false
+  for (const [color, power, reach, x, y, z] of [
+    [0xffc78a, 13, 10, 1.2, 2.4, 2.6],
+    [0xffc78a, 7, 7.5, 0.7, FIRST + 2.3, 7.4],
+    [0xff6a86, 13, 9, 0, 3.7, -3.4],
+  ] as const) {
+    const lamp = new PointLight(color, power, reach, 1.7)
+    lamp.position.set(x, y, z)
+    night.add(lamp)
+  }
+  group.add(night)
+
   return {
     group,
     constables,
@@ -780,6 +807,7 @@ export function buildLodge(): Lodge {
     spawnYaw: Math.PI,
     street,
     bar,
+    room4,
     props: {
       frontDoor,
       neon,
@@ -817,6 +845,13 @@ export function buildLodge(): Lodge {
       clock.set(on ? 13 : 15, on ? 50 : 0)
       bar.setOpen(on)
     },
+    setNight(on: boolean): void {
+      night.visible = on
+      m.shade.emissiveIntensity = on ? 2.2 : 0.35
+      street.setNight(on)
+      room4.setUsed(on)
+    },
+    setClock: clock.set,
     update(elapsed: number, delta: number, playerPos: Vector3): void {
       if (bar.group.visible) bar.update(elapsed)
       if (!dayAfterNow) constables.forEach((constable) => {

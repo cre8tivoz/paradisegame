@@ -5,7 +5,8 @@ interface ThreeGameDiagnostics {
   elapsed: number;
   complete: boolean;
   completedSceneId: string | null;
-  chapter: 'scene1' | 'chapter2';
+  chapter: 'scene1' | 'chapter2' | 'chapter3';
+  chapter3: ReturnType<import('./chapter3/Chapter3.ts').Chapter3['debugState']> | null;
   chapter2: Chapter2Diagnostics | null;
   score: number;
   targetScore: number;

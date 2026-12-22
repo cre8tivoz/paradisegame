@@ -25,7 +25,7 @@ import type { Actor } from './actor.ts'
  * leg IK, so a planted foot stays where it is on the floor at any speed.
  */
 
-export type CharacterId = 'miller' | 'crystal' | 'moretti' | 'rosie' | 'constable-a' | 'constable-b' | 'mark' | 'sterling' | 'barman'
+export type CharacterId = 'miller' | 'crystal' | 'moretti' | 'rosie' | 'constable-a' | 'constable-b' | 'mark' | 'sterling' | 'barman' | 'rakov' | 'teller'
 
 const models = new Map<CharacterId, Promise<Group>>()
 const ready = new Map<CharacterId, Group>()
@@ -84,6 +84,8 @@ const MANNERS: Readonly<Record<CharacterId, Manner>> = {
   mark: { hang: 19, rightBend: 0 },
   sterling: { hang: 14, rightBend: 0 },
   barman: { hang: 11, rightBend: 0 },
+  rakov: { hang: 11, rightBend: 0 },
+  teller: { hang: 10, rightBend: 0 },
 }
 
 type Side = 'L' | 'R'

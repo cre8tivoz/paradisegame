@@ -1335,6 +1335,18 @@ function civilian(name, o) {
     const weave = plain(o.vest, 0.05, 90)
     defs.push({ name: 'vest', roughness: 0.9, cell: 0.0078, bounds: [-0.24, 0.24, 0.93, 1.54, -0.2, 0.23], sdf: vest, shade: 0.6, bury: 0.006, paint: weave, weigh: (x, y) => r.pack(r.torso(Math.min(y, m.neckY - 0.03))) })
   }
+  if (o.tie) {
+    // Knotted at the collar, and tucked into whatever he has on over it.
+    const tie = (x, y, z) => {
+      if (z < 0) return 1
+      const ax = Math.abs(x)
+      const blade = ax - mix(0.031, 0.016, smooth(1.2, 1.5, y))
+      const strip = smax(smax(blade, Math.abs(chestShape(x, y, z) - 0.0075) - 0.0042, 0.004), Math.max(y - 1.505, 1.25 - y), 0.004)
+      const knot = smax(ax - mix(0.012, 0.019, smooth(1.488, 1.52, y)), Math.max(Math.abs(y - 1.506) - 0.017, Math.abs(chestShape(x, Math.min(y, 1.5), z) - 0.013) - 0.0085), 0.005)
+      return smin(strip, knot, 0.004)
+    }
+    defs.push({ name: 'tie', roughness: 0.6, cell: 0.0046, bounds: [-0.04, 0.04, 1.23, 1.535, 0.02, 0.24], sdf: tie, shade: 0.4, shadeScale: 0.4, paint: plain(o.tie, 0.05, 90), weigh: byTorso })
+  }
   if (o.watch) {
     // On his left wrist, over the bone.
     const at = m.upperArm + m.foreArm - 0.03
@@ -1404,6 +1416,30 @@ const barman = () =>
     },
   })
 
-const cast = { miller, crystal, moretti, 'constable-a': constableA, 'constable-b': constableB, rosie, mark, sterling, barman }
+/** Victor Rakov: forty-seven, lean and weathered, cropped hair going grey. */
+const rakov = () =>
+  civilian('rakov', {
+    wide: 0.98, girth: 0.95, belly: -0.004, chest: 0, trap: 0.004, arm: 0.97, neck: 0.96, jowl: 0, sleeve: 0.515, open: 1.43,
+    shirt: 0x4a5560, buttons: 0x2a2c2e, trousers: 0x33363a, belt: 0x2a1d14, metal: 0x8f8d86, shoes: 0x2b2019, armSkin: 0xb58468, vest: 0x25282a,
+    hair: [0x1c1816, 0x55504b], brows: 0x2f2621, cut: { recede: 0.012, full: 0.5 },
+    face: {
+      width: 0.93, jaw: 0.97, brow: 1.14, nose: 1.2, lips: 0.7, age: 0.95, eyesClosed: false, eyeOpen: 0.0044, browHair: 0.95,
+      skin: 0xbd8c70, flush: 0xa9604a, shadow: 0x83553f, lipColor: 0x935c4f, stubble: 0.62, stubbleColor: 0x4d4642, iris: 0x7391a2,
+    },
+  })
+
+/** Neville, the teller: thirties, neat, a bank tie and a knitted waistcoat. */
+const teller = () =>
+  civilian('teller', {
+    wide: 0.93, girth: 0.97, belly: 0.004, chest: 0, trap: 0, arm: 0.9, neck: 0.94, jowl: 0, sleeve: 0.5, open: 1.5,
+    shirt: 0xe4e6ea, buttons: 0x33414f, trousers: 0x2b303a, belt: 0x1a1512, metal: 0xb9b7b0, shoes: 0x1a1512, armSkin: 0xd0a288, vest: 0x2f4358, tie: 0x7a2430, watch: 0xb8bcc0,
+    hair: [0x4a2f1c, 0x7d5434], brows: 0x5a3d28, cut: { recede: 0.002, full: 1.25 },
+    face: {
+      width: 0.97, jaw: 0.93, brow: 0.86, nose: 0.98, lips: 0.95, age: 0.25, eyesClosed: false, eyeOpen: 0.0052, browHair: 0.9, browLift: 0.002,
+      skin: 0xd6a88e, flush: 0xc67a66, shadow: 0xa9785f, lipColor: 0xb47567, stubble: 0.06, stubbleColor: 0x8a6f5c, iris: 0x5b6b45,
+    },
+  })
+
+const cast = { miller, crystal, moretti, 'constable-a': constableA, 'constable-b': constableB, rosie, mark, sterling, barman, rakov, teller }
 const wanted = process.argv.slice(2)
 for (const [name, build] of Object.entries(cast)) if (wanted.length === 0 || wanted.includes(name)) build()

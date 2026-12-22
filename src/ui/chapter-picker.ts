@@ -1,30 +1,30 @@
+/** One way into the game. */
+export interface ChapterChoice {
+  readonly text: string
+  readonly open: () => void
+}
+
 /**
- * A small card at the start for carrying on with Chapter 2. It never blocks
- * play: walking off, or talking to anyone, puts it away.
+ * A small card at the start for going straight to a later chapter. It never
+ * blocks play: walking off, or talking to anyone, puts it away.
  */
 export class ChapterPicker {
   private readonly el = document.createElement('div')
 
-  /**
-   * @param saved There is Chapter 2 progress to go back to.
-   * @param finished Chapter 1 has been played through before.
-   */
-  constructor(parent: HTMLElement, saved: boolean, finished: boolean, open: (fromTheTop: boolean) => void) {
+  constructor(parent: HTMLElement, choices: readonly ChapterChoice[]) {
     this.el.className = 'chapter-picker'
     this.el.setAttribute('role', 'group')
     this.el.setAttribute('aria-label', 'Chapters')
-    const button = (text: string, act: () => void): void => {
+    for (const { text, open } of choices) {
       const element = document.createElement('button')
       element.type = 'button'
       element.textContent = text
       element.addEventListener('click', () => {
         this.dismiss()
-        act()
+        open()
       })
       this.el.append(element)
     }
-    if (saved) button('Continue Chapter 2', () => open(false))
-    button(saved ? 'Restart Chapter 2' : finished ? 'Start Chapter 2' : 'Skip to Chapter 2', () => open(true))
     parent.append(this.el)
   }
 

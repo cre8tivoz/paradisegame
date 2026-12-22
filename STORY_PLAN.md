@@ -1,6 +1,6 @@
 # The Paradise Lodge: remaining scenes
 
-**Status: proposal, not yet approved. Contains the full solution.**
+**Status: approved. Chapter 3 is built; Chapter 4 is next. Contains the full solution.**
 
 ## The answer
 

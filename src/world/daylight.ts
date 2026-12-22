@@ -43,6 +43,12 @@ export interface Mood {
   readonly sky: boolean
   /** A single room: hold the shadows on all of it. Otherwise they go with Miller. */
   readonly still?: boolean
+  /** Overhead, at the horizon, and how much the sun lights up the sky round it. */
+  readonly skyTop?: number
+  readonly skyLow?: number
+  readonly glow?: number
+  /** Streaks of cloud, 0 to 1. */
+  readonly cloud?: number
 }
 
 export const MOODS = {
@@ -54,6 +60,12 @@ export const MOODS = {
   morning: { toSun: new Vector3(-0.35, 0.5, 1).normalize(), color: 0xdfe9f2, indoor: 3.8, outdoor: 3.8, ambient: 0.16, hemisphere: 0.45, environment: 0.62, sky: false, still: true },
   /** Late sun over the bay, straight in at Sterling's window. */
   gold: { toSun: new Vector3(-0.5, 0.44, 1).normalize(), color: 0xffc27a, indoor: 6, outdoor: 6, ambient: 0.1, hemisphere: 0.32, environment: 0.5, sky: false, still: true },
+  /** Nine on Monday, sun straight down Fitzroy Street into the bank. */
+  bank: { toSun: new Vector3(-0.45, 0.62, -1).normalize(), color: 0xffe6c2, indoor: 4.6, outdoor: 4.6, ambient: 0.16, hemisphere: 0.42, environment: 0.6, sky: false, still: true },
+  /** Sun going into the bay off the end of St Kilda Pier. */
+  dusk: { toSun: new Vector3(-0.42, 0.13, 1).normalize(), color: 0xff9a58, indoor: 3.4, outdoor: 3.4, ambient: 0.16, hemisphere: 0.42, environment: 0.42, sky: true, skyTop: 0x27406f, skyLow: 0xf0925a, glow: 2.6, cloud: 0.85 },
+  /** Twenty past nine at night outside the lodge. */
+  late: { toSun: new Vector3(3, 6, -5).normalize(), color: 0x8fa9d8, indoor: 0.35, outdoor: 0.75, ambient: 0.07, hemisphere: 0.14, environment: 0.16, sky: true, skyTop: 0x070c1a, skyLow: 0x1c2238, glow: 0 },
 } satisfies Record<string, Mood>
 
 const SKY_TOP = 0x3f7fb8
@@ -89,7 +101,9 @@ export class Daylight {
         uniforms: {
           top: { value: new Color(SKY_TOP) },
           low: { value: new Color(SKY_LOW) },
-          sun: { value: LOW_SUN },
+          sun: { value: LOW_SUN.clone() },
+          glow: { value: 1 },
+          cloud: { value: 0 },
         },
         vertexShader: /* glsl */ `
           varying vec3 vDirection;
@@ -101,12 +115,27 @@ export class Daylight {
           uniform vec3 top;
           uniform vec3 low;
           uniform vec3 sun;
+          uniform float glow;
+          uniform float cloud;
+          float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float noise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+          }
           varying vec3 vDirection;
           void main() {
             vec3 d = normalize(vDirection);
             vec3 sky = mix(low, top, smoothstep(-0.02, 0.5, d.y));
-            float glow = max(dot(d, sun), 0.0);
-            sky += vec3(1.0, 0.82, 0.55) * (pow(glow, 6.0) * 0.16 + pow(glow, 900.0) * 3.0);
+            float near = max(dot(d, sun), 0.0);
+            if (cloud > 0.0 && d.y > 0.0) {
+              vec2 at = d.xz / (d.y + 0.12);
+              float streak = noise(at * vec2(0.7, 1.9)) * 0.6 + noise(at * vec2(1.6, 4.6) + 7.0) * 0.28 + noise(at * vec2(4.0, 9.0)) * 0.12;
+              float cover = smoothstep(0.46, 0.74, streak) * cloud * smoothstep(0.015, 0.12, d.y);
+              sky = mix(sky, mix(vec3(0.24, 0.13, 0.2), vec3(1.0, 0.42, 0.22), 0.25 + 0.75 * near), cover * 0.75);
+            }
+            sky += vec3(1.0, 0.82, 0.55) * (pow(near, 6.0) * 0.16 * glow + pow(near, 900.0) * 3.0 * min(glow, 1.0));
             gl_FragColor = vec4(sky, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -140,6 +169,12 @@ export class Daylight {
       this.hemisphere.intensity = overview ? 0.5 : mood.hemisphere
       this.scene.environmentIntensity = overview ? 0.12 : mood.environment
       this.sky.visible = !overview && mood.sky
+      const { top, low, sun, glow, cloud } = this.sky.material.uniforms as Record<'top' | 'low' | 'sun' | 'glow' | 'cloud', { value: Color & Vector3 & number }>
+      top.value.set(mood.skyTop ?? SKY_TOP)
+      low.value.set(mood.skyLow ?? SKY_LOW)
+      sun.value.copy(mood.toSun)
+      glow.value = (mood.glow ?? 1) as typeof glow.value
+      cloud.value = (mood.cloud ?? 0) as typeof cloud.value
     }
     // Eyes adjust: a beam through a window looks brighter than the same sun outside.
     if (!overview) this.sun.intensity = approach(this.sun.intensity, outdoors ? this.mood.outdoor : this.mood.indoor, 1.6, delta)

@@ -23,7 +23,7 @@ interface Thing {
   readonly storey?: 0 | 1
 }
 
-function things(registry: InteractableRegistry, parent: Object3D, list: Readonly<Record<string, Thing>>): void {
+export function things(registry: InteractableRegistry, parent: Object3D, list: Readonly<Record<string, Thing>>): void {
   for (const [id, thing] of Object.entries(list)) {
     const storey = thing.storey ?? 0
     registry.add({

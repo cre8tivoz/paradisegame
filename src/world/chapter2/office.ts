@@ -163,7 +163,7 @@ export function buildOffice(m: LodgeMaterials): Office {
   certificates.name = 'office.certificates'
   group.add(certificates)
   const frames = new Piece('office.certificates.frames', certificates)
-  const prints = [[-1.35, 2.08, 'Barrister', 'E. Sterling', '1961'], [-0.75, 2.02, 'Solicitor', 'E. Sterling', '1958'], [-1.06, 1.46, 'Commissioner', 'E. Sterling', '1972']] as const
+  const prints = [[-1.35, 2.08, 'Barrister', 'E. Sterling', '1974'], [-0.75, 2.02, 'Solicitor', 'E. Sterling', '1971'], [-1.06, 1.46, 'Commissioner', 'E. Sterling', '1978']] as const
   prints.forEach(([x, y, title, name, year], i) => {
     const [w, h] = i === 2 ? [0.36, 0.45] : [0.4, 0.5]
     frames.box(m.black, x - w / 2 - 0.03, x + w / 2 + 0.03, y - h / 2 - 0.03, y + h / 2 + 0.03, Z1 - 0.034, Z1 - 0.012, 0.008, 2)

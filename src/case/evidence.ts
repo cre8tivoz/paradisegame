@@ -1,3 +1,5 @@
+import { CARRIED, CHAPTER3_EVIDENCE } from './casework.ts'
+
 /**
  * Evidence definitions. Knowledge that lands in the case file, not objects
  * Miller pockets. IDs and copy come from BRIEF.md. Look is tier one. Examine
@@ -28,6 +30,8 @@ export interface EvidenceDef {
    * That is why the frame can lie face down and leave a dust ring at all.
    */
   readonly image?: 'photo-in-frame' | 'diary-page' | 'note'
+  /** Markup for a picture of it, for the later chapters. Ours, never anybody else's. */
+  readonly art?: string
 }
 
 /**
@@ -112,7 +116,10 @@ export const SCENE1_EVIDENCE: readonly EvidenceDef[] = [
   },
 ]
 
-const byId = new Map(SCENE1_EVIDENCE.map((entry) => [entry.id, entry]))
+/** Everything there is to file, in the order it turns up. */
+export const ALL_EVIDENCE: readonly EvidenceDef[] = [...SCENE1_EVIDENCE, ...CARRIED, ...CHAPTER3_EVIDENCE]
+
+const byId = new Map(ALL_EVIDENCE.map((entry) => [entry.id, entry]))
 
 export function getEvidence(id: string): EvidenceDef | undefined {
   return byId.get(id)

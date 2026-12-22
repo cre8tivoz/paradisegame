@@ -340,6 +340,8 @@ export class Cutaway {
       boxes.push(new BoxGeometry(size.x, size.y, size.z).translate(center.x, center.y, center.z))
       this.casters.push(mesh)
     }
+    // Out on the pier there is nothing to stand in for.
+    if (boxes.length === 0) return
     const merged = mergeGeometries(boxes)
     const caster = new Mesh(merged, new MeshBasicMaterial({ colorWrite: false, depthWrite: false }))
     caster.castShadow = true

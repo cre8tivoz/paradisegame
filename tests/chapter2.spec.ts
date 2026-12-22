@@ -33,7 +33,7 @@ interface Diagnostics {
   frame: number
   complete: boolean
   completedSceneId: string | null
-  chapter: 'scene1' | 'chapter2'
+  chapter: 'scene1' | 'chapter2' | 'chapter3'
   chapter2: Chapter2State | null
   evidence: string[]
   audioUnlocked: boolean
@@ -451,7 +451,7 @@ const OFFICE_STERLING_TALK_LINES = [
   {
     node: 'open',
     speaker: 'Sterling',
-    line: 'Gentlemen. We close at five, but I can spare a moment. Mr...?',
+    line: "Gentlemen. We're closed Sundays. I only came in to go through the books. Mr...?",
   },
   {
     node: 'police',
@@ -523,7 +523,7 @@ const OFFICE_STERLING_TALK_LINES = [
 const OFFICE_STERLING_WRAP_LINE = {
   node: 'away',
   speaker: 'Sterling',
-  line: 'If you have more questions, put them in writing. I have clients waiting.',
+  line: "If you have more questions, put them in writing. I'd like what's left of my Sunday.",
 } as const
 
 const OFFICE_MORETTI_WAIT_LINE = {
@@ -1870,27 +1870,6 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   })
   await expect(page.locator('#action-button')).toHaveText('Talk')
 
-  // Moretti has the next stop now: the bank on Fitzroy Street.
-  await clickChapter2Target(page, 'moretti')
-  await expect(page.locator('#look-line')).toHaveText(OFFICE_MORETTI_LOOK)
-  await expect(page.locator('#action-button')).toHaveText('Talk')
-  await pressKey(page, 'e')
-  for (const entry of OFFICE_MORETTI_WRAP_LINES) {
-    await expectDialogue(page, 'chapter2.office.moretti.wrap', entry.node, entry.speaker, entry.line)
-    await pressKey(page, 'Space')
-  }
-  d = await getDiagnostics(page)
-  expect(d.chapter2).toMatchObject({
-    phase: 'office',
-    transitioning: false,
-    officeIntroDone: true,
-    sterlingTalked: true,
-    selectedId: 'moretti',
-    interactionState: 'inRange',
-    dialogue: { active: false, graphId: null, nodeId: null },
-  })
-  await expect(page.locator('#action-button')).toHaveText('Talk')
-
   // Look-only props around Sterling & Co., after Sterling's talk updates them.
   const officePropIds: Array<keyof typeof OFFICE_LOOK_PROPS_AFTER> = isMobile
     ? ['so.ledger', 'so.diary', 'so.safe', 'so.clock']
@@ -1925,14 +1904,26 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     await expect(page.locator('#action-button')).toHaveText('Look')
   }
 
-  // Chapter 2 keeps its place in the save, and leaves the Scene 1 record alone.
-  const { chapter2: progress, ...scenes } = await readSave(page)
+  // Moretti has the next stop now: the bank on Fitzroy Street.
+  await clickChapter2Target(page, 'moretti')
+  await expect(page.locator('#look-line')).toHaveText(OFFICE_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (const entry of OFFICE_MORETTI_WRAP_LINES) {
+    await expectDialogue(page, 'chapter2.office.moretti.wrap', entry.node, entry.speaker, entry.line)
+    await pressKey(page, 'Space')
+  }
+  // That is the end of the day. Monday starts by itself, and the save knows both.
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter3', null, { timeout: 60_000 })
+  const { chapter2: progress, chapter3: next, ...scenes } = await readSave(page)
   expect(scenes).toEqual(JSON.parse(savedAtStart!))
   expect(progress).toMatchObject({ place: 'office', progress: { phase: 'office', sterlingTalked: true, caseMade: true } })
+  expect(next).toMatchObject({ place: 'station', progress: { phase: 'morning', reportRead: false } })
   d = await getDiagnostics(page)
-  expect(d.chapter).toBe('chapter2')
+  expect(d.chapter2).toBeNull()
   expect(d.complete).toBe(true)
   expect(d.completedSceneId).toBe('scene1')
+  await expect(page.locator('#notebook-button')).toBeAttached()
   expect(errors).toEqual([])
 })
 

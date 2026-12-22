@@ -32,10 +32,11 @@ async function boot(): Promise<void> {
   }
   // Full deterministic hook set for templates, baselines and focus tests.
   game.installTestHooks()
-  // ?start=1a or ?start=chapter2, or #room-1a and #chapter-2 where the page cannot take a query.
+  // ?start=1a, chapter2 or chapter3, or #room-1a, #chapter-2 and #chapter-3 where the page cannot take a query.
   const start = new URLSearchParams(window.location.search).get('start')
   if (start === '1a' || window.location.hash === '#room-1a') game.startInRoom1A()
   if (start === 'chapter2' || window.location.hash === '#chapter-2') game.openChapter2()
+  if (start === 'chapter3' || window.location.hash === '#chapter-3') game.openChapter3()
   // Expose for Playwright test inspection
   ;(window as unknown as { __GAME__?: any }).__GAME__ = game
   ;(window as unknown as { __GAME_SCENE__?: any }).__GAME_SCENE__ = game['scene']

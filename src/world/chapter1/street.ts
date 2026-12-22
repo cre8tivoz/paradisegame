@@ -21,6 +21,8 @@ export interface Street {
   readonly around: Group
   /** The terraces either side of the bar. In the camera's way while Miller is in there. */
   readonly beside: Group
+  /** Lamps lit, and lights on behind the curtains. */
+  setNight(on: boolean): void
 }
 
 const STUCCO = [0xd9cdb4, 0xc9b9a0, 0xbfc4bb, 0xd7b9a4, 0xb9a88f, 0xd4cfc0] as const
@@ -178,11 +180,12 @@ export function buildStreet(parent: Object3D, solids: Box3[]): Street {
   // === Street furniture ===
   const things = new Piece('street-furniture', near)
   const green = mat(0x27402f, 0.5, 0.2)
+  const globe = mat(0xd9d7cc, 0.8)
   const lamp = (x: number, z: number, reach: number): void => {
     things.turned(green, x, PATH, z, [[0, 0], [0.19, 0], [0.19, 0.08], [0.14, 0.14], [0.13, 0.7], [0.16, 0.76], [0.1, 0.86], [0.075, 1.1], [0.055, 4.9], [0.075, 5.0], [0.05, 5.1], [0, 5.2]], 18)
     things.tube(green, [[x, PATH + 5.05, z], [x, PATH + 5.5, z + reach * 0.3], [x, PATH + 5.6, z + reach * 0.75], [x, PATH + 5.45, z + reach]], 0.03, 24)
     things.turned(green, x, PATH + 5.12, z + reach, [[0, 0.36], [0.05, 0.34], [0.09, 0.26], [0.2, 0.14], [0.21, 0.1]], 20)
-    things.ball(paint, x, PATH + 5.2, z + reach, 0.13, 0.9)
+    things.ball(globe, x, PATH + 5.2, z + reach, 0.13, 0.9)
   }
   lamp(9.4, -3.6, -1.1)
   lamp(-10.6, -3.6, -1.1)
@@ -253,5 +256,13 @@ export function buildStreet(parent: Object3D, solids: Box3[]): Street {
 
   asScenery(near)
   asScenery(around)
-  return { near, around, beside }
+  return {
+    near, around, beside,
+    setNight(on) {
+      globe.emissive.set(on ? 0xffb765 : 0)
+      globe.emissiveIntensity = on ? 3 : 0
+      shared.curtain.emissive.set(on ? 0xffa850 : 0)
+      shared.curtain.emissiveIntensity = on ? 0.55 : 0
+    },
+  }
 }

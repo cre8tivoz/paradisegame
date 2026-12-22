@@ -2,6 +2,7 @@ import { asset } from '../core/asset.ts'
 import { emit, on } from '../core/events.ts'
 import { WINDOWS } from '../materials/textures.ts'
 import type { CaseFile } from './casefile.ts'
+import { type Pair, pairOf } from './casework.ts'
 import type { EvidenceDef } from './evidence.ts'
 
 /**
@@ -21,6 +22,14 @@ export class Notebook {
 
   private open = false
   private selectedId: string | undefined = undefined
+  /** From Chapter 3 on, two things can be set side by side. */
+  private comparing = false
+  /** What is waiting for something to be held up against it. */
+  private firstId: string | undefined = undefined
+  /** Two things that belong together have been found. */
+  onPair: ((pair: Pair) => void) | undefined = undefined
+  /** He has seen enough and wants the notebook shut. */
+  onDone: (() => void) | undefined = undefined
 
   constructor(hudRoot: HTMLElement, caseFile: CaseFile) {
     this.root = hudRoot
@@ -70,6 +79,13 @@ export class Notebook {
     return this.open
   }
 
+  setComparing(on: boolean): void {
+    this.comparing = on
+    this.firstId = undefined
+    this.selectedId = undefined
+    this.refresh()
+  }
+
   toggle(): void {
     if (this.open) {
       this.close()
@@ -100,6 +116,7 @@ export class Notebook {
       return
     }
     this.open = false
+    this.firstId = undefined
     this.panel.classList.remove('is-open')
     this.panel.setAttribute('aria-hidden', 'true')
     this.panel.inert = true
@@ -111,7 +128,7 @@ export class Notebook {
 
   /** Move selection in the filed list. */
   moveSelection(delta: number): void {
-    const entries = this.caseFile.list()
+    const entries = this.entries()
     if (entries.length === 0) {
       return
     }
@@ -142,8 +159,14 @@ export class Notebook {
     }
   }
 
-  private refresh(): void {
+  /** By Monday there is a lot in here, so the newest comes first. */
+  private entries(): EvidenceDef[] {
     const entries = this.caseFile.list()
+    return this.comparing ? entries.reverse() : entries
+  }
+
+  refresh(): void {
+    const entries = this.entries()
     this.list.replaceChildren()
 
     if (entries.length === 0) {
@@ -166,6 +189,7 @@ export class Notebook {
       if (entry.id === this.selectedId) {
         item.classList.add('is-selected')
       }
+      if (entry.id === this.firstId) item.classList.add('is-first')
       item.textContent = entry.label
       item.tabIndex = 0
       item.addEventListener('click', () => {
@@ -183,12 +207,17 @@ export class Notebook {
       this.list.appendChild(item)
     }
 
-    this.renderDetail(entries.find((entry) => entry.id === this.selectedId))
+    this.panel.classList.toggle('is-comparing', this.firstId !== undefined)
+    const chosen = entries.find((entry) => entry.id === this.selectedId)
+    const first = entries.find((entry) => entry.id === this.firstId)
+    if (first !== undefined) this.renderPair(first, chosen === first ? undefined : chosen)
+    else this.renderDetail(chosen)
   }
 
   private select(id: string): void {
     this.selectedId = id
     this.refresh()
+    this.detail.scrollTop = 0
   }
 
   private renderDetail(entry: EvidenceDef | undefined): void {
@@ -197,6 +226,7 @@ export class Notebook {
       return
     }
 
+    this.panel.classList.remove('is-matched')
     const label = document.createElement('h2')
     label.textContent = entry.label
 
@@ -234,6 +264,60 @@ export class Notebook {
       shot.appendChild(img)
       this.detail.append(shot)
     }
+    if (this.comparing) {
+      this.detail.append(
+        button('Compare with…', () => {
+          this.firstId = entry.id
+          this.refresh()
+        }),
+      )
+    }
+    if (entry.art !== undefined) this.detail.append(artOf(entry.art))
+  }
+
+  /** Two things side by side, or one and a space for the other. */
+  private renderPair(first: EvidenceDef, second: EvidenceDef | undefined): void {
+    const back = button(second === undefined ? 'Cancel' : 'Put them back', () => {
+      this.firstId = undefined
+      this.refresh()
+    })
+    const pair = second === undefined ? undefined : pairOf(first.id, second.id)
+    this.panel.classList.toggle('is-matched', pair !== undefined)
+    const verdict = document.createElement('p')
+    verdict.className = 'notebook-verdict'
+    verdict.setAttribute('aria-live', 'polite')
+    verdict.textContent = second === undefined ? `Pick something to hold up against: ${first.label.toLowerCase()}.` : (pair?.verdict ?? "Nothing there that ties one to the other.")
+    this.detail.replaceChildren(verdict)
+    if (second === undefined) {
+      this.detail.append(back)
+      return
+    }
+    const sides = document.createElement('div')
+    sides.className = 'notebook-pair'
+    for (const entry of [first, second]) {
+      const side = document.createElement('figure')
+      const caption = document.createElement('figcaption')
+      caption.textContent = entry.label
+      const art = pair?.art[entry.id] ?? entry.art
+      if (art !== undefined) side.append(artOf(art))
+      else {
+        const text = document.createElement('p')
+        text.textContent = entry.examine
+        side.append(text)
+      }
+      side.append(caption)
+      sides.append(side)
+    }
+    // Tall things go side by side even on a phone. Wide ones go one over the other.
+    const box = sides.querySelector('svg')?.viewBox.baseVal
+    sides.classList.toggle('is-tall', box !== undefined && box.height > box.width)
+    this.detail.append(sides)
+    if (pair === undefined) {
+      this.detail.append(back)
+      return
+    }
+    this.detail.append(button('Show Moretti', () => this.onDone?.()))
+    this.onPair?.(pair)
   }
 
   dispose(): void {
@@ -243,6 +327,22 @@ export class Notebook {
     this.unsubscribes.length = 0
     this.panel.remove()
   }
+}
+
+function artOf(markup: string): HTMLDivElement {
+  const art = document.createElement('div')
+  art.className = 'notebook-art'
+  art.innerHTML = markup
+  return art
+}
+
+function button(text: string, act: () => void): HTMLButtonElement {
+  const element = document.createElement('button')
+  element.type = 'button'
+  element.className = 'notebook-act'
+  element.textContent = text
+  element.addEventListener('click', act)
+  return element
 }
 
 function isTouch(): boolean {

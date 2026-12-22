@@ -4,7 +4,7 @@ import type { DialogueEndReason } from '../dialogue/runner.ts'
 import type { DialogueGraph } from '../dialogue/graph.ts'
 import * as talk from '../dialogue/graphs/chapter2.ts'
 import { InteractableRegistry, type Interactable } from '../game/interactables.ts'
-import { type Place, type PlaceId, roomPlace } from '../game/place.ts'
+import { type Place, roomPlace } from '../game/place.ts'
 import type { MorettiNpc } from '../npc/moretti-npc.ts'
 import type { RosieNpc } from '../npc/rosie-npc.ts'
 import type { Player } from '../player/player.ts'
@@ -18,7 +18,7 @@ import { MOODS } from '../world/daylight.ts'
 import type { Lodge } from '../world/lodge.ts'
 import * as lines from './lines.ts'
 import { Overlays, type Trip } from './overlays.ts'
-import { type Chapter2Save, destinations, newProgress, objective, type Progress } from './story.ts'
+import { type Chapter2Place, type Chapter2Save, destinations, newProgress, objective, type Progress } from './story.ts'
 import { BARMAN_STAND, officeThings, person, stationThings, streetThings } from './things.ts'
 
 /**
@@ -31,7 +31,7 @@ type Spot = readonly [x: number, y: number, z: number, yaw: number]
 
 /** Turning up somewhere: Miller, then Moretti. */
 interface Arrival {
-  readonly place: PlaceId
+  readonly place: Chapter2Place
   readonly miller: Spot
   readonly moretti: Spot
 }
@@ -52,7 +52,7 @@ const POSTS = {
   lodge: [1.1, 1.75, -0.6],
 } as const
 
-const TRIPS: Readonly<Record<PlaceId, Trip>> = {
+const TRIPS: Readonly<Record<Chapter2Place, Trip>> = {
   street: { id: 'street', name: 'Fitzroy Street', detail: "Mahoney's Bar and the Paradise Lodge" },
   station: { id: 'station', name: 'St Kilda Police Station', detail: 'Your desk' },
   office: { id: 'office', name: 'Sterling & Co.', detail: 'Solicitors, Acland Street' },
@@ -63,7 +63,8 @@ const STERLING_AT = [1.35, 0, 3.0] as const
 
 type Indoors = 'bar' | 'lodge' | null
 
-export interface Chapter2Host {
+/** What a chapter needs from Game. */
+export interface StoryHost {
   readonly hud: HTMLElement
   readonly camera: Camera
   readonly player: Player
@@ -83,7 +84,12 @@ export interface Chapter2Host {
   letGo(): void
   /** Something is over the picture, or has gone from it. */
   setCovered(covered: boolean): void
+}
+
+export interface Chapter2Host extends StoryHost {
   save(progress: Chapter2Save): void
+  /** The chapter is over, and the screen is black. Go on to the next. */
+  finish(): Promise<void>
 }
 
 /** Fetch the people who are only in this chapter. */
@@ -92,6 +98,7 @@ export async function loadChapter2Cast(): Promise<void> {
 }
 
 export class Chapter2 {
+  readonly hasNotebook = false
   readonly progress: Progress
   private readonly host: Chapter2Host
   private readonly overlays: Overlays
@@ -106,7 +113,7 @@ export class Chapter2 {
   private readonly markSolid = new Box3()
   private readonly caseSolid = new Box3()
   private readonly barmanSolid = new Box3()
-  private here: PlaceId = 'station'
+  private here: Chapter2Place = 'station'
   private indoors: Indoors = null
   private travelling = false
   private readonly talkers = new Map<string, Vector3>()
@@ -195,7 +202,7 @@ export class Chapter2 {
       else {
         const inside = this.indoors === 'bar' ? BAR_INSIDE : LODGE_INSIDE
         const [x, z, yaw] = POSTS[this.indoors]
-        if (moretti.state === 'following' && inside.containsPoint(moretti.position) && moretti.position.z > 0.45 && moretti.position.y < 1) moretti.post(x, z, yaw)
+        if (moretti.state === 'following' && inside.containsPoint(moretti.position) && moretti.position.z > 0.45 && moretti.position.y < 1 && (this.indoors === 'bar' || (moretti.position.z < 4.8 && Math.abs(moretti.position.x) < 1.7))) moretti.post(x, z, yaw)
       }
     } else if (this.here === 'station') {
       this.station.update(elapsed)
@@ -249,7 +256,7 @@ export class Chapter2 {
       this.host.setCovered(true)
       this.overlays.showTrips(
         destinations(this.progress, this.here).map((id) => TRIPS[id]),
-        (id) => this.travel(this.arrivalFor(id as PlaceId)),
+        (id) => this.travel(this.arrivalFor(id as Chapter2Place)),
       )
     }
   }
@@ -327,14 +334,16 @@ export class Chapter2 {
         break
       case talk.CHAPTER2_OFFICE_MORETTI_WRAP.id:
         p.caseMade = true
-        break
+        this.changed()
+        this.finish()
+        return
       default:
         return
     }
     this.changed()
   }
 
-  debugState(): Omit<Progress, 'phase'> & { active: boolean; phase: Progress['phase']; place: PlaceId; indoors: Indoors; transitioning: boolean; recordOpen: boolean; complaintOpen: boolean; mapOpen: boolean } {
+  debugState(): Omit<Progress, 'phase'> & { active: boolean; phase: Progress['phase']; place: Chapter2Place; indoors: Indoors; transitioning: boolean; recordOpen: boolean; complaintOpen: boolean; mapOpen: boolean } {
     return {
       active: true,
       ...this.progress,
@@ -410,12 +419,26 @@ export class Chapter2 {
   }
 
   /** Where a drive ends up, depending on what is next there. */
-  private arrivalFor(place: PlaceId): Arrival {
+  private arrivalFor(place: Chapter2Place): Arrival {
     const p = this.progress
     if (place === 'station') return p.leadDone ? ARRIVALS.station : ARRIVALS.desk
     if (place === 'office') return ARRIVALS.office
     if (!p.barmanTalked) return ARRIVALS.bar
     return p.markTalked ? ARRIVALS.car : ARRIVALS.lodge
+  }
+
+  private finish(): void {
+    this.travelling = true
+    this.host.letGo()
+    this.host.setCovered(true)
+    this.overlays.through(
+      () => this.host.finish(),
+      () => {
+        // Still here, so Chapter 3 did not start. Let him carry on.
+        this.travelling = false
+        this.host.setCovered(false)
+      },
+    )
   }
 
   private travel(arrival: Arrival, phase = this.progress.phase): void {

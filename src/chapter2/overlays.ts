@@ -1,14 +1,24 @@
 import { gsap } from 'gsap'
 import { asset } from '../core/asset.ts'
 
-/** Everything Chapter 2 lays over the picture: captions, papers, the fade and the car. */
+/** Everything the later chapters lay over the picture: captions, papers, the fade, the car and the questions. */
 
 export type Paper = 'record' | 'complaint'
 
+type Showing = Paper | 'map' | 'page' | 'confront'
+
+/** One sheet with a picture on it. */
+export interface Page {
+  readonly title: string
+  readonly art: string
+  readonly text: string
+}
+
+/** Something to pick from a card: a place to drive to, or a paper to put in front of somebody. */
 export interface Trip {
   readonly id: string
   readonly name: string
-  readonly detail: string
+  readonly detail?: string
 }
 
 const RECORD = `
@@ -55,7 +65,8 @@ export class Overlays {
   private readonly map: HTMLDivElement
   private readonly fade = document.createElement('div')
   private timeline: gsap.core.Timeline | undefined = undefined
-  private showing: Paper | 'map' | null = null
+  private readonly page: HTMLDivElement
+  private showing: Showing | null = null
   private readonly onClose: () => void
 
   /** `onClose` runs whenever a paper or the map is put away without a choice. */
@@ -71,13 +82,14 @@ export class Overlays {
       complaint: sheet('c2-complaint', 'Crystal 1993 complaint', COMPLAINT),
     }
     this.map = sheet('c2-map', 'Where to?', '')
+    this.page = sheet('c2-page', 'Paper', '')
     for (const paper of Object.values(this.papers)) paper.querySelector('button')!.addEventListener('click', () => this.close())
     this.fade.className = 'c2-fade'
     this.fade.setAttribute('aria-hidden', 'true')
-    hud.append(this.top, this.papers.record, this.papers.complaint, this.map, this.fade)
+    hud.append(this.top, this.papers.record, this.papers.complaint, this.map, this.page, this.fade)
   }
 
-  get open(): Paper | 'map' | null {
+  get open(): Showing | null {
     return this.showing
   }
 
@@ -97,36 +109,73 @@ export class Overlays {
     this.reveal(paper, this.papers[paper])
   }
 
+  /** A single sheet: a picture of it, and what Miller makes of it. */
+  showPage({ title, art, text }: Page): void {
+    const card = document.createElement('div')
+    card.className = 'c2-page-sheet'
+    const heading = document.createElement('p')
+    heading.className = 'c2-map-title'
+    heading.textContent = title
+    const picture = document.createElement('div')
+    picture.className = 'notebook-art'
+    picture.innerHTML = art
+    const words = document.createElement('p')
+    words.className = 'c2-page-text'
+    words.textContent = text
+    const away = document.createElement('button')
+    away.type = 'button'
+    away.className = 'c2-record-close'
+    away.textContent = 'Put it away'
+    away.addEventListener('click', () => this.close())
+    card.append(heading, picture, words, away)
+    this.page.setAttribute('aria-label', title)
+    this.page.replaceChildren(card)
+    this.reveal('page', this.page)
+  }
+
   /** The car: pick somewhere to go. */
   showTrips(trips: readonly Trip[], go: (id: string) => void): void {
+    this.choose('map', 'Where to?', trips, 'Stay here', go)
+  }
+
+  /** Pick what to put in front of somebody. */
+  showConfront(question: string, options: readonly Trip[], show: (id: string) => void): void {
+    this.choose('confront', question, options, 'Not yet', show)
+  }
+
+  private choose(kind: 'map' | 'confront', question: string, options: readonly Trip[], leave: string, go: (id: string) => void): void {
     const card = document.createElement('div')
     card.className = 'c2-map-sheet'
     const title = document.createElement('p')
     title.className = 'c2-map-title'
-    title.textContent = 'Where to?'
+    title.textContent = question
     card.append(title)
-    for (const trip of trips) {
+    for (const option of options) {
       const button = document.createElement('button')
       button.type = 'button'
       button.className = 'c2-trip'
-      button.dataset.place = trip.id
-      const detail = document.createElement('small')
-      detail.textContent = trip.detail
-      button.append(trip.name, detail)
+      button.dataset.place = option.id
+      button.append(option.name)
+      if (option.detail !== undefined) {
+        const detail = document.createElement('small')
+        detail.textContent = option.detail
+        button.append(detail)
+      }
       button.addEventListener('click', () => {
         this.hide()
-        go(trip.id)
+        go(option.id)
       })
       card.append(button)
     }
     const stay = document.createElement('button')
     stay.type = 'button'
     stay.className = 'c2-stay'
-    stay.textContent = 'Stay here'
+    stay.textContent = leave
     stay.addEventListener('click', () => this.close())
     card.append(stay)
+    this.map.setAttribute('aria-label', question)
     this.map.replaceChildren(card)
-    this.reveal('map', this.map)
+    this.reveal(kind, this.map)
   }
 
   close(): void {
@@ -143,12 +192,7 @@ export class Overlays {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const lift = (): void => {
       if (!this.fade.isConnected) return
-      this.timeline = gsap.timeline().to(this.fade, {
-        autoAlpha: 0,
-        duration: reduced ? 0.15 : 0.5,
-        ease: 'power2.out',
-        onComplete: () => this.fade.classList.remove('is-out'),
-      })
+      this.lift()
       done()
     }
     this.timeline = gsap
@@ -166,13 +210,30 @@ export class Overlays {
       })
   }
 
+  /** Start on black, and lift it. */
+  fromBlack(): void {
+    this.fade.classList.add('is-out')
+    gsap.set(this.fade, { autoAlpha: 1 })
+    this.lift()
+  }
+
+  private lift(): void {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    this.timeline = gsap.timeline().to(this.fade, {
+      autoAlpha: 0,
+      duration: reduced ? 0.15 : 0.5,
+      ease: 'power2.out',
+      onComplete: () => this.fade.classList.remove('is-out'),
+    })
+  }
+
   dispose(): void {
     this.timeline?.kill()
     gsap.killTweensOf(this.fade)
-    for (const element of [this.top, this.papers.record, this.papers.complaint, this.map, this.fade]) element.remove()
+    for (const element of [this.top, this.papers.record, this.papers.complaint, this.map, this.page, this.fade]) element.remove()
   }
 
-  private reveal(name: Paper | 'map', element: HTMLElement): void {
+  private reveal(name: Showing, element: HTMLElement): void {
     this.hide()
     this.showing = name
     element.classList.add('is-open')
@@ -182,7 +243,7 @@ export class Overlays {
 
   private hide(): void {
     this.showing = null
-    for (const element of [this.papers.record, this.papers.complaint, this.map]) {
+    for (const element of [this.papers.record, this.papers.complaint, this.map, this.page]) {
       element.classList.remove('is-open')
       element.setAttribute('aria-hidden', 'true')
       element.inert = true
