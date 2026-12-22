@@ -259,8 +259,11 @@ test('Chapter 4: closing the game mid-question keeps the place, and Chapter 1 ge
   const after = await page.evaluate(() => {
     const g = (window as WindowWithExtras).__GAME__
     g.teardownStory()
+    // What is far from Miller is left out, and that is worked out frame by frame.
+    g.player.spawn(4.35, 3.45, 3.1, Math.PI)
+    g.update(0.05, (g.__testElapsed += 0.05))
     const { body, spread, spreadFlat, needle, note } = g.room1a.props
-    return { evidence: g.caseFile.listIds(), chapter: g.chapter4, seen: [body, spread, needle, note].every((o: any) => o.visible), flat: spreadFlat.visible }
+    return { evidence: g.caseFile.listIds(), chapter: g.chapter4, seen: [body, spread, needle, note].map((o: any) => o.visible), flat: spreadFlat.visible }
   })
-  expect(after).toEqual({ evidence: [], chapter: null, seen: true, flat: false })
+  expect(after).toEqual({ evidence: [], chapter: null, seen: [true, true, true, true], flat: false })
 })
