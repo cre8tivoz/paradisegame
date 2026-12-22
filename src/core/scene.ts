@@ -2,6 +2,7 @@ import { gsap } from 'gsap'
 import { emit, on } from './events.ts'
 import { Save } from './save.ts'
 import type { SceneId } from './save.ts'
+import type { Chapter2Save } from '../chapter2/story.ts'
 
 /**
  * Scene manager. Owns the fade and the save written on a scene boundary.
@@ -68,6 +69,11 @@ export class SceneManager {
   /** Prior save, if any. Boot still loads scene 1 until scene 2 exists. */
   get stored(): ReturnType<Save['read']> {
     return this.save.read()
+  }
+
+  /** Write down how far Chapter 2 has got. */
+  saveChapter2(progress: Chapter2Save): void {
+    this.save.writeChapter2(progress)
   }
 
   /** Emit load for the active scene. Call once the world is up. */

@@ -22,7 +22,8 @@ export interface Interactable {
   range: number
   storey: 0 | 1
   active: boolean
-  npc?: 'rosie' | 'moretti'
+  /** `person` is anyone else to talk to. */
+  npc?: 'rosie' | 'moretti' | 'person'
   /** NPCs need their stand point found near their current position. */
   dynamicStand?: boolean
   /** Optional dynamic availability, for an NPC busy with a task. */
@@ -147,6 +148,45 @@ const NAMES: Readonly<Record<string, string>> = {
   'yard.hoist': 'clothes line',
   rosie: 'Rosie',
   moretti: 'Moretti',
+  'ps.terminal': 'terminal',
+  'ps.complaint': 'printout',
+  'ps.files': 'filing cabinets',
+  'ps.board': 'noticeboard',
+  'ps.window': 'window',
+  'ps.printer': 'printer',
+  'ps.clock': 'clock',
+  'ps.door': 'door',
+  'mb.barman': 'barman',
+  'mb.counter': 'beer taps',
+  'mb.shelves': 'bottles',
+  'mb.till': 'till',
+  'mb.window': 'window',
+  'mb.booth': 'booth',
+  'mb.jukebox': 'jukebox',
+  'mb.photos': 'photos',
+  'mb.dartboard': 'dartboard',
+  'mb.pool': 'pool table',
+  'pl.mark': 'Mark',
+  'pl.register': 'guest register',
+  'pl.ledger': 'rent book',
+  'pl.keys': 'keys',
+  'pl.window': 'window',
+  'pl.stairs': 'stairs',
+  'pl.parlour': 'parlour door',
+  'pl.clock': 'clock',
+  'pl.case': 'suitcase',
+  'pl.tape': 'police tape',
+  'so.sterling': 'Sterling',
+  'so.ledger': 'ledger',
+  'so.diary': 'desk diary',
+  'so.files': 'filing cabinets',
+  'so.safe': 'safe',
+  'so.books': 'law reports',
+  'so.certificates': 'certificates',
+  'so.window': 'window',
+  'so.coats': 'coat stand',
+  'so.clock': 'clock',
+  'so.door': 'door',
 }
 
 export function nameOf(id: string): string {

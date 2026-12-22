@@ -27,6 +27,7 @@ import { asScenery } from './chapter1/outdoors.ts'
 import { panelDoor } from './chapter1/joinery.ts'
 import { buildStreet, type Street } from './chapter1/street.ts'
 import { BAR_ROW, buildBar, type Bar } from './chapter2/bar.ts'
+import { hallClock, nextDay } from './chapter2/next-day.ts'
 import { Piece, surface } from './detail.ts'
 import { aabb, ceiling, elevation, floor, mat, slab, tagStorey, walk, wall } from './kit.ts'
 import {
@@ -36,6 +37,8 @@ import {
   HALL_X0,
   HALL_X1,
   PARAPET_LEVEL,
+  ROOM_1A_DOOR,
+  VERANDAH_DOOR,
 } from './layout.ts'
 
 export { FIRST_WINDOW } from './layout.ts'
@@ -110,7 +113,12 @@ export interface Lodge {
     readonly kitchenTable: Object3D
     readonly kitchenFridge: Object3D
     readonly backDoor: Object3D
+    readonly hallClock: Object3D
+    readonly register: Object3D
+    readonly suitcase: Object3D
   }
+  /** Chapter 2: the tape and the constables have gone from the street, and 1A is sealed. */
+  setNextDay(on: boolean): void
   /** One tube in the sign is crook. Called once a frame with elapsed and delta seconds. */
   update(elapsed: number, delta: number, playerPos: Vector3): void
   /** Offset the neon flicker clock for deterministic seeded captures. */
@@ -687,12 +695,26 @@ export function buildLodge(): Lodge {
   const standardLamp = standardLampPiece(group, m)
 
   hallClutter(group, m)
+  const clock = hallClock(group, m)
+  clock.set(15, 0)
   solids.push(aabb(HALL_X1 - INT - 0.25, HALL_X1 - INT, GROUND, 2.05, 0.55, 1.45))
   pendant(group, m, 0, 2.5, CEIL_GROUND, 0.7, 0)
   pendant(group, m, -4.0, 2.5, CEIL_GROUND, 0.75, 0)
   pendant(group, m, 4.4, 1.6, CEIL_GROUND, 0.75, 0)
   pendant(group, m, 4.2, 7.9, CEIL_GROUND, 0.85, 0)
   pendant(group, m, 0.6, 8.2, CEIL_FIRST, 0.6, 1)
+
+  const dayAfter = nextDay(group, m, (from, to, sag) => {
+    const strip = new Mesh(new PlaneGeometry(1, 1, 24, 1), tapeMat)
+    hangTape(strip.geometry, new Vector3(...from), new Vector3(...to), sag)
+    return strip
+  })
+  dayAfter.group.visible = false
+  const sealed = [
+    aabb(HALL_X1 - INT, HALL_X1, FIRST, FIRST + DOOR_H, ROOM_1A_DOOR.z0, ROOM_1A_DOOR.z1),
+    aabb(VERANDAH_DOOR.x, VERANDAH_DOOR.x + 0.14, FIRST, FIRST + DOOR_H, VERANDAH_DOOR.z0, VERANDAH_DOOR.z1),
+  ].map((shut) => ({ shut, solid: new Box3() }))
+  solids.push(...sealed.map(({ solid }) => solid))
 
   /*
    * Keep the collision and walk regions above, but make the old visual kit one
@@ -728,12 +750,16 @@ export function buildLodge(): Lodge {
   group.add(uniforms)
 
   const constables = [Character.from('constable-a', 0.985), Character.from('constable-b', 0.97)] as const
+  const posted: { shut: Box3; solid: Box3 }[] = []
   constables.forEach((constable, i) => {
     const ux = i === 0 ? -0.95 : 0.95
     constable.facing = Math.PI
     constable.setPosition(ux, PATH, -2.55)
     uniforms.add(constable.root)
-    solids.push(aabb(ux - 0.25, ux + 0.25, PATH, PATH + 1.7, -2.7, -2.4))
+    const shut = aabb(ux - 0.25, ux + 0.25, PATH, PATH + 1.7, -2.7, -2.4)
+    const solid = shut.clone()
+    posted.push({ shut, solid })
+    solids.push(solid)
   })
   const tapeHands = [new Vector3(), new Vector3()] as const
 
@@ -742,6 +768,7 @@ export function buildLodge(): Lodge {
   let tapeMoving = false
   let flickerPhase = 0
   const TAPE_LIFT_SPEED = 1.5
+  let dayAfterNow = false
 
   return {
     group,
@@ -776,15 +803,29 @@ export function buildLodge(): Lodge {
       kitchenTable,
       kitchenFridge,
       backDoor,
+      hallClock: clock.group,
+      register: dayAfter.register,
+      suitcase: dayAfter.suitcase,
+    },
+    setNextDay(on: boolean): void {
+      dayAfterNow = on
+      dayAfter.group.visible = on
+      uniforms.visible = !on
+      tape.visible = !on
+      for (const { shut, solid } of posted) { if (on) solid.makeEmpty(); else solid.copy(shut) }
+      for (const { shut, solid } of sealed) { if (on) solid.copy(shut); else solid.makeEmpty() }
+      clock.set(on ? 13 : 15, on ? 50 : 0)
+      bar.setOpen(on)
     },
     update(elapsed: number, delta: number, playerPos: Vector3): void {
-      constables.forEach((constable) => {
+      if (bar.group.visible) bar.update(elapsed)
+      if (!dayAfterNow) constables.forEach((constable) => {
         constable.lookAt = playerPos.distanceTo(constable.root.position) < 9 ? playerPos : null
         constable.animate(delta, 0)
       })
       const dz = Math.abs(playerPos.z - TAPE_Z)
       const dx = Math.abs(playerPos.x)
-      if (dz < 3.6 && dx < 3 && playerPos.y < 1) tapeLifting = true
+      if (!dayAfterNow && dz < 3.6 && dx < 3 && playerPos.y < 1) tapeLifting = true
       else if (dz > 4.8 || dx > 4.2 || playerPos.y > 1.5) tapeLifting = false
       const goal = tapeLifting ? 1 : 0
       if (tapeLiftT !== goal) {

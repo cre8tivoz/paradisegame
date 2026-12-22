@@ -906,3 +906,36 @@ export const CHAPTER2_OFFICE_MORETTI_WRAP: DialogueGraph = {
     },
   },
 }
+
+// --- Wandering off ---
+// Short lines for talking to people out of order, now that Miller can.
+
+const single = (id: string, speaker: string, line: string): DialogueGraph => ({
+  id,
+  start: 'line',
+  nodes: { line: { id: 'line', speaker, line } },
+})
+
+export const CHAPTER2_LODGE_ROSIE_EARLY = single(
+  'chapter2.lodge.rosie.early',
+  'Rosie',
+  "Crystal's room's still taped off, Detective. Nothing's changed since yesterday.",
+)
+
+export const CHAPTER2_MORETTI_BAR_FIRST = single(
+  'chapter2.moretti.barFirst',
+  'Moretti',
+  "Mahoney's first, Detective. The barman might know who she was meeting.",
+)
+
+export const CHAPTER2_MORETTI_LODGE_NEXT = single(
+  'chapter2.moretti.lodgeNext',
+  'Moretti',
+  "Mark's at the Paradise Lodge, Detective. Best catch him before he goes.",
+)
+
+export const CHAPTER2_MORETTI_OFFICE_NEXT = single(
+  'chapter2.moretti.officeNext',
+  'Moretti',
+  "Sterling and Company, Acland Street. We'll take the car.",
+)

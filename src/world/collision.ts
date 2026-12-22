@@ -47,7 +47,8 @@ export interface CollisionSolver {
  * and a ground-floor wall is not also a first-floor wall.
  */
 export class BoxCollisionSolver implements CollisionSolver {
-  private readonly solids: Box3[]
+  /** Live: a box emptied or moved here counts at once. */
+  readonly solids: Box3[]
   private readonly floors: WalkableRegion[]
 
   /** How many times to re-run pushout, so corners settle instead of jittering. */

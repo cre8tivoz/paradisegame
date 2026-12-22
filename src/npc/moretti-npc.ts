@@ -8,7 +8,7 @@ import type { Character } from '../characters/character.ts'
  * Constable Moretti: waits at the tape, follows Miller, and bags evidence.
  */
 
-export type MorettiState = 'waiting' | 'following' | 'approaching' | 'bagging'
+export type MorettiState = 'waiting' | 'following' | 'approaching' | 'bagging' | 'posted'
 
 /** Waits behind the tape until Miller walks past. */
 export const MORETTI_SPAWN = new Vector3(3.05, -0.72, -1.9)
@@ -38,7 +38,7 @@ export class MorettiNpc {
   readonly position = MORETTI_SPAWN.clone()
   onBagged: ((objectId: string) => void) | undefined = undefined
 
-  private readonly solver: CollisionSolver
+  private solver: CollisionSolver
   private stateValue: MorettiState = 'waiting'
   private yaw = SPAWN_YAW
 
@@ -52,6 +52,9 @@ export class MorettiNpc {
   private bagTimer = 0
   private stalled = 0
   private approachTime = 0
+  /** Where he has been told to stand, and which way to face. */
+  private readonly postPoint = new Vector3()
+  private postYaw = 0
 
   private readonly step = new Vector3()
   private readonly scratch = new Vector3()
@@ -94,6 +97,45 @@ export class MorettiNpc {
     this.stalled = 0
     this.approachTime = 0
     this.stateValue = 'approaching'
+  }
+
+  /** Somewhere else, all at once. Meant for behind a black fade. */
+  place(solver: CollisionSolver, x: number, y: number, z: number, yaw: number): void {
+    this.solver = solver
+    this.position.set(x, y, z)
+    this.yaw = yaw
+    this.crumbs.length = 0
+    this.hasCrumbed = false
+    this.route.length = 0
+    this.bagObjectId = undefined
+    this.stateValue = 'following'
+    this.body.crouch = 0
+    this.body.reach = 0
+    this.body.facing = yaw
+    this.body.setPosition(x, y, z)
+    this.setSolid(true)
+  }
+
+  /** Go and stand somewhere, and stay there. */
+  post(x: number, z: number, yaw: number): void {
+    if (this.stateValue === 'posted' || this.isBusy) return
+    this.postPoint.set(x, this.position.y, z)
+    this.postYaw = yaw
+    this.stalled = 0
+    this.crumbs.length = 0
+    this.hasCrumbed = false
+    this.stateValue = 'posted'
+  }
+
+  /** Back to following, along the way Miller has been since. */
+  relieve(): void {
+    if (this.stateValue === 'posted') this.stateValue = 'following'
+  }
+
+  /** Back behind the tape, as the game begins. */
+  reset(solver: CollisionSolver): void {
+    this.place(solver, MORETTI_SPAWN.x, MORETTI_SPAWN.y, MORETTI_SPAWN.z, SPAWN_YAW)
+    this.stateValue = 'waiting'
   }
 
   update(delta: number, playerFeet: Vector3): void {
@@ -173,6 +215,15 @@ export class MorettiNpc {
         if (done !== undefined) {
           this.onBagged?.(done)
         }
+      }
+    } else if (this.stateValue === 'posted') {
+      const gap = Math.hypot(this.postPoint.x - this.position.x, this.postPoint.z - this.position.z)
+      // Someone in the way: near enough will do.
+      if (gap > ARRIVE && this.stalled < 1.5) {
+        moved = this.walkToward(this.postPoint, delta)
+        this.stalled = moved > 1e-4 ? 0 : this.stalled + delta
+      } else {
+        this.yaw = turnToward(this.yaw, this.postYaw, 2.6 * delta)
       }
     } else if (this.stateValue === 'following' && playerFeet.distanceTo(this.position) < YIELD) {
       this.step.set(this.position.x - playerFeet.x, 0, this.position.z - playerFeet.z)

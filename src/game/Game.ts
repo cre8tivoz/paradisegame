@@ -10,15 +10,16 @@ import { buildVerandah, STAIR_FOOT } from '../world/verandah.ts'
 import { buildYard } from '../world/yard.ts'
 import { createHitProxy } from '../world/hitProxy.ts'
 import { BoxCollisionSolver } from '../world/collision.ts'
-import type { WalkableRegion } from '../world/collision.ts'
+import { gridRoute, type Step } from './gridRoute.ts'
+import type { Place } from './place.ts'
 import { Player } from '../player/player.ts'
-import { Billboard } from '../sprites/billboard.ts'
-import { Chapter2Opening } from '../chapter2/Chapter2Opening.ts'
+import { Chapter2, loadChapter2Cast } from '../chapter2/Chapter2.ts'
+import type { Chapter2Save } from '../chapter2/story.ts'
 import { EXTERIOR } from '../materials/palette.ts'
 import { PLAYER } from '../core/config.ts'
 import { emit, on } from '../core/events.ts'
 import { MoveInput } from '../core/MoveInput.ts'
-import { Daylight } from '../world/daylight.ts'
+import { Daylight, MOODS } from '../world/daylight.ts'
 import { Character } from '../characters/character.ts'
 import { SceneManager } from '../core/scene.ts'
 import { CaseFile } from '../case/casefile.ts'
@@ -40,6 +41,7 @@ import {
 import { Audio } from '../audio/audio.ts'
 import { Hud } from '../ui/hud.ts'
 import { TitleCard } from '../ui/title-card.ts'
+import { ChapterPicker } from '../ui/chapter-picker.ts'
 import { ActionControls, type ActionLabel } from '../ui/controls.ts'
 import { SoundControls } from '../ui/sound-controls.ts'
 import { PointerControl } from './pointer.ts'
@@ -68,7 +70,9 @@ import { createSeededRandom } from '../utils/random.ts'
  *
  * One world group holds the lodge, Room 1A, the verandah and the yard. The
  * collision solver uses their merged solids and floors. Picking uses only
- * invisible hit proxies from the interactable registry. Stage is not used.
+ * invisible hit proxies from the interactable registry.
+ *
+ * All of that is one Place, Fitzroy Street. Chapter 2 swaps in others.
  */
 
 type InteractionState = 'idle' | 'walking' | 'inRange' | 'acting' | 'blocked'
@@ -179,10 +183,13 @@ interface RegisterOptions {
   readonly stand: THREE.Vector3
   readonly range: number
   readonly storey: 0 | 1
-  readonly npc?: 'rosie' | 'moretti'
+  readonly npc?: Interactable['npc']
   readonly dynamicStand?: boolean
   readonly isSelectable?: () => boolean
 }
+
+/** Any quiet room, as far as the sound is concerned. */
+const INDOORS = new THREE.Vector3(0, 0, 2)
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer
@@ -191,16 +198,16 @@ export class Game {
   private readonly player: Player
   private readonly lodge: Lodge
   private readonly verandahRoof: THREE.Object3D
-  private readonly cutaway: Cutaway
-  private readonly details: DetailCulling
-  private readonly solver: BoxCollisionSolver
-  private readonly floors: WalkableRegion[]
-  private readonly registry = new InteractableRegistry()
+  /** Fitzroy Street as Chapter 1 has it. */
+  private readonly street: Place
+  /** Where Miller is. */
+  private place: Place
   private readonly caseFile = new CaseFile()
   private readonly gateTracker: GateTracker
   private readonly sceneManager: SceneManager
   private readonly audio = new Audio()
   private readonly titleCard: TitleCard
+  private readonly picker: ChapterPicker
   private readonly runner = new DialogueRunner()
   private readonly notebook: Notebook
   private readonly panel: DialoguePanel
@@ -241,8 +248,10 @@ export class Game {
   /** True once the theory has played to its last line. Unlocks the car exit. */
   private theoryDone = false
   private sceneEnded = false
-  /** Chapter 2 opening, mounted after the scene 1 ending fade. */
-  private chapter2: Chapter2Opening | null = null
+  /** The Chapter 2 story, once it has begun. */
+  private chapter2: Chapter2 | null = null
+  /** What to come back to after talking, in Chapter 2. */
+  private talkingTo: Interactable | null = null
   private chapter2Starting = false
   private rosieMoved = false
   private frameCount = 0
@@ -257,6 +266,18 @@ export class Game {
   private pausedForScreenshot = false
   private ambientMotionFrozen = false
   private rng: () => number = createSeededRandom(1)
+
+  private get registry(): InteractableRegistry {
+    return this.place.registry
+  }
+
+  private get solver(): BoxCollisionSolver {
+    return this.place.solver
+  }
+
+  private get cutaway(): Cutaway {
+    return this.place.cutaway
+  }
 
   private readonly handleAudioGesture = (): void => {
     this.unlockAudio()
@@ -277,19 +298,14 @@ export class Game {
     if (event.defaultPrevented) {
       return
     }
-    if (this.chapter2 !== null) {
-      // DialoguePanel owns keys while a conversation is open.
-      if (this.runner.isActive) {
-        return
-      }
-      this.chapter2.handleKeyDown(event)
-      return
-    }
     if (this.sceneEnded) {
       return
     }
     // DialoguePanel owns keys while a conversation is open.
     if (this.runner.isActive) {
+      return
+    }
+    if (this.chapter2?.handleKeyDown(event) === true) {
       return
     }
     if (this.notebook.isOpen) {
@@ -330,6 +346,7 @@ export class Game {
     }
     if (event.code === 'Escape' && this.selected !== null) {
       event.preventDefault()
+      this.player.stop()
       this.cancelSelection()
       this.interactionState = 'idle'
       this.updateAction()
@@ -376,27 +393,49 @@ export class Game {
     const worldGroup = new THREE.Group()
     worldGroup.name = 'world'
     worldGroup.add(lodge.group, room1a.group, verandah.group, yard.group)
-    this.scene.add(worldGroup)
+    const streetRoot = new THREE.Group()
+    streetRoot.name = 'place.street'
+    streetRoot.add(worldGroup)
+    this.scene.add(streetRoot)
 
     const solids = [...lodge.solids, ...room1a.solids, ...verandah.solids, ...yard.solids]
-    this.floors = [...lodge.floors, ...room1a.floors, ...verandah.floors, ...yard.floors]
-    this.solver = new BoxCollisionSolver(solids, this.floors)
+    const floors = [...lodge.floors, ...room1a.floors, ...verandah.floors, ...yard.floors]
+    const solver = new BoxCollisionSolver(solids, floors)
 
-    // Sprite NPCs live beside the cutaway root, not inside it.
+    // NPCs live beside the cutaway root, not inside it.
     this.rosie = new RosieNpc(rosie)
     solids.push(this.rosie.solid)
-    this.moretti = new MorettiNpc(moretti, this.solver)
+    this.moretti = new MorettiNpc(moretti, solver)
     solids.push(...this.moretti.solids)
-    this.scene.add(this.rosie.body.root)
+    streetRoot.add(this.rosie.body.root)
     this.scene.add(this.moretti.body.root)
 
-    this.registerInteractables(lodge, room1a, verandah, yard)
+    const registry = new InteractableRegistry()
+    this.registerInteractables(registry, lodge, room1a, verandah, yard)
 
     // Cutaway applies initial storey culling and wall visibility here, after
     // every world group and hit proxy is attached.
-    this.cutaway = new Cutaway(this.iso.camera, worldGroup, { interiors: [LODGE_INSIDE, BAR_INSIDE] })
-    this.scene.add(this.cutaway.shadowCasters)
-    this.details = new DetailCulling([lodge.group, room1a.group, yard.props.chickens], [room1a.props.body])
+    const cutaway = new Cutaway(this.iso.camera, worldGroup, { interiors: [LODGE_INSIDE, BAR_INSIDE] })
+    streetRoot.add(cutaway.shadowCasters)
+    this.street = {
+      id: 'street',
+      root: streetRoot,
+      floors,
+      solver,
+      cutaway,
+      details: new DetailCulling([lodge.group, room1a.group, yard.props.chickens], [room1a.props.body]),
+      registry,
+      people: [
+        // Rosie stands in a back office: from the road the walls hide her.
+        { body: this.rosie.body, reach: 9 },
+        { body: this.moretti.body, reach: 20 },
+        ...lodge.constables.map((body) => ({ body, reach: 20 })),
+      ],
+      mood: MOODS.street,
+      backdrop: EXTERIOR.sky,
+      furthest: this.iso.furthest,
+    }
+    this.place = this.street
 
     this.player = player
     this.player.setSolver(this.solver)
@@ -412,7 +451,7 @@ export class Game {
     this.hudRoot.className = 'hud'
     document.body.appendChild(this.hudRoot)
 
-    this.hud = new Hud(this.hudRoot, (objectId) => this.chapter2?.describe(objectId) ?? this.registry.get(objectId)?.description)
+    this.hud = new Hud(this.hudRoot, (objectId) => this.registry.get(objectId)?.description)
     this.panel = new DialoguePanel(this.hudRoot, this.runner)
     this.notebook = new Notebook(this.hudRoot, this.caseFile)
     this.soundControls = new SoundControls(this.hudRoot, {
@@ -431,18 +470,10 @@ export class Game {
         this.toggleNotebook()
       },
       onZoomIn: () => {
-        if (this.chapter2 !== null) {
-          this.chapter2.zoomIn()
-        } else if (!this.isWorldBlocked()) {
-          this.iso.zoomIn()
-        }
+        if (!this.isWorldBlocked()) this.iso.zoomIn()
       },
       onZoomOut: () => {
-        if (this.chapter2 !== null) {
-          this.chapter2.zoomOut()
-        } else if (!this.isWorldBlocked()) {
-          this.iso.zoomOut()
-        }
+        if (!this.isWorldBlocked()) this.iso.zoomOut()
       },
     })
 
@@ -461,6 +492,10 @@ export class Game {
       },
     )
     this.titleCard = new TitleCard(document.body)
+    const stored = this.sceneManager.stored
+    this.picker = new ChapterPicker(this.hudRoot, stored?.chapter2 !== undefined, stored?.completed.includes('scene1') === true, (again) => {
+      this.openChapter2(again ? undefined : stored?.chapter2)
+    })
 
     this.unsubscribes.push(
       on('dialogue:end', ({ nodeId }) => {
@@ -511,6 +546,7 @@ export class Game {
   // === Registry ===
 
   private registerInteractables(
+    registry: InteractableRegistry,
     lodge: Lodge,
     room1a: Room1A,
     verandah: Verandah,
@@ -534,7 +570,7 @@ export class Game {
         dynamicStand: options.dynamicStand,
         isSelectable: options.isSelectable,
       }
-      this.registry.add(entry)
+      registry.add(entry)
       return entry
     }
 
@@ -852,7 +888,7 @@ export class Game {
     // Walk the same floors the collision solver uses, restricted to the band
     // around Miller's current height, so the upper storey is not picked from
     // below and the ground floor is not picked above.
-    for (const region of this.floors) {
+    for (const region of this.place.floors) {
       const top = region.box.max.y
       if (top < minY || top > maxY) {
         continue
@@ -924,6 +960,7 @@ export class Game {
   private isWorldBlocked(): boolean {
     return (
       this.sceneEnded ||
+      this.chapter2?.blocked === true ||
       this.runner.isActive ||
       this.notebook.isOpen ||
       this.examineEntry !== null ||
@@ -937,7 +974,7 @@ export class Game {
   private updateMovement(): number {
     const blocked = this.isWorldBlocked()
     const input = this.move.read()
-    this.move.setHidden(this.sceneEnded || this.runner.isActive || this.notebook.isOpen)
+    this.move.setHidden(this.sceneEnded || this.chapter2?.blocked === true || this.runner.isActive || this.notebook.isOpen)
     if (blocked || input.lengthSq() === 0) {
       this.player.drive(0, 0, 0)
       if (this.player.isDriven) this.selectNearest()
@@ -982,7 +1019,7 @@ export class Game {
       // Stick with the current one unless another is clearly better.
       let score = away * 0.6 + distance + (1 - ahead) * 1.6 - (entry === this.selected ? 0.25 : 0)
       // Facing Rosie means wanting Rosie, whatever is on the desk between them.
-      if (entry.npc === 'rosie' && ahead > 0.6) score -= 2.5
+      if (entry.npc !== undefined && entry.npc !== 'moretti' && ahead > 0.6) score -= 2.5
       found.push({ entry, score })
     }
     return found.sort((a, b) => a.score - b.score).map(({ entry }) => entry)
@@ -1010,12 +1047,10 @@ export class Game {
   private showCast(): void {
     const p = this.player.position
     const all = this.iso.overviewAmount > 0 || this.cutaway.outdoors
-    for (const person of [this.rosie.body, this.moretti.body, ...this.lodge.constables]) {
-      const at = person.root.position
-      // Rosie stands in a back office: from the road the walls hide her.
-      const reach = this.iso.overviewAmount > 0 ? Infinity : person === this.rosie.body ? 9 : 20
-      const shown = (all || Math.abs(at.y - p.y) < 2.2) && at.distanceTo(p) < reach
-      person.setShown(shown, shown && at.distanceTo(p) < 8)
+    for (const { body, reach } of this.place.people) {
+      const at = body.root.position
+      const shown = (all || Math.abs(at.y - p.y) < 2.2) && (this.iso.overviewAmount > 0 || at.distanceTo(p) < reach)
+      body.setShown(shown, shown && at.distanceTo(p) < 8)
     }
   }
 
@@ -1030,7 +1065,8 @@ export class Game {
     // house, so the hall stays on screen while he is beside the stairs.
     const narrow = window.innerWidth / window.innerHeight < 0.8
     this.overviewTarget.set(
-      Math.min(narrow ? 7 : 9, Math.max(-4, p.x)),
+      // Down at Mahoney's he takes the picture with him.
+      p.x < -9 ? p.x : Math.min(narrow ? 7 : 9, Math.max(-4, p.x)),
       p.y * 0.5,
       p.z < -12 ? p.z + 16 : Math.min(16, Math.max(4, p.z)),
     )
@@ -1040,9 +1076,13 @@ export class Game {
     const overview = this.iso.overviewAmount > 0.5
     this.cutaway.setMode(overview ? 'overview' : 'follow')
     this.daylight.update(p, overview, this.cutaway.outdoors, delta)
+    this.place.details?.update(p, this.cutaway.outdoors, overview)
+    if (this.place.id !== 'street') {
+      this.cutaway.follow(p, this.iso.isFocused ? this.iso.lookPoint : null, delta)
+      return
+    }
     this.lodge.street.around.visible = !overview
     this.lodge.street.beside.visible = !BAR_INSIDE.containsPoint(this.player.position)
-    this.details.update(p, this.cutaway.outdoors, overview)
     if (overview) {
       this.verandahRoof.visible = false
       this.cutaway.update(p)
@@ -1084,6 +1124,7 @@ export class Game {
 
   private dialoguePartner(): THREE.Vector3 | null {
     const id = this.activeDialogueGraph?.id ?? ''
+    if (this.chapter2 !== null) return this.chapter2.partner(id)
     if (id.startsWith('rosie')) return this.rosie.body.root.position
     if (id.startsWith('moretti')) return this.moretti.position
     return null
@@ -1233,7 +1274,7 @@ export class Game {
     return Math.abs(y - toY) <= 0.3
   }
 
-  private findStartNode(p: THREE.Vector3): string | null {
+  private findStartNode(p: Step): string | null {
     if (this.onExternalStairs(p.x, p.y, p.z)) {
       return p.y < 1.65 ? 'stairsBottom' : 'deckTop'
     }
@@ -1260,7 +1301,7 @@ export class Game {
     return candidates[0]?.[0] ?? null
   }
 
-  private findTargetNode(stand: THREE.Vector3): string | null {
+  private findTargetNode(stand: Step): string | null {
     if (this.onExternalStairs(stand.x, stand.y, stand.z)) {
       return stand.y < 1.65 ? 'stairsBottom' : 'deckTop'
     }
@@ -1313,8 +1354,26 @@ export class Game {
     return []
   }
 
+  /**
+   * The way to somewhere. The lodge has its own hubs, which know the stairs
+   * and both ways round the yard; everywhere else is one level and a grid does.
+   */
   private buildRoute(stand: THREE.Vector3): RoutePoint[] {
-    const p = this.player.position
+    const { x, y, z } = this.player.position
+    const from: Step = { x, y, z }
+    if (this.place.id !== 'street') return gridRoute(this.solver, from, stand)
+    // Along the footpath, past the lodge, as far as Mahoney's.
+    const along = (q: Step): boolean => q.x < -7 && q.z < 9 && q.y < 1
+    if (!along(from) && !along(stand)) return this.hubRoute(from, stand)
+    const outside = (q: Step): boolean => along(q) || this.routeLayerForPoint(q.x, q.z, q.y) === 'street'
+    if (outside(from) && outside(stand)) return gridRoute(this.solver, from, stand)
+    const kerb = ROUTE_NODES.streetKerb!
+    return along(from)
+      ? [...gridRoute(this.solver, from, kerb), ...this.hubRoute(kerb, stand)]
+      : [...this.hubRoute(from, kerb), ...gridRoute(this.solver, kerb, stand)]
+  }
+
+  private hubRoute(p: Step, stand: Step): RoutePoint[] {
     const raw: Array<RoutePoint & { y: number }> = []
     const startId = this.findStartNode(p)
     const targetId = this.findTargetNode(stand)
@@ -1349,8 +1408,10 @@ export class Game {
         chosen = 0
       }
       const next = raw[chosen]!
+      // Somebody or something new in the way, the day after: go round.
+      if (this.chapter2 !== null) points.push(...gridRoute(this.solver, { x: fromX, y: fromY, z: fromZ }, next))
+      else points.push({ x: next.x, z: next.z })
       raw.splice(0, chosen + 1)
-      points.push({ x: next.x, z: next.z })
       fromX = next.x
       fromZ = next.z
       fromY = next.y
@@ -1473,7 +1534,7 @@ export class Game {
   /** Use one of the other things in reach. */
   private runReach(id: string): void {
     const entry = this.registry.get(id)
-    if (entry === undefined || this.chapter2 !== null || this.isWorldBlocked()) return
+    if (entry === undefined || this.isWorldBlocked()) return
     this.cancelSelection()
     this.player.stop()
     this.selected = entry
@@ -1490,6 +1551,9 @@ export class Game {
     }
     if (this.runner.isActive || this.notebook.isOpen) {
       return null
+    }
+    if (this.chapter2 !== null) {
+      return this.chapter2.blocked ? null : this.chapter2.labelFor(entry)
     }
     if (entry.npc !== undefined) {
       if (entry.npc === 'moretti' && this.moretti.isBusy) {
@@ -1531,10 +1595,6 @@ export class Game {
   }
 
   private updateAction(): void {
-    if (this.chapter2 !== null) {
-      this.chapter2.refreshAction()
-      return
-    }
     const label = this.currentActionLabel()
     this.controls.setAction(label, label === null ? '' : nameOf(this.selected!.id))
     const settled = this.interactionState === 'idle' || this.interactionState === 'inRange'
@@ -1551,16 +1611,17 @@ export class Game {
   }
 
   private runAction(): void {
-    if (this.chapter2 !== null) {
-      this.chapter2.runAction()
-      return
-    }
     if (this.isWorldBlocked() || this.selected === null || this.interactionState !== 'inRange') {
       return
     }
     const entry = this.selected
     const label = this.currentActionLabel()
     if (label === null) {
+      return
+    }
+    if (this.chapter2 !== null && label !== 'Look') {
+      this.faceProxy(entry)
+      this.chapter2.act(entry, label)
       return
     }
     switch (label) {
@@ -1605,9 +1666,11 @@ export class Game {
     if (this.runner.isActive) {
       return
     }
+    this.talkingTo = this.interactionState === 'inRange' ? this.selected : null
     this.player.stop()
     this.cancelPendingAction()
     this.cancelSelection()
+    this.picker.dismiss()
     this.interactionState = 'blocked'
     this.controls.setWorldHidden(true)
     this.controls.setAction(null)
@@ -1624,8 +1687,18 @@ export class Game {
     const ended = this.activeDialogueGraph
     this.activeDialogueGraph = null
     if (this.chapter2 !== null) {
+      this.interactionState = 'idle'
       this.controls.setWorldHidden(false)
-      this.chapter2.handleDialogueEnd(ended?.id ?? null, nodeId, this.runner.lastEndReason)
+      // Still standing with whoever it was, or whatever he was at.
+      const back = this.talkingTo
+      this.talkingTo = null
+      if (back !== null && this.registry.get(back.id) === back && back.active) {
+        this.selected = back
+        this.interactionState = 'inRange'
+      }
+      if (ended !== null) this.chapter2.handleDialogueEnd(ended.id, this.runner.lastEndReason)
+      if (this.selected !== null && !this.chapter2.blocked) this.enterLook(this.selected)
+      this.focusCanvas()
       this.updateAction()
       this.publishDiagnostics()
       return
@@ -1638,6 +1711,8 @@ export class Game {
       // The theory is done, not the chapter. Play returns and the car becomes
       // the exit. Cancelling on the last line leaves the theory open to retry.
       this.theoryDone = true
+      // Have the next chapter's people ready before he reaches the car.
+      loadChapter2Cast().catch(() => undefined)
     }
     this.controls.setWorldHidden(false)
     if (this.notebook.isOpen) {
@@ -1803,7 +1878,7 @@ export class Game {
   }
 
   private openNotebook(): void {
-    if (this.sceneEnded || this.runner.isActive || this.notebook.isOpen) {
+    if (this.sceneEnded || this.chapter2 !== null || this.runner.isActive || this.notebook.isOpen) {
       return
     }
     this.player.stop()
@@ -1833,48 +1908,77 @@ export class Game {
     this.renderer.domElement.focus({ preventScroll: true })
   }
 
-  // === Chapter 2 opening ===
+  // === Chapter 2 ===
 
-  /**
-   * Mount the St Kilda Police Station opening behind the ending fade. The
-   * fade then lifts to show the room and the intro conversation.
-   */
-  private async enterChapter2(): Promise<void> {
+  /** Straight to Chapter 2 from the title: from the top, or where the save left off. */
+  openChapter2(saved?: Chapter2Save): void {
+    if (this.chapter2 !== null || this.chapter2Starting) return
+    this.titleCard.skip()
+    this.player.stop()
+    this.cancelPendingAction()
+    this.cancelSelection()
+    this.controls.setWorldHidden(true)
+    this.sceneManager.settleFade()
+    void this.enterChapter2(saved)
+  }
+
+  /** Set Chapter 2 up behind the black, then lift it. */
+  private async enterChapter2(saved?: Chapter2Save): Promise<void> {
     if (this.chapter2 !== null || this.chapter2Starting || this.disposed) {
       return
     }
     this.chapter2Starting = true
+    this.picker.dismiss()
     try {
-      const [miller, moretti, barman, rosie, mark, sterling] = await Promise.all([
-        Billboard.create('miller', { height: 1.85, scale: 1 }),
-        Billboard.create('moretti', { height: 1.82, scale: 1 }),
-        Billboard.create('barman', { height: 1.78, scale: 0.96 }),
-        Billboard.create('rosie', { height: 1.75, scale: 1 }),
-        Billboard.create('mark', { height: 1.9, scale: 1 }),
-        Billboard.create('sterling', { height: 1.82, scale: 1 }),
-      ])
-      if (this.disposed || this.chapter2 !== null) {
+      await loadChapter2Cast()
+      // Something may have sent him back to Chapter 1 while that loaded.
+      if (this.disposed || this.chapter2 !== null || !this.chapter2Starting) {
         return
       }
-      const chapter2 = new Chapter2Opening(miller, moretti, barman, rosie, mark, sterling, {
-        hudRoot: this.hudRoot,
-        controls: this.controls,
-        runner: this.runner,
-        startDialogue: (graph) => {
-          this.startDialogue(graph)
-        },
-      })
-      this.chapter2 = chapter2
-      ;(window as unknown as { __CHAPTER2__?: unknown }).__CHAPTER2__ = chapter2
-      this.renderer.domElement.style.display = 'none'
-      this.move.setHidden(true)
+      this.sceneEnded = false
+      this.theoryDone = false
+      this.interactionState = 'idle'
       this.hudRoot.classList.add('is-chapter2')
       this.controls.setChapterMode(true)
-      if (!this.runner.isActive) {
-        this.controls.setWorldHidden(false)
-      }
       this.controls.setNotebookOpen(false)
-      this.soundControls.setHidden(true)
+      this.controls.setWorldHidden(false)
+      this.soundControls.setHidden(false)
+      this.chapter2 = new Chapter2(
+        {
+          hud: this.hudRoot,
+          camera: this.iso.camera,
+          player: this.player,
+          moretti: this.moretti,
+          rosie: this.rosie,
+          lodge: this.lodge,
+          street: this.street,
+          gone: [this.room1a.props.body, ...['lodge.diary', 'yard.hammer', 'lodge.ashtray'].map((id) => this.street.registry.get(id)!.object)],
+          enter: (place, [x, y, z, yaw]) => {
+            this.enterPlace(place, x, y, z, yaw)
+          },
+          talk: (graph) => {
+            this.startDialogue(graph)
+          },
+          refreshLook: () => {
+            if (this.selected !== null && this.interactionState === 'inRange' && !this.isWorldBlocked()) this.enterLook(this.selected)
+          },
+          letGo: () => {
+            this.cancelSelection()
+          },
+          setCovered: (covered) => {
+            this.player.stop()
+            if (covered) this.clearLook()
+            this.controls.setWorldHidden(covered)
+            if (!covered) this.focusCanvas()
+            this.updateAction()
+          },
+          save: (progress) => {
+            this.sceneManager.saveChapter2(progress)
+          },
+        },
+        saved,
+      )
+      this.chapter2.begin(saved)
       this.sceneManager.revealNextScene()
       this.updateAction()
       this.publishDiagnostics()
@@ -1885,16 +1989,42 @@ export class Game {
     }
   }
 
+  /** Change what is on the screen and under his feet. Meant for behind a black fade. */
+  private enterPlace(place: Place, x: number, y: number, z: number, yaw: number): void {
+    this.cancelSelection()
+    this.talkingTo = null
+    if (place.root.parent === null) this.scene.add(place.root)
+    this.place.root.visible = false
+    place.root.visible = true
+    this.place = place
+    this.daylight.setMood(place.mood)
+    ;(this.scene.background as THREE.Color).set(place.backdrop)
+    this.player.stop()
+    this.player.setSolver(place.solver)
+    this.player.spawn(x, y, z, yaw)
+    this.lastFootX = this.player.position.x
+    this.lastFootZ = this.player.position.z
+    this.iso.limit(place.furthest)
+    this.setCameraView('follow')
+  }
+
   private teardownChapter2(): void {
+    this.chapter2Starting = false
     if (this.chapter2 === null) {
       return
     }
+    this.talkingTo = null
     this.chapter2.dispose()
     this.chapter2 = null
-    this.renderer.domElement.style.display = ''
+    this.enterPlace(this.street, this.lodge.spawn.x, this.lodge.spawn.y, this.lodge.spawn.z, this.lodge.spawnYaw)
+    this.moretti.reset(this.street.solver)
+    this.rosie.setStation(this.rosieMoved ? 'parlour' : 'reception')
+    for (const id of this.bagged) {
+      const entry = this.street.registry.get(id)
+      if (entry !== undefined) entry.object.visible = false
+    }
     this.hudRoot.classList.remove('is-chapter2')
     this.controls.setChapterMode(false)
-    delete (window as unknown as { __CHAPTER2__?: unknown }).__CHAPTER2__
   }
 
   /** Test hook: skip the ending fade and mount the Chapter 2 opening now. */
@@ -1913,13 +2043,6 @@ export class Game {
   // === Frame ===
 
   private update(delta: number, elapsed: number): void {
-    if (this.chapter2 !== null) {
-      this.frameCount += 1
-      this.elapsedTime = elapsed
-      this.chapter2.update(delta, elapsed)
-      this.publishDiagnostics()
-      return
-    }
     if (this.pausedForScreenshot) {
       this.render()
       return
@@ -1929,11 +2052,12 @@ export class Game {
     this.player.cameraYaw = this.iso.yaw
     const steer = this.updateMovement()
     this.walkedFor += this.player.isDriven ? delta : 0
+    if (this.walkedFor > 2) this.picker.dismiss()
     if (this.walkedFor > 6) this.controls.retireHint()
     this.poseMiller()
     this.player.update(delta)
     this.updateFootsteps()
-    this.audio.update(this.player.position)
+    this.audio.update(this.place.id === 'street' ? this.player.position : INDOORS)
 
     if (this.examineEntry !== null) {
       this.examineTimer -= delta
@@ -1960,7 +2084,7 @@ export class Game {
       }
     }
 
-    this.checkRosieStation()
+    if (this.chapter2 === null) this.checkRosieStation()
 
     // NPCs keep simulating while the notebook is open, so a tag already sent
     // to Moretti finishes and its dialogue can wait for the notebook to close.
@@ -1969,11 +2093,12 @@ export class Game {
     if (morettiEntry !== undefined) {
       morettiEntry.storey = this.moretti.position.y >= FIRST_FLOOR - 0.2 ? 1 : 0
     }
-    this.rosie.update(delta, this.player.position)
+    if (this.place.id === 'street') this.rosie.update(delta, this.player.position)
+    this.chapter2?.update(delta, elapsed)
     this.showCast()
 
-    this.gateTracker.update(this.player.position)
-    if (!this.ambientMotionFrozen) {
+    if (this.chapter2 === null) this.gateTracker.update(this.player.position)
+    if (!this.ambientMotionFrozen && this.place.id === 'street') {
       this.lodge.update(elapsed, delta, this.player.position)
       this.room1a.update(elapsed)
     }
@@ -2036,6 +2161,14 @@ export class Game {
     this.publishDiagnostics()
   }
 
+  private dialogueState(): { active: boolean; graphId: string | null; nodeId: string | null } {
+    return {
+      active: this.runner.isActive,
+      graphId: this.runner.graphId ?? null,
+      nodeId: this.runner.current?.id ?? null,
+    }
+  }
+
   private publishDiagnostics(): void {
     const gates = [...this.gateTracker.unlocked]
     const evidence = this.caseFile.listIds()
@@ -2047,7 +2180,12 @@ export class Game {
       complete: this.sceneManager.isComplete,
       completedSceneId: this.sceneManager.isComplete ? this.sceneManager.currentId : null,
       chapter: this.chapter2 === null ? 'scene1' : 'chapter2',
-      chapter2: this.chapter2?.debugState() ?? null,
+      chapter2: this.chapter2 === null ? null : {
+        ...this.chapter2.debugState(),
+        selectedId: this.selected?.id ?? null,
+        interactionState: this.interactionState,
+        dialogue: this.dialogueState(),
+      },
       score: gates.length,
       targetScore: targetGates,
       player: {
@@ -2071,11 +2209,7 @@ export class Game {
       bagged: [...this.bagged],
       rosieStation: this.rosie.station,
       morettiState: this.moretti.state,
-      dialogue: {
-        active: this.runner.isActive,
-        graphId: this.runner.graphId ?? null,
-        nodeId: this.runner.current?.id ?? null,
-      },
+      dialogue: this.dialogueState(),
       notebookOpen: this.notebook.isOpen,
       audioUnlocked: this.audio.unlocked,
       renderer: {
@@ -2097,6 +2231,7 @@ export class Game {
   /** Test hook: skip the opening title card immediately. */
   skipTitleCard(): void {
     this.titleCard.skip()
+    this.picker.dismiss()
   }
 
   /** Test hook: settle the opening title card immediately. */
@@ -2128,7 +2263,7 @@ export class Game {
 
   /** `?start=1a` opens the game inside Room 1A. */
   startInRoom1A(): void {
-    this.titleCard.skip()
+    this.skipTitleCard()
     this.player.spawn(4.55, FIRST_FLOOR, 3.6, Math.PI)
     this.lastFootX = this.player.position.x
     this.lastFootZ = this.player.position.z
@@ -2277,6 +2412,7 @@ export class Game {
     this.controls.dispose()
     this.sceneManager.dispose()
     this.titleCard.dispose()
+    this.picker.dispose()
     this.moretti.onBagged = undefined
     this.audio.dispose()
     document.documentElement.classList.remove('debug-ui-hidden')

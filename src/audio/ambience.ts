@@ -34,6 +34,10 @@ export type Zone = 'street' | 'lodge' | 'room1a' | 'yard'
  * the yard, because it is outdoors and it looks at the same street.
  */
 export function zoneAt(p: Vector3): Zone {
+  // Mahoney's Bar, two doors down, sounds like any other old building.
+  if (p.x < -13 && p.x > -24.2 && p.z > -0.2 && p.z < 7.2) {
+    return 'lodge'
+  }
   const inside = p.x > -6.5 && p.x < 6.4 && p.z > -0.1 && p.z < 10.5
   if (inside) {
     // Room 1A sits on the first floor in the +X half, toward the street.

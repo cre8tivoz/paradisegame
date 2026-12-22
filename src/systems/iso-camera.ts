@@ -222,6 +222,16 @@ export class IsoCamera {
     this.setDistance(this.cfg.distance / factor)
   }
 
+  get furthest(): number {
+    return this.cfg.maxDistance
+  }
+
+  /** How far out the camera may go. Small rooms hold it closer. */
+  limit(furthest: number): void {
+    this.cfg.maxDistance = furthest
+    this.setDistance(this.cfg.distance)
+  }
+
   /** One button-sized step closer. */
   zoomIn(): void {
     this.zoomBy(1.2)

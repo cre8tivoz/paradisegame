@@ -251,7 +251,7 @@ export function buildStation(m: LodgeMaterials): Station {
   // Water cooler in the front corner.
   const cooler = new Piece('station.cooler', group)
   cooler.box(plastic, 4.86, 5.22, 0, 0.98, -0.42, -0.08, 0.02, 3)
-  cooler.box(vinyl, 4.845, 4.87, 0.62, 0.86, -0.38, -0.12, 0.008, 2)
+  cooler.box(plastic, 4.845, 4.87, 0.62, 0.86, -0.38, -0.12, 0.008, 2)
   cooler.box(steel, 4.8, 4.87, 0.6, 0.62, -0.36, -0.14, 0.004, 1)
   for (const [z, c] of [[-0.31, 0x9a2a24], [-0.19, 0x2a4c86]] as const) cooler.box(mat(c, 0.4), 4.82, 4.85, 0.76, 0.8, z - 0.016, z + 0.016, 0.005, 1)
   cooler.bake()

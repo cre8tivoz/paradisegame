@@ -7,6 +7,8 @@ interface Detail {
   readonly facade: boolean
   /** Left out at the moment. */
   left: boolean
+  /** Put away by the story. Nothing here brings it back. */
+  gone: boolean
 }
 
 /** Walls hide anything further off than this. Metres from Miller. */
@@ -23,7 +25,7 @@ export class DetailCulling {
   private readonly details: Detail[] = []
 
   constructor(roots: readonly Object3D[], people: readonly Object3D[] = []) {
-    for (const object of people) this.details.push({ object, box: new Box3().setFromObject(object), facade: false, left: false })
+    for (const object of people) this.details.push({ object, box: new Box3().setFromObject(object), facade: false, left: false, gone: false })
     for (const root of roots) {
       root.updateMatrixWorld(true)
       root.traverse((object) => {
@@ -35,13 +37,26 @@ export class DetailCulling {
         const flight = object.name.startsWith('flight.')
         // Something already hidden belongs to whoever hid it.
         if ((!facade && (fixed || flight)) || !object.visible) return
-        this.details.push({ object, box: new Box3().setFromObject(object), facade, left: false })
+        this.details.push({ object, box: new Box3().setFromObject(object), facade, left: false, gone: false })
       })
     }
   }
 
+  /** Take something out of the scene for good, or put it back. */
+  putAway(object: Object3D, away: boolean): void {
+    const detail = this.details.find((entry) => entry.object === object)
+    if (detail === undefined) {
+      object.visible = !away
+      return
+    }
+    if (detail.gone === away) return
+    detail.gone = away
+    object.visible = !away && !detail.left
+  }
+
   update(miller: Vector3, outdoors: boolean, all: boolean): void {
     for (const detail of this.details) {
+      if (detail.gone) continue
       const { object, box, facade } = detail
       let shown = true
       if (facade) shown = all || outdoors

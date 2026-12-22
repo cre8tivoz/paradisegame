@@ -73,15 +73,14 @@ interface Chapter2Diagnostics {
   markTalked: boolean;
   officeIntroDone: boolean;
   sterlingTalked: boolean;
+  officeKnown: boolean;
+  caseMade: boolean;
+  place: 'street' | 'station' | 'office';
+  indoors: 'bar' | 'lodge' | null;
+  mapOpen: boolean;
   selectedId: string | null;
   interactionState: string;
-  frame: number;
-  player: { x: number; y: number; z: number };
-  dialogue: {
-    active: boolean;
-    graphId: string | null;
-    nodeId: string | null;
-  };
+  dialogue: { active: boolean; graphId: string | null; nodeId: string | null };
 }
 
 interface ThreeGameTestHooks {

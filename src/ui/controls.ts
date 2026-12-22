@@ -6,7 +6,7 @@
  * keyboard focus. The zoom buttons only show on touch screens.
  */
 
-export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk' | 'Get in' | 'Search' | 'Read'
+export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk' | 'Get in' | 'Search' | 'Read' | 'Leave'
 
 /** Something else within reach, offered beside the main action. */
 export interface ReachOption {
@@ -27,7 +27,7 @@ export interface ControlCallbacks {
 /** "Talk" and "Rosie" read as "Talk to Rosie". The verb stays in the button; this is the rest. */
 function phrase(label: ActionLabel, name: string): string {
   if (name === '') return ''
-  if (label === 'Get in') return ''
+  if (label === 'Get in' || label === 'Leave') return ''
   return (label === 'Talk' ? 'to ' : label === 'Look' ? 'at ' : '') + name
 }
 
@@ -153,11 +153,10 @@ export class ActionControls {
     this.zoomControls.hidden = hidden || this.notebookOpen
   }
 
-  /** Chapter 2 has no notebook and no scene 1 HUD controls. */
+  /** Chapter 2 has no notebook. */
   setChapterMode(on: boolean): void {
     this.chapterMode = on
     this.hint.classList.remove('is-done')
-    if (on) this.setReach([])
     this.notebookButton.hidden = this.worldHidden || this.chapterMode
     this.refreshHint()
   }
@@ -174,14 +173,9 @@ export class ActionControls {
   refreshHint(): void {
     const touch = this.isCoarsePointer
     this.hudRoot.classList.toggle('is-touch', touch)
-    // Chapter 2 still walks by clicking only.
-    this.hint.textContent = this.chapterMode
-      ? touch
-        ? 'Tap floor to move · Tap a thing to look · Drag to orbit · Pinch to zoom · Tap the action button'
-        : 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · E act'
-      : touch
-        ? 'Left thumb walks · Drag to look around · Tap a thing to go to it · Pinch to zoom'
-        : 'WASD or click to walk · Shift to run · Drag to look around · Scroll to zoom · E act · N notebook'
+    this.hint.textContent = touch
+      ? 'Left thumb walks · Drag to look around · Tap a thing to go to it · Pinch to zoom'
+      : `WASD or click to walk · Shift to run · Drag to look around · Scroll to zoom · E act${this.chapterMode ? '' : ' · N notebook'}`
   }
 
   private makeZoomButton(

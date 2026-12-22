@@ -1457,11 +1457,10 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
       fadeIsOut: fade?.classList.contains('is-out') ?? false,
       fadeOpacity: style === null ? null : Number(style.opacity),
       titleCards: document.querySelectorAll('.title-card').length,
-      chapter2Canvas: document.querySelectorAll('#chapter2-canvas').length,
     }
   }, SAVE_KEY)
   expect(endingState.fadeIsOut).toBe(true)
-  expect(endingState.chapter2Canvas).toBe(0)
+  expect(endingState.diag.chapter).toBe('scene1')
 
   // Input lock while the ending fade rises: real keys and real mouse clicks do
   // nothing, and no save write or title card appears.
@@ -1479,13 +1478,11 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
       writes: [...(win.__saveWrites ?? [])],
       stored: localStorage.getItem(saveKey),
       diag: JSON.parse(JSON.stringify(win.__THREE_GAME_DIAGNOSTICS__)),
-      chapter2Canvas: document.querySelectorAll('#chapter2-canvas').length,
       titleCards: document.querySelectorAll('.title-card').length,
       fadeIsOut: document.querySelector('.scene-fade')?.classList.contains('is-out') ?? false,
       currentId: g.sceneManager.currentId,
     }
   }, SAVE_KEY)
-  expect(lockedState.chapter2Canvas).toBe(0)
   expect(lockedState.titleCards).toBe(0)
   expect(lockedState.currentId).toBe('scene1')
   expect(lockedState.fadeIsOut).toBe(true)
@@ -1535,14 +1532,7 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(finalFade!.isOut).toBe(true)
 
   // The ending fades into the Chapter 2 opening at St Kilda Police Station.
-  await page.waitForFunction(() => {
-    const win = window as WindowWithExtras & { __CHAPTER2__?: unknown }
-    return (
-      win.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter2' &&
-      win.__CHAPTER2__ !== undefined &&
-      document.querySelector('#chapter2-canvas') !== null
-    )
-  }, null, { timeout: 10_000 })
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter2', null, { timeout: 30_000 })
   await page.waitForFunction(() => {
     const el = document.querySelector('.scene-fade')
     if (!(el instanceof HTMLElement)) return false
@@ -1559,12 +1549,11 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
     openingDone: false,
     recordOpen: false,
     selectedId: null,
-    interactionState: 'idle',
+    interactionState: 'blocked',
     dialogue: { active: true, graphId: 'chapter2.intro', nodeId: 'terminal' },
   })
-  await expect(page.locator('#game-canvas')).toBeHidden()
-  await expect(page.locator('#chapter2-canvas')).toBeVisible()
-  const c2Box = await page.locator('#chapter2-canvas').boundingBox()
+  await expect(page.locator('#game-canvas')).toBeVisible()
+  const c2Box = await page.locator('#game-canvas').boundingBox()
   const viewport = page.viewportSize()
   expect(c2Box).not.toBeNull()
   expect(viewport).not.toBeNull()
@@ -1586,11 +1575,6 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
 
   // The Chapter 2 opening uses the same HUD: the intro can be dismissed and
   // the terminal becomes the first thing to search.
-  await page.evaluate(() => {
-    const g = (window as WindowWithExtras).__GAME__
-    g.chapter2.renderer.render = () => {}
-    g.chapter2.iso.apply = () => {}
-  })
   for (let i = 0; i < 4; i += 1) {
     await pressKey(page, 'Space')
   }
@@ -1734,9 +1718,8 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(d.completedSceneId).toBeNull()
   expect(d.chapter).toBe('scene1')
   expect(d.chapter2).toBeNull()
-  expect(await page.locator('#chapter2-canvas').count()).toBe(0)
   expect(await page.locator('.c2-location').count()).toBe(0)
-  expect(await page.evaluate(() => (window as WindowWithExtras & { __CHAPTER2__?: unknown }).__CHAPTER2__)).toBeUndefined()
+  await expect(page.getByRole('button', { name: 'Start Chapter 2' })).toBeVisible()
   await expect(page.locator('#game-canvas')).toBeVisible()
   expect(d.score).toBe(0)
   expect(d.gateCount).toBe(0)

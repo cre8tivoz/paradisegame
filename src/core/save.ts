@@ -1,10 +1,11 @@
+import { type Chapter2Save, isChapter2Save } from '../chapter2/story.ts'
+
 /**
  * Save data written on a scene boundary.
  *
- * Only what the next boot needs: which scenes are finished, which evidence is
- * filed, and which scene would load if more than one existed. Scene 2 is not
- * built yet, so a completed scene 1 still boots into scene 1's world — the
- * save is the boundary record, not a teleporter.
+ * Which scenes are finished, which evidence is filed, and how far into
+ * Chapter 2 Miller has got. The game always opens on scene 1; the title screen
+ * offers to carry on from here.
  */
 
 export type SceneId = 'scene1'
@@ -14,6 +15,8 @@ export interface SaveData {
   readonly current: SceneId
   readonly completed: readonly SceneId[]
   readonly evidence: readonly string[]
+  /** Left out until something has happened in Chapter 2. */
+  readonly chapter2?: Chapter2Save
 }
 
 const KEY = 'paradise-lodge.save'
@@ -30,7 +33,9 @@ export class Save {
       if (!isSaveData(parsed)) {
         return undefined
       }
-      return parsed
+      // A save from some other build must not lose the scene 1 record with it.
+      const { chapter2, ...scenes } = parsed
+      return isChapter2Save(chapter2) ? { ...scenes, chapter2 } : scenes
     } catch {
       return undefined
     }
@@ -59,6 +64,12 @@ export class Save {
     }
     this.write(data)
     return data
+  }
+
+  /** Progress through Chapter 2. Finishing scene 1 again starts it afresh. */
+  writeChapter2(progress: Chapter2Save): void {
+    const existing = this.read()
+    this.write({ version: VERSION, current: 'scene1', completed: existing?.completed ?? [], evidence: existing?.evidence ?? [], chapter2: progress })
   }
 
   clear(): void {

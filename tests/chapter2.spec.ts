@@ -21,8 +21,11 @@ interface Chapter2State {
   sterlingTalked: boolean
   selectedId: string | null
   interactionState: string
-  frame: number
-  player: { x: number; y: number; z: number }
+  officeKnown: boolean
+  caseMade: boolean
+  place: 'street' | 'station' | 'office'
+  indoors: 'bar' | 'lodge' | null
+  mapOpen: boolean
   dialogue: { active: boolean; graphId: string | null; nodeId: string | null }
 }
 
@@ -37,15 +40,6 @@ interface Diagnostics {
 }
 
 type WindowWithExtras = Window & {
-  __CHAPTER2__?: {
-    project: (x: number, y: number, z: number) => { x: number; y: number }
-    debugState: () => Chapter2State
-    pickEntryAt: (clientX: number, clientY: number) => { id: string } | undefined
-    renderer: { render: () => void }
-    iso: { apply: () => void }
-    tmpBox: any
-    registry: { get: (id: string) => any }
-  }
   __GAME__?: any
   __THREE_GAME_DIAGNOSTICS__?: any
   __THREE_GAME_TEST_HOOKS__?: any
@@ -653,22 +647,7 @@ async function bootChapter2(page: Page): Promise<void> {
   await stopAndPrepare(page)
 
   await page.evaluate(() => (window as WindowWithExtras).__THREE_GAME_TEST_HOOKS__?.startChapter2())
-  await page.waitForFunction(() => {
-    const win = window as WindowWithExtras
-    return (
-      win.__CHAPTER2__ !== undefined &&
-      win.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter2' &&
-      document.querySelector('#chapter2-canvas') !== null
-    )
-  }, null, { timeout: 10_000 })
-
-  // Keep the scene render-free for deterministic manual ticks.
-  await page.evaluate(() => {
-    const c2 = (window as WindowWithExtras).__CHAPTER2__
-    if (!c2) throw new Error('missing chapter 2')
-    c2.renderer.render = () => {}
-    c2.iso.apply = () => {}
-  })
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter2', null, { timeout: 30_000 })
 
   // The ending fade lifts to show the room.
   await page.waitForFunction(() => {
@@ -687,11 +666,11 @@ async function stepUntil(
   return page.evaluate(({ mode, arg, maxSteps }) => {
     const win = window as WindowWithExtras
     const g = win.__GAME__
-    const c2 = win.__CHAPTER2__
-    if (!g || !c2) throw new Error('missing chapter 2')
-    let elapsed = typeof win.__testElapsed === 'number' ? win.__testElapsed : 0
+    if (!g?.chapter2) throw new Error('missing chapter 2')
+    let elapsed = typeof g.__testElapsed === 'number' ? g.__testElapsed : 0
+    const now = (): Chapter2State => win.__THREE_GAME_DIAGNOSTICS__.chapter2
     const done = (): boolean => {
-      const state = c2.debugState()
+      const state = now()
       switch (mode) {
         case 'arrived':
           return state.selectedId === arg && state.interactionState === 'inRange'
@@ -711,8 +690,8 @@ async function stepUntil(
       g.update(0.05, elapsed)
       steps += 1
     }
-    win.__testElapsed = elapsed
-    const state = c2.debugState()
+    g.__testElapsed = elapsed
+    const state = now()
     return {
       ok: steps < maxSteps,
       steps,
@@ -720,52 +699,54 @@ async function stepUntil(
       interactionState: state.interactionState,
       stage: state.stage,
       recordOpen: state.recordOpen,
-      x: state.player.x,
-      z: state.player.z,
+      x: g.player.position.x,
+      z: g.player.position.z,
     }
   }, { mode, arg, maxSteps })
 }
 
+/** Turn the camera to something the way a player would, then really click on it. */
 async function clickChapter2Target(page: Page, id: string) {
   const point = await page.evaluate((id) => {
-    const win = window as WindowWithExtras
-    const c2 = win.__CHAPTER2__
-    if (!c2) return { ok: false as const, reason: 'missing-chapter2' }
-    const entry = c2.registry.get(id)
+    const g = (window as WindowWithExtras).__GAME__
+    if (!g?.chapter2) return { ok: false as const, reason: 'missing-chapter2' }
+    const entry = g.registry.get(id)
     if (!entry) return { ok: false as const, reason: 'missing-entry' }
-    entry.proxy.updateWorldMatrix(true, false)
-    c2.tmpBox.setFromObject(entry.proxy)
-    const wx = (c2.tmpBox.min.x + c2.tmpBox.max.x) / 2
-    const wy = (c2.tmpBox.min.y + c2.tmpBox.max.y) / 2
-    const wz = (c2.tmpBox.min.z + c2.tmpBox.max.z) / 2
-    const p = c2.project(wx, wy, wz)
     const offsets: Array<[number, number]> = [[0, 0]]
-    for (let r = 4; r <= 80; r += 4) {
+    for (let r = 6; r <= 90; r += 6) {
       for (let i = 0; i < 16; i += 1) {
         const angle = (i * Math.PI * 2) / 16
         offsets.push([Math.cos(angle) * r, Math.sin(angle) * r])
       }
     }
-    for (const [ox, oy] of offsets) {
-      const cx = Math.round(p.x + ox)
-      const cy = Math.round(p.y + oy)
-      if (cx < 1 || cy < 1 || cx > window.innerWidth - 1 || cy > window.innerHeight - 1) continue
-      if (c2.pickEntryAt(cx, cy)?.id !== id) continue
-      if (document.elementFromPoint(cx, cy)?.id !== 'chapter2-canvas') continue
-      return { ok: true as const, x: cx, y: cy }
+    entry.proxy.updateWorldMatrix(true, false)
+    const box = g.tmpBox.setFromObject(entry.proxy)
+    const at = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2, z: (box.min.z + box.max.z) / 2 }
+    const bearing = Math.atan2(at.x - g.player.position.x, at.z - g.player.position.z)
+    let elapsed = typeof g.__testElapsed === 'number' ? g.__testElapsed : 0
+    for (const [turn, polar, distance] of [[0.35, 1.2, 4.4], [-0.35, 1.2, 4.4], [0, 1.0, 5.5], [0.8, 1.1, 5.5], [-0.8, 1.1, 5.5], [1.6, 1.1, 5], [-1.6, 1.1, 5], [3.1, 1.1, 5], [0, 0.75, 6.5], [1.6, 0.75, 6.5], [-1.6, 0.75, 6.5]] as const) {
+      g.iso.setView({ azimuth: bearing + Math.PI + turn, polar, distance })
+      elapsed += 0.05
+      g.update(0.05, elapsed)
+      g.__testElapsed = elapsed
+      const p = g.debugProject(at.x, at.y, at.z)
+      for (const [ox, oy] of offsets) {
+        const cx = Math.round(p.x + ox)
+        const cy = Math.round(p.y + oy)
+        if (cx < 1 || cy < 1 || cx > window.innerWidth - 1 || cy > window.innerHeight - 1) continue
+        if (g.pickEntryAt(cx, cy)?.id !== id) continue
+        if (document.elementFromPoint(cx, cy)?.id !== 'game-canvas') continue
+        return { ok: true as const, x: cx, y: cy }
+      }
     }
-    return { ok: false as const, reason: 'no-pixel', screenX: p.x, screenY: p.y }
+    return { ok: false as const, reason: 'no-pixel' }
   }, id)
   expect(point.ok, `click point for ${id}: ${JSON.stringify(point)}`).toBe(true)
   if (!point.ok) throw new Error(`No click point for ${id}`)
 
   await page.mouse.click(point.x, point.y)
   await tick(page, 1)
-  const clicked = await page.evaluate(() => {
-    const c2 = (window as WindowWithExtras).__CHAPTER2__
-    if (!c2) throw new Error('missing chapter 2')
-    return c2.debugState()
-  })
+  const clicked = (await getDiagnostics(page)).chapter2!
   expect(clicked.selectedId, `click selected ${id}`).toBe(id)
   if (clicked.interactionState !== 'inRange') {
     const walk = await stepUntil(page, 'arrived', id)
@@ -773,6 +754,31 @@ async function clickChapter2Target(page: Page, id: string) {
     expect(walk.interactionState, `arrive at ${id}: ${JSON.stringify(walk)}`).toBe('inRange')
     expect(walk.selectedId, `focused after arriving at ${id}: ${JSON.stringify(walk)}`).toBe(id)
   }
+}
+
+async function readSave(page: Page): Promise<any> {
+  return JSON.parse((await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)) ?? 'null')
+}
+
+/** Hold W until Moretti speaks up. Miller arrives facing the door. */
+async function walkIn(page: Page, graphId: string): Promise<void> {
+  await page.keyboard.down('w')
+  for (let i = 0; i < 40 && !(await getDiagnostics(page)).chapter2!.dialogue.active; i += 1) await tick(page, 4)
+  await page.keyboard.up('w')
+  await tick(page, 1)
+  expect((await getDiagnostics(page)).chapter2?.dialogue.graphId).toBe(graphId)
+}
+
+/** Wait for the black to lift after a drive. */
+async function arrive(page: Page, phase: Chapter2State['phase']): Promise<void> {
+  await page.waitForFunction((phase) => {
+    const state = (window as WindowWithExtras).__GAME__?.chapter2?.debugState()
+    if (state?.phase !== phase || state.transitioning) return false
+    const fade = document.querySelector('.c2-fade')
+    if (!(fade instanceof HTMLElement)) return false
+    return !fade.classList.contains('is-out') && Number(getComputedStyle(fade).opacity) < 0.05
+  }, phase, { timeout: 15_000 })
+  await tick(page, 1)
 }
 
 async function expectDialogue(
@@ -794,7 +800,7 @@ async function expectDialogue(
 }
 
 test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Bar, the Paradise Lodge and Sterling & Co.', async ({ page, isMobile }) => {
-  test.setTimeout(200_000)
+  test.setTimeout(400_000)
 
   const errors: string[] = []
   page.on('pageerror', (err) => {
@@ -828,10 +834,10 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     openingDone: false,
     recordOpen: false,
     selectedId: null,
-    interactionState: 'idle',
+    interactionState: 'blocked',
   })
-  await expect(page.locator('#game-canvas')).toBeHidden()
-  await expect(page.locator('#chapter2-canvas')).toBeVisible()
+  await expect(page.locator('#game-canvas')).toBeVisible()
+  await expect(page.locator('.c2-goal')).toHaveText('Search the terminal for Crystal')
   await expect(page.locator('.c2-location')).toBeVisible()
   await expect(page.locator('.c2-location')).toContainText('St Kilda Police Station')
   await expect(page.locator('.c2-location')).toContainText('26 February 1994')
@@ -859,7 +865,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await expect(page.locator('#action-button')).toBeHidden()
 
   // Moretti before the search: just one line, then back to play.
-  await clickChapter2Target(page, 'ps.moretti')
+  await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
   await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
   await expect(page.locator('#action-button')).toBeVisible()
@@ -875,7 +881,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await pressKey(page, 'Space')
   d = await getDiagnostics(page)
   expect(d.chapter2).toMatchObject({
-    selectedId: 'ps.moretti',
+    selectedId: 'moretti',
     interactionState: 'inRange',
     stage: 0,
     dialogue: { active: false, graphId: null, nodeId: null },
@@ -1018,7 +1024,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   }
 
   // Moretti after the record: everything will be on Miller's desk by morning.
-  await clickChapter2Target(page, 'ps.moretti')
+  await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
   await expect(page.locator('#action-button')).toBeVisible()
   await expect(page.locator('#action-button')).toHaveText('Talk')
@@ -1049,15 +1055,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   expect((await getDiagnostics(page)).chapter2?.phase).toBe('opening')
 
   // The fade swaps the squad room to the next morning, 27 February 1994.
-  await page.waitForFunction(() => {
-    const win = window as WindowWithExtras
-    const state = win.__CHAPTER2__?.debugState()
-    if (state?.phase !== 'morning') return false
-    const fade = document.querySelector('.c2-fade')
-    if (!(fade instanceof HTMLElement)) return false
-    return !fade.classList.contains('is-out') && Number(getComputedStyle(fade).opacity) < 0.05
-  }, null, { timeout: 5_000 })
-  await tick(page, 1)
+  await arrive(page, 'morning')
   d = await getDiagnostics(page)
   expect(d.chapter2).toMatchObject({
     phase: 'morning',
@@ -1071,7 +1069,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     complaintRead: false,
     leadDone: false,
     selectedId: null,
-    interactionState: 'idle',
+    interactionState: 'blocked',
     dialogue: { active: true, graphId: 'chapter2.morning.intro', nodeId: 'printer' },
   })
   await expect(page.locator('.c2-fade')).not.toHaveClass(/is-out/)
@@ -1104,7 +1102,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await expect(page.locator('#action-button')).toBeHidden()
 
   // Moretti before the complaint is read: the complaint is on the desk.
-  await clickChapter2Target(page, 'ps.moretti')
+  await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
   await expect(page.locator('#action-button')).toBeVisible()
   await expect(page.locator('#action-button')).toHaveText('Talk')
@@ -1123,7 +1121,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     morningIntroDone: true,
     complaintRead: false,
     leadDone: false,
-    selectedId: 'ps.moretti',
+    selectedId: 'moretti',
     interactionState: 'inRange',
     dialogue: { active: false, graphId: null, nodeId: null },
   })
@@ -1206,7 +1204,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await expect(page.locator('#look-line')).toHaveText(COMPLAINT_LOOK_READ)
 
   // Moretti after the complaint: Mahoney's Bar, and the M in the diary.
-  await clickChapter2Target(page, 'ps.moretti')
+  await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
   await expect(page.locator('#action-button')).toBeVisible()
   await expect(page.locator('#action-button')).toHaveText('Talk')
@@ -1221,7 +1219,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     phase: 'morning',
     complaintRead: true,
     leadDone: true,
-    selectedId: 'ps.moretti',
+    selectedId: 'moretti',
     interactionState: 'inRange',
     dialogue: { active: false, graphId: null, nodeId: null },
   })
@@ -1275,7 +1273,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   }
 
   // After the lead Moretti is ready to go. His wrap line takes them to Mahoney's.
-  await clickChapter2Target(page, 'ps.moretti')
+  await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(MORETTI_LOOK)
   await expect(page.locator('#action-button')).toHaveText('Talk')
   await pressKey(page, 'e')
@@ -1303,16 +1301,13 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await pressKey(page, 'e')
   expect((await getDiagnostics(page)).chapter2?.phase).toBe('morning')
 
-  // The fade swaps the squad room for Mahoney's Bar, Fitzroy Street.
-  await page.waitForFunction(() => {
-    const win = window as WindowWithExtras
-    const state = win.__CHAPTER2__?.debugState()
-    if (state?.phase !== 'bar') return false
-    const fade = document.querySelector('.c2-fade')
-    if (!(fade instanceof HTMLElement)) return false
-    return !fade.classList.contains('is-out') && Number(getComputedStyle(fade).opacity) < 0.05
-  }, null, { timeout: 5_000 })
-  await tick(page, 1)
+  // The fade swaps the squad room for Fitzroy Street, outside Mahoney's Bar.
+  // They pull up outside. Nothing starts until Miller walks in himself.
+  await arrive(page, 'bar')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({ place: 'street', indoors: null, interactionState: 'idle', dialogue: { active: false } })
+  await expect(page.locator('.c2-goal')).toHaveText("Go into Mahoney's Bar")
+  await walkIn(page, 'chapter2.bar.intro')
   d = await getDiagnostics(page)
   expect(d.chapter2).toMatchObject({
     phase: 'bar',
@@ -1321,7 +1316,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     barIntroDone: false,
     barmanTalked: false,
     selectedId: null,
-    interactionState: 'idle',
+    interactionState: 'blocked',
     dialogue: { active: true, graphId: 'chapter2.bar.intro', nodeId: 'door' },
   })
   await expect(page.locator('.c2-fade')).not.toHaveClass(/is-out/)
@@ -1361,7 +1356,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await expect(page.locator('#look-line')).toHaveText(BAR_BOOTH_LOOK_BEFORE)
 
   // Moretti in the bar: he waits by the door until the barman has talked.
-  await clickChapter2Target(page, 'mb.moretti')
+  await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(BAR_MORETTI_LOOK)
   await expect(page.locator('#action-button')).toBeVisible()
   await expect(page.locator('#action-button')).toHaveText('Talk')
@@ -1379,7 +1374,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     phase: 'bar',
     barIntroDone: true,
     barmanTalked: false,
-    selectedId: 'mb.moretti',
+    selectedId: 'moretti',
     interactionState: 'inRange',
     dialogue: { active: false, graphId: null, nodeId: null },
   })
@@ -1459,7 +1454,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   }
 
   // Moretti has the next stop now: the Paradise Lodge.
-  await clickChapter2Target(page, 'mb.moretti')
+  await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(BAR_MORETTI_LOOK)
   await expect(page.locator('#action-button')).toHaveText('Talk')
   await pressKey(page, 'e')
@@ -1487,16 +1482,12 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await pressKey(page, 'e')
   expect((await getDiagnostics(page)).chapter2?.phase).toBe('bar')
 
-  // The fade swaps Mahoney's Bar for the Paradise Lodge.
-  await page.waitForFunction(() => {
-    const win = window as WindowWithExtras
-    const state = win.__CHAPTER2__?.debugState()
-    if (state?.phase !== 'lodge') return false
-    const fade = document.querySelector('.c2-fade')
-    if (!(fade instanceof HTMLElement)) return false
-    return !fade.classList.contains('is-out') && Number(getComputedStyle(fade).opacity) < 0.05
-  }, null, { timeout: 5_000 })
-  await tick(page, 1)
+  // The fade moves them up the road, to the lodge steps.
+  await arrive(page, 'lodge')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({ place: 'street', indoors: null, interactionState: 'idle', dialogue: { active: false } })
+  await expect(page.locator('.c2-goal')).toHaveText('Go to the Paradise Lodge')
+  await walkIn(page, 'chapter2.lodge.intro')
   d = await getDiagnostics(page)
   expect(d.chapter2).toMatchObject({
     phase: 'lodge',
@@ -1506,7 +1497,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     rosieTalked: false,
     markTalked: false,
     selectedId: null,
-    interactionState: 'idle',
+    interactionState: 'blocked',
     dialogue: { active: true, graphId: 'chapter2.lodge.intro', nodeId: 'door' },
   })
   await expect(page.locator('.c2-fade')).not.toHaveClass(/is-out/)
@@ -1558,7 +1549,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await expect(page.locator('#look-line')).toHaveText(LODGE_CASE_LOOK)
 
   // Moretti in the lodge: he waits by the door until Mark has talked.
-  await clickChapter2Target(page, 'pl.moretti')
+  await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(LODGE_MORETTI_LOOK)
   await expect(page.locator('#action-button')).toBeVisible()
   await expect(page.locator('#action-button')).toHaveText('Talk')
@@ -1575,14 +1566,14 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   expect(d.chapter2).toMatchObject({
     phase: 'lodge',
     lodgeIntroDone: true,
-    selectedId: 'pl.moretti',
+    selectedId: 'moretti',
     interactionState: 'inRange',
     dialogue: { active: false, graphId: null, nodeId: null },
   })
   await expect(page.locator('#action-button')).toHaveText('Talk')
 
   // Rosie at reception: Mark, Crystal, and Mr Sterling on the side stairs.
-  await clickChapter2Target(page, 'pl.rosie')
+  await clickChapter2Target(page, 'rosie')
   await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
   await expect(page.locator('#look-line')).toHaveText(LODGE_ROSIE_LOOK)
   await expect(page.locator('#action-button')).toBeVisible()
@@ -1602,7 +1593,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     lodgeIntroDone: true,
     rosieTalked: true,
     markTalked: false,
-    selectedId: 'pl.rosie',
+    selectedId: 'rosie',
     interactionState: 'inRange',
     dialogue: { active: false, graphId: null, nodeId: null },
   })
@@ -1625,7 +1616,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     phase: 'lodge',
     rosieTalked: true,
     markTalked: false,
-    selectedId: 'pl.rosie',
+    selectedId: 'rosie',
     interactionState: 'inRange',
     dialogue: { active: false, graphId: null, nodeId: null },
   })
@@ -1712,7 +1703,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   }
 
   // Moretti has the new name now: Sterling. His wrap takes them to his office.
-  await clickChapter2Target(page, 'pl.moretti')
+  await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(LODGE_MORETTI_LOOK)
   await expect(page.locator('#action-button')).toHaveText('Talk')
   await pressKey(page, 'e')
@@ -1739,15 +1730,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   expect((await getDiagnostics(page)).chapter2?.phase).toBe('lodge')
 
   // The fade swaps the Paradise Lodge for Sterling & Co. on Acland Street.
-  await page.waitForFunction(() => {
-    const win = window as WindowWithExtras
-    const state = win.__CHAPTER2__?.debugState()
-    if (state?.phase !== 'office') return false
-    const fade = document.querySelector('.c2-fade')
-    if (!(fade instanceof HTMLElement)) return false
-    return !fade.classList.contains('is-out') && Number(getComputedStyle(fade).opacity) < 0.05
-  }, null, { timeout: 5_000 })
-  await tick(page, 1)
+  await arrive(page, 'office')
   d = await getDiagnostics(page)
   expect(d.chapter2).toMatchObject({
     phase: 'office',
@@ -1759,7 +1742,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     officeIntroDone: false,
     sterlingTalked: false,
     selectedId: null,
-    interactionState: 'idle',
+    interactionState: 'blocked',
     dialogue: { active: true, graphId: 'chapter2.office.intro', nodeId: 'door' },
   })
   await expect(page.locator('.c2-fade')).not.toHaveClass(/is-out/)
@@ -1816,7 +1799,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   }
 
   // Moretti in the office: he waits by the door until Sterling has talked.
-  await clickChapter2Target(page, 'so.moretti')
+  await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(OFFICE_MORETTI_LOOK)
   await expect(page.locator('#action-button')).toBeVisible()
   await expect(page.locator('#action-button')).toHaveText('Talk')
@@ -1833,7 +1816,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   expect(d.chapter2).toMatchObject({
     phase: 'office',
     officeIntroDone: true,
-    selectedId: 'so.moretti',
+    selectedId: 'moretti',
     interactionState: 'inRange',
     dialogue: { active: false, graphId: null, nodeId: null },
   })
@@ -1888,7 +1871,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await expect(page.locator('#action-button')).toHaveText('Talk')
 
   // Moretti has the next stop now: the bank on Fitzroy Street.
-  await clickChapter2Target(page, 'so.moretti')
+  await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(OFFICE_MORETTI_LOOK)
   await expect(page.locator('#action-button')).toHaveText('Talk')
   await pressKey(page, 'e')
@@ -1902,7 +1885,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     transitioning: false,
     officeIntroDone: true,
     sterlingTalked: true,
-    selectedId: 'so.moretti',
+    selectedId: 'moretti',
     interactionState: 'inRange',
     dialogue: { active: false, graphId: null, nodeId: null },
   })
@@ -1942,11 +1925,162 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     await expect(page.locator('#action-button')).toHaveText('Look')
   }
 
-  // Chapter 2 does not touch the Scene 1 save, and both scenes stay stable.
-  expect(await page.evaluate((key) => localStorage.getItem(key), SAVE_KEY)).toBe(savedAtStart)
+  // Chapter 2 keeps its place in the save, and leaves the Scene 1 record alone.
+  const { chapter2: progress, ...scenes } = await readSave(page)
+  expect(scenes).toEqual(JSON.parse(savedAtStart!))
+  expect(progress).toMatchObject({ place: 'office', progress: { phase: 'office', sterlingTalked: true, caseMade: true } })
   d = await getDiagnostics(page)
   expect(d.chapter).toBe('chapter2')
   expect(d.complete).toBe(true)
   expect(d.completedSceneId).toBe('scene1')
   expect(errors).toEqual([])
+})
+
+// === Going about freely ===
+
+const DAY = {
+  phase: 'bar', stage: 2, introDone: true, openingDone: true, morningIntroDone: true, complaintRead: true, leadDone: true,
+  barIntroDone: false, barmanTalked: false, lodgeIntroDone: false, rosieTalked: false, markTalked: false,
+  officeKnown: false, officeIntroDone: false, sterlingTalked: false, caseMade: false,
+}
+
+/** Load the game with Chapter 2 part done, and carry on from the title. */
+async function resume(page: Page, place: string, progress: Partial<Record<keyof typeof DAY, unknown>>): Promise<void> {
+  const save = { version: 1, current: 'scene1', completed: ['scene1'], evidence: [], chapter2: { place, progress: { ...DAY, ...progress } } }
+  await page.addInitScript(([key, value]) => {
+    if (localStorage.getItem(key!) === null) localStorage.setItem(key!, value!)
+  }, [SAVE_KEY, JSON.stringify(save)])
+  await page.goto('/')
+  await carryOn(page)
+}
+
+async function carryOn(page: Page): Promise<void> {
+  await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
+  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 2)
+  await stopAndPrepare(page)
+  await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 20_000 })
+  await page.getByRole('button', { name: 'Continue Chapter 2' }).click()
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter2', null, { timeout: 30_000 })
+  await expect(page.locator('.chapter-picker')).toHaveCount(0)
+  await expect(page.locator('.scene-fade')).not.toHaveClass(/is-out/, { timeout: 15_000 })
+}
+
+/** Walk to a point on this level, then report where he ended up. */
+async function walkTo(page: Page, x: number, z: number): Promise<{ x: number; y: number; z: number }> {
+  return page.evaluate(({ x, z }) => {
+    const g = (window as WindowWithExtras).__GAME__
+    const to = g.player.position.clone()
+    to.x = x
+    to.z = z
+    g.routeQueue = g.buildRoute(to)
+    const first = g.routeQueue.shift()
+    g.player.moveTo(first.x, first.z)
+    g.interactionState = 'walking'
+    let elapsed = g.__testElapsed
+    for (let i = 0; i < 1200 && g.interactionState === 'walking'; i += 1) g.update(0.05, (elapsed += 0.05))
+    g.__testElapsed = elapsed
+    const p = g.player.position
+    return { x: p.x, y: p.y, z: p.z }
+  }, { x, z })
+}
+
+test('Chapter 2: Miller can walk Fitzroy Street in any order, and people answer for it', async ({ page, isMobile }) => {
+  test.setTimeout(240_000)
+  await resume(page, 'street', {})
+  await expect(page.locator('.c2-location')).toContainText('Fitzroy Street')
+  await expect(page.locator('#notebook-button')).toBeHidden()
+  if (isMobile) await expect(page.locator('.move-zone')).toBeVisible()
+
+  // Yesterday's tape and constables have gone from the steps.
+  expect(await page.evaluate(() => {
+    const { props } = (window as WindowWithExtras).__GAME__.lodge
+    return [props.tape.visible, props.uniforms.visible]
+  })).toEqual([false, false])
+
+  // Past Mahoney's and up the road to the lodge, before anyone has sent him.
+  const steps = await walkTo(page, 0, -3.3)
+  expect(Math.hypot(steps.x, steps.z + 3.3)).toBeLessThan(0.3)
+  const hall = await walkTo(page, 0, 1.6)
+  expect(hall.y).toBeCloseTo(0, 1)
+  let d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({ indoors: 'lodge', lodgeIntroDone: false, dialogue: { active: false } })
+  await expect(page.locator('.c2-location')).toContainText('Paradise Lodge')
+  await clickChapter2Target(page, 'rosie')
+  await pressKey(page, 'e')
+  await expectDialogue(page, 'chapter2.lodge.rosie.early', 'line', 'Rosie', "Crystal's room's still taped off, Detective. Nothing's changed since yesterday.")
+  await pressKey(page, 'Space')
+  expect((await getDiagnostics(page)).chapter2?.rosieTalked).toBe(false)
+
+  // Mark is not here yet.
+  expect(await page.evaluate(() => {
+    const g = (window as WindowWithExtras).__GAME__
+    return g.registry.activeProxies(0).some((proxy: any) => proxy.userData.interactableId === 'pl.mark')
+  })).toBe(false)
+
+  // Moretti followed him in, and says where they should be.
+  await tick(page, 120)
+  d = await getDiagnostics(page)
+  await clickChapter2Target(page, 'moretti')
+  await pressKey(page, 'e')
+  await expectDialogue(page, 'chapter2.moretti.barFirst', 'line', 'Moretti', "Mahoney's first, Detective. The barman might know who she was meeting.")
+  await pressKey(page, 'Space')
+
+  // Room 1A is sealed: he can walk right up to the tape and no further.
+  const sealed = await page.evaluate(() => {
+    const g = (window as WindowWithExtras).__GAME__
+    g.player.spawn(1.0, 3.45, 4.12, Math.PI / 2)
+    g.player.moveTo(3, 4.12)
+    let elapsed = g.__testElapsed
+    for (let i = 0; i < 60; i += 1) g.update(0.05, (elapsed += 0.05))
+    g.__testElapsed = elapsed
+    return { x: g.player.position.x, y: g.player.position.y }
+  })
+  expect(sealed.y).toBeCloseTo(3.45, 1)
+  expect(sealed.x).toBeLessThan(1.6)
+})
+
+test('Chapter 2: driving between places, and carrying on after closing the game', async ({ page }) => {
+  test.setTimeout(240_000)
+  await resume(page, 'street', { phase: 'lodge', barIntroDone: true, barmanTalked: true, lodgeIntroDone: true, rosieTalked: true })
+  await expect(page.locator('.c2-goal')).toHaveText('Go to the Paradise Lodge')
+
+  // The Commodore only goes where the case has got to.
+  await clickChapter2Target(page, 'lodge.commodore')
+  await expect(page.locator('#action-button')).toHaveText('Get in')
+  await pressKey(page, 'e')
+  await expect(page.locator('.c2-map')).toBeVisible()
+  await expect(page.locator('.c2-trip')).toHaveCount(1)
+  await expect(page.locator('#action-button')).toBeHidden()
+  await pressKey(page, 'Escape')
+  await expect(page.locator('.c2-map')).toBeHidden()
+  await expect(page.locator('#action-button')).toHaveText('Get in')
+  await pressKey(page, 'e')
+  await page.getByRole('button', { name: 'St Kilda Police Station' }).click()
+  await arrive(page, 'lodge')
+  let d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({ place: 'station', dialogue: { active: false } })
+  await expect(page.locator('.c2-goal')).toHaveText('Drive to Fitzroy Street')
+  await clickChapter2Target(page, 'moretti')
+  await pressKey(page, 'e')
+  expect((await getDiagnostics(page)).chapter2?.dialogue.graphId).toBe('chapter2.moretti.lodgeNext')
+  await pressKey(page, 'Space')
+
+  // Close the game here and open it again.
+  expect((await readSave(page)).chapter2).toMatchObject({ place: 'station', progress: { rosieTalked: true, markTalked: false } })
+  await page.reload()
+  await carryOn(page)
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({ place: 'station', phase: 'lodge', rosieTalked: true, markTalked: false, dialogue: { active: false } })
+
+  // Out of the door and back to the street, where Mark is still waiting.
+  await clickChapter2Target(page, 'ps.door')
+  await expect(page.locator('#action-button')).toHaveText('Leave')
+  await pressKey(page, 'e')
+  await page.getByRole('button', { name: 'Fitzroy Street' }).click()
+  await arrive(page, 'lodge')
+  expect((await getDiagnostics(page)).chapter2).toMatchObject({ place: 'street', indoors: null })
+  await walkTo(page, 0, 1.6)
+  await clickChapter2Target(page, 'pl.mark')
+  await pressKey(page, 'e')
+  expect((await getDiagnostics(page)).chapter2?.dialogue.graphId).toBe('chapter2.lodge.mark.talk')
 })
