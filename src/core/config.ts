@@ -17,6 +17,8 @@ export const PLAYER = {
    * and designed to be lost, so run never has to be balanced against AI.
    */
   runSpeed: 4.6,
+  /** Rooms are a few strides across, so indoors a run is only a hurry. */
+  runIndoors: 3.3,
 
   /** Exponential approach rate toward target velocity. Higher is snappier. */
   groundResponse: 14,

@@ -1,6 +1,9 @@
-import { Box3, Group, Object3D } from 'three'
-import { EXTERIOR, INTERIOR } from '../materials/palette.ts'
+import { Box3, DoubleSide, Group, Object3D } from 'three'
+import { weatheredTimber } from '../materials/painted.ts'
+import { EXTERIOR } from '../materials/palette.ts'
+import { column, corrugated, laceMaterials, laceStrip } from './chapter1/outdoors.ts'
 import type { WalkableRegion } from './collision.ts'
+import { Piece, surface } from './detail.ts'
 import { aabb, mat, raked, slab, tagStorey, walk } from './kit.ts'
 import { VERANDAH_DECK, VERANDAH_DOOR } from './layout.ts'
 
@@ -111,17 +114,25 @@ export function buildVerandah(): Verandah {
   const solids: Box3[] = []
   const floors: WalkableRegion[] = []
 
-  const timber = mat(INTERIOR.timberDark, 0.82)
-  const boards = mat(EXTERIOR.renderStain, 0.9)
+  const timber = surface('timber-dark', 1.1, { roughness: 0.7, relief: 0.6 })
+  timber.color.setRGB(2.1, 1.8, 1.55)
+  const boards = weatheredTimber()
+  const cream = mat(0xd9cdb4, 0.8)
   const iron = mat(EXTERIOR.ironLace, 0.55, 0.4)
   const corrugate = mat(EXTERIOR.corrugate, 0.62, 0.35)
+  corrugate.side = DoubleSide
 
   // === Deck ===
 
   // First-floor structure: hidden while Miller is on the ground storey so it
   // does not cover the rooms below, shown when he is upstairs.
-  tagStorey(slab(group, boards, INNER, OUTER, DECK - 0.12, DECK, SIDE_Z0, SIDE_Z1), 1)
-  tagStorey(slab(group, boards, RETURN_X0, INNER, DECK - 0.12, DECK, RETURN_Z0, RETURN_Z1), 1)
+  // Hardwood boards run out from the wall, over a solid soffit.
+  tagStorey(slab(group, cream, INNER, OUTER, DECK - 0.12, DECK - 0.03, SIDE_Z0, SIDE_Z1), 1)
+  tagStorey(slab(group, cream, RETURN_X0, INNER, DECK - 0.12, DECK - 0.03, RETURN_Z0, RETURN_Z1), 1)
+  const decking = new Piece('verandah.boards', group)
+  for (let z = SIDE_Z0; z < SIDE_Z1 - 0.02; z += 0.14) decking.box(boards, INNER, OUTER + 0.03, DECK - 0.03, DECK + 0.004, z + 0.004, Math.min(SIDE_Z1, z + 0.136), 0)
+  for (let x = RETURN_X0; x < INNER - 0.02; x += 0.14) decking.box(boards, x + 0.004, Math.min(INNER, x + 0.136), DECK - 0.03, DECK + 0.004, RETURN_Z0 - 0.03, RETURN_Z1, 0)
+  decking.bake({ storey: 1 })
   walk(floors, 'verandah', INNER, OUTER, SIDE_Z0, SIDE_Z1, DECK)
   walk(floors, 'verandah', RETURN_X0, INNER, RETURN_Z0, RETURN_Z1, DECK)
 
@@ -140,8 +151,8 @@ export function buildVerandah(): Verandah {
   // One run of posts carries the roof and, below the deck, the deck itself.
 
   const postAt = (x: number, z: number): void => {
-    tagStorey(slab(group, timber, x - 0.07, x + 0.07, DECK, EAVE, z - 0.07, z + 0.07), 1)
-    tagStorey(slab(group, timber, x - 0.08, x + 0.08, YARD, DECK - 0.12, z - 0.08, z + 0.08), 1)
+    column(group, iron, x, z, DECK, EAVE, 1)
+    column(group, iron, x, z, YARD, DECK - 0.12, 1)
     solids.push(aabb(x - 0.09, x + 0.09, YARD, EAVE, z - 0.09, z + 0.09))
   }
 
@@ -162,7 +173,7 @@ export function buildVerandah(): Verandah {
 
   // === Iron lace ===
   /*
-   * Balustrade and frieze. Both are boxes standing in for cast lace, and both
+   * Balustrade and frieze, cut out of a drawn pattern. Both
    * cast shadow, which is the point of them: at 21 degrees the sun rakes
    * through here and lays the pattern out across the deck.
    *
@@ -174,6 +185,7 @@ export function buildVerandah(): Verandah {
   lace.name = 'lace'
   group.add(lace)
 
+  const cast = laceMaterials(EXTERIOR.ironLace)
   const balustrade = (
     x0: number,
     x1: number,
@@ -181,17 +193,16 @@ export function buildVerandah(): Verandah {
     z1: number,
     alongZ: boolean,
   ): void => {
-    tagStorey(slab(lace, iron, x0, x1, DECK + RAIL - 0.06, DECK + RAIL, z0, z1), 1)
-    tagStorey(slab(lace, iron, x0, x1, DECK + 0.08, DECK + 0.14, z0, z1), 1)
-    const from = alongZ ? z0 : x0
-    const to = alongZ ? z1 : x1
-    for (let at = from + 0.09; at < to - 0.05; at += 0.13) {
-      if (alongZ) {
-        tagStorey(slab(lace, iron, x0 + 0.01, x1 - 0.01, DECK + 0.14, DECK + RAIL - 0.06, at, at + 0.035), 1)
-      } else {
-        tagStorey(slab(lace, iron, at, at + 0.035, DECK + 0.14, DECK + RAIL - 0.06, z0 + 0.01, z1 - 0.01), 1)
-      }
-    }
+    const p = new Piece('lace.panel', lace)
+    const mx = (x0 + x1) / 2
+    const mz = (z0 + z1) / 2
+    const a = alongZ ? ([mx, DECK + 0.1, z0] as const) : ([x0, DECK + 0.1, mz] as const)
+    const b = alongZ ? ([mx, DECK + 0.1, z1] as const) : ([x1, DECK + 0.1, mz] as const)
+    laceStrip(p, cast.panel, a, b, RAIL - 0.14, 0.42)
+    const up = (at: readonly [number, number, number], y: number): readonly [number, number, number] => [at[0], y, at[2]]
+    p.rod(iron, up(a, DECK + 0.09), up(b, DECK + 0.09), 0.018)
+    p.box(timber, x0 - 0.012, x1 + 0.012, DECK + RAIL - 0.05, DECK + RAIL, z0 - 0.012, z1 + 0.012, 0.014, 3)
+    p.bake({ storey: 1 })
     solids.push(aabb(x0 - 0.02, x1 + 0.02, DECK, DECK + RAIL, z0 - 0.02, z1 + 0.02))
   }
 
@@ -205,10 +216,14 @@ export function buildVerandah(): Verandah {
 
   // Frieze under the eave, between the posts. Shallow, and tight up under the
   // roof: it hangs into the sun's path and every centimetre of it costs beam.
-  for (const z of sidePosts) {
-    tagStorey(slab(lace, iron, OUTER - 0.16, OUTER - 0.08, EAVE - 0.22, EAVE - 0.02, z + 0.08, z + 2.2), 1)
+  const frieze = (a: readonly [number, number, number], b: readonly [number, number, number]): void => {
+    const p = new Piece('lace.frieze', lace)
+    laceStrip(p, cast.frieze, a, b, 0.2, 0.4)
+    p.rod(iron, [a[0], a[1] + 0.2, a[2]], [b[0], b[1] + 0.2, b[2]], 0.016)
+    p.bake({ storey: 1 })
   }
-  tagStorey(slab(lace, iron, RETURN_X0, OUTER - 0.16, EAVE - 0.22, EAVE - 0.02, RETURN_Z0 + 0.08, RETURN_Z0 + 0.16), 1)
+  frieze([OUTER - 0.12, EAVE - 0.22, SIDE_Z0], [OUTER - 0.12, EAVE - 0.22, SIDE_Z1])
+  frieze([RETURN_X0, EAVE - 0.22, RETURN_Z0 + 0.12], [OUTER - 0.12, EAVE - 0.22, RETURN_Z0 + 0.12])
 
   // === Roof ===
   /*
@@ -229,15 +244,21 @@ export function buildVerandah(): Verandah {
   const roof = new Group()
   roof.name = 'verandahRoof'
   group.add(roof)
-  const sideRoof = raked(roof, corrugate, OUTER - INNER + 0.5, 0.14, SIDE_Z1 - SIDE_Z0 + 0.3)
-  sideRoof.position.set((INNER + OUTER) / 2, ROOF - FALL / 2, (SIDE_Z0 + SIDE_Z1) / 2)
+  // Iron sheets on a boarded ceiling. The boards are what casts.
+  const lid = (width: number, length: number, name: string): Object3D => {
+    const p = new Piece(name, roof)
+    p.box(cream, -width / 2, width / 2, -0.07, -0.02, -length / 2, length / 2, 0)
+    p.add(corrugate, name === 'side-roof' ? corrugated(length, width).rotateY(Math.PI / 2) : corrugated(width, length))
+    p.bake({ storey: 1 })
+    return p.group
+  }
+  const sideRoof = lid(OUTER - INNER + 0.5, SIDE_Z1 - SIDE_Z0 + 0.3, 'side-roof')
+  sideRoof.position.set((INNER + OUTER) / 2, ROOF - FALL / 2 + 0.05, (SIDE_Z0 + SIDE_Z1) / 2)
   sideRoof.rotation.z = -Math.atan2(FALL, OUTER - INNER)
-  tagStorey(sideRoof, 1)
 
-  const returnRoof = raked(roof, corrugate, OUTER - RETURN_X0, 0.14, RETURN_Z1 - RETURN_Z0 + 0.3)
-  returnRoof.position.set((RETURN_X0 + OUTER) / 2, ROOF - FALL / 2 - 0.02, (RETURN_Z0 + RETURN_Z1) / 2)
+  const returnRoof = lid(OUTER - RETURN_X0, RETURN_Z1 - RETURN_Z0 + 0.3, 'return-roof')
+  returnRoof.position.set((RETURN_X0 + OUTER) / 2, ROOF - FALL / 2 + 0.03, (RETURN_Z0 + RETURN_Z1) / 2)
   returnRoof.rotation.x = -Math.atan2(FALL, RETURN_Z1 - RETURN_Z0)
-  tagStorey(returnRoof, 1)
 
   // === External stairs ===
   // Untagged, like the main stair: the external flight stays visible on the
@@ -247,15 +268,22 @@ export function buildVerandah(): Verandah {
   stairs.name = 'stairs'
   group.add(stairs)
 
+  let flight = new Piece('stairs.treads', stairs)
   for (let n = 1; n <= TREADS; n += 1) {
+    if (n % 3 === 0) {
+      flight.bake()
+      flight = new Piece('stairs.treads', stairs)
+    }
     const top = DECK - n * RISE
     const x0 = STAIR_X0 + (n - 1) * GOING
     const x1 = x0 + GOING
-    slab(stairs, timber, x0, x1, top - 0.06, top, STAIR_Z0, STAIR_Z1)
+    for (let i = 0; i < 2; i += 1) flight.box(boards, x0 - 0.015 + (i * (GOING + 0.02)) / 2, x0 - 0.019 + ((i + 1) * (GOING + 0.02)) / 2, top - 0.045, top, STAIR_Z0, STAIR_Z1, 0.008)
     // Riser, so the flight is not a run of floating boards.
-    slab(stairs, timber, x0, x0 + 0.04, top - RISE, top - 0.06, STAIR_Z0, STAIR_Z1)
+    flight.box(timber, x0, x0 + 0.03, top - RISE, top - 0.045, STAIR_Z0 + 0.06, STAIR_Z1 - 0.06, 0)
     walk(floors, 'verandah', x0, x1, STAIR_Z0, STAIR_Z1, top)
   }
+
+  flight.bake()
 
   // Stringers and handrails down the open sides. Raked along X, so rotation
   // is about Z. The tall solids under the rails keep Miller on the flight.
@@ -271,9 +299,13 @@ export function buildVerandah(): Verandah {
     stringer.position.set(midX, midY - 0.2, z)
     stringer.rotation.z = -rake
 
-    const rail = raked(stairs, iron, rakeLength, 0.06, 0.06)
-    rail.position.set(midX, midY + 0.94, z)
-    rail.rotation.z = -rake
+    const rail = new Piece('stairs.rail', stairs)
+    const at = (t: number, lift: number): readonly [number, number, number] => [midX - run / 2 + run * t, midY + drop / 2 - drop * t + lift, z]
+    rail.rod(timber, at(0, 0.94), at(1, 0.94), 0.034)
+    rail.rod(iron, at(0, 0.12), at(1, 0.12), 0.012)
+    for (let i = 0; i <= 24; i += 1) rail.rod(iron, at(i / 24, 0), at(i / 24, 0.93), 0.009)
+    for (const t of [0, 1]) rail.turned(iron, at(t, 0)[0], at(t, -0.1)[1], z, [[0, 0], [0.045, 0], [0.045, 0.1], [0.032, 0.14], [0.032, 0.98], [0.05, 1.02], [0.05, 1.06], [0.03, 1.1], [0.044, 1.15], [0, 1.2]], 16)
+    rail.bake()
 
     solids.push(aabb(STAIR_X0, STAIR_X1, YARD, DECK + RAIL, z - 0.04, z + 0.04))
   }

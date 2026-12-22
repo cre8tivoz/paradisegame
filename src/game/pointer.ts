@@ -20,6 +20,8 @@ export interface PointerCallbacks {
 }
 
 const DRAG_THRESHOLD = 6
+/** A swipe across a phone turns the camera about half way round. */
+const TOUCH_GAIN = 1.9
 
 export class PointerControl {
   private readonly canvas: HTMLCanvasElement
@@ -181,7 +183,7 @@ export class PointerControl {
       this.iso.onPointerDown(this.startX, this.startY)
     }
     if (this.dragging) {
-      this.iso.onPointerMove(event.clientX, event.clientY)
+      this.iso.onPointerMove(event.clientX, event.clientY, this.pointerType === 'touch' ? TOUCH_GAIN : 1)
     }
   }
 

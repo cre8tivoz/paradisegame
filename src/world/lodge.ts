@@ -2,6 +2,9 @@ import {
   AdditiveBlending,
   Box3,
   BoxGeometry,
+  type BufferGeometry,
+  CanvasTexture,
+  DoubleSide,
   Group,
   MathUtils,
   Mesh,
@@ -9,13 +12,22 @@ import {
   MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
+  RepeatWrapping,
+  SRGBColorSpace,
   Vector3,
 } from 'three'
 import { Character } from '../characters/character.ts'
-import { EXTERIOR, INTERIOR } from '../materials/palette.ts'
-import { neonPlate, tiled } from '../materials/textures.ts'
+import { EXTERIOR } from '../materials/palette.ts'
+import { neonPlate } from '../materials/textures.ts'
+import { buildCommodore } from './chapter1/car.ts'
 import type { WalkableRegion } from './collision.ts'
-import { aabb, ceiling, chamfered, elevation, floor, mat, raked, slab, tagStorey, unlit, walk, wall } from './kit.ts'
+import { dressFacade } from './chapter1/facade.ts'
+import { armchairPiece, coffeeTable, curtains, dressRooms, glassAshtray, hallClutter, keyRackPiece, kitchenFittings, lodgeMaterials, openDiary, openLedger, parlourClutter, payPhone, pendant, receptionClutter, receptionDesk, stairFlight, standardLampPiece, televisionSet } from './chapter1/groundFloor.ts'
+import { asScenery } from './chapter1/outdoors.ts'
+import { panelDoor } from './chapter1/joinery.ts'
+import { buildStreet, type Street } from './chapter1/street.ts'
+import { Piece, surface } from './detail.ts'
+import { aabb, ceiling, elevation, floor, mat, slab, tagStorey, walk, wall } from './kit.ts'
 import {
   FIRST_CEILING,
   FIRST_FLOOR,
@@ -72,6 +84,7 @@ export interface Lodge {
   /** On the footpath, facing the steps. Where the cold open will start. */
   readonly spawn: Vector3
   readonly spawnYaw: number
+  readonly street: Street
   readonly props: {
     readonly frontDoor: Object3D
     readonly neon: Object3D
@@ -178,81 +191,78 @@ export function buildLodge(): Lodge {
   const solids: Box3[] = []
   const floors: WalkableRegion[] = []
 
-  const render = new MeshStandardMaterial({
-    color: 0xffffff,
-    map: tiled('render-cream', 4.5, 3.2),
-    roughness: 0.94,
-  })
+  const m = lodgeMaterials()
+  const { timber } = m
+  const render = surface('render-cream', 3.2, { roughness: 0.94, relief: 0.8 })
   const stain = mat(EXTERIOR.renderStain, 0.96)
-  const marble = new MeshStandardMaterial({
-    color: 0xffffff,
-    map: tiled('marble-step', 2.2, 1.4),
-    roughness: 0.55,
-  })
+  const marble = surface('marble-step', 1.7, { roughness: 0.5, relief: 0.2, color: 0xe6e2da })
   const iron = mat(EXTERIOR.ironLace, 0.55, 0.4)
-  const bitumen = mat(EXTERIOR.bitumen, 0.62)
-  const nicotine = mat(INTERIOR.nicotine, 0.95)
-  const carpet = new MeshStandardMaterial({
-    color: 0xffffff,
-    map: tiled('carpet-brown', 8, 5),
-    roughness: 0.98,
-  })
-  const timber = new MeshStandardMaterial({
-    color: 0xffffff,
-    map: tiled('timber-dark', 1.6, 2.0),
-    roughness: 0.76,
-  })
-  const brass = mat(INTERIOR.brassVerdigris, 0.42, 0.55)
-  const maroon = mat(INTERIOR.curtainMaroon, 0.9)
-  const tapeBlue = mat(EXTERIOR.tapeBlue, 0.8)
+  const nicotine = m.hallPaper
+  const carpet = surface('carpet-brown', 1.2, { roughness: 1, relief: 2.5 })
+  const boards = surface('floorboards-oak', [1.9, 1.9], { roughness: 0.46, relief: 0.6, color: 0xa58a6a })
 
   // === The street ===
 
-  slab(group, bitumen, -22, 22, ROAD - 0.4, ROAD, -26, FRONT - 0.35).receiveShadow = true
+  const street = buildStreet(group, solids)
   walk(floors, 'bitumen', -20, 20, -24, -1.45, ROAD)
 
-  // Footpath, kerb proud of the road.
-  slab(group, marble, -14, 14, PATH - 0.35, PATH, -4.0, FRONT - 0.35)
   walk(floors, 'bitumen', -13.8, 13.8, -3.95, -1.4, PATH)
 
   // === Marble steps ===
-  // Four risers from the footpath to the threshold. Worn hollow at the centre
-  // is a texture job, not geometry, so they are square for now.
+  // Four risers from the footpath to the threshold.
 
   const steps = new Group()
   steps.name = 'steps'
   group.add(steps)
+  const treads = new Piece('treads', steps)
   for (let i = 0; i < 4; i += 1) {
     // Highest against the wall, stepping down toward the footpath.
     const top = GROUND - i * ((GROUND - PATH) / 4)
     const z1 = FRONT - 0.35 - i * 0.35
     const z0 = z1 - 0.35
-    slab(steps, marble, -1.7, 1.7, top - 0.4, top, z0, z1)
+    treads.box(marble, -1.7, 1.7, top - 0.4, top - 0.045, z0 + 0.02, z1, 0.004, 1)
+    treads.box(marble, -1.7, 1.7, top - 0.05, top, z0 - 0.015, z1, 0.018, 4)
     walk(floors, 'marble', -1.65, 1.65, z0, z1, top)
   }
+  treads.bake()
   // Cheek walls either side, so the flight reads as a flight.
   wall(group, solids, marble, -2.05, -1.68, PATH - 0.1, GROUND + 0.55, -1.75, FRONT - 0.35, new Vector3(1, 0, 0), 0)
   wall(group, solids, marble, 1.68, 2.05, PATH - 0.1, GROUND + 0.55, -1.75, FRONT - 0.35, new Vector3(-1, 0, 0), 0)
 
   // === Police tape ===
-  // Two halves, each hung from its outer post. They start at waist height,
-  // tied to the inner posts, until the constables lift the free ends.
+  // Strung post to post along the footpath, and across the foot of the steps
+  // until the constables lift that length over Miller's head.
 
   const tape = new Group()
   tape.name = 'tape'
   group.add(tape)
 
-  const TAPE_LENGTH = 3.65
-  const tapeLeftPivot = new Group()
-  tapeLeftPivot.position.set(-4.6, PATH + 0.98, -2.335)
-  const tapeRightPivot = new Group()
-  tapeRightPivot.position.set(4.6, PATH + 0.98, -2.335)
-  tape.add(tapeLeftPivot, tapeRightPivot)
-  slab(tapeLeftPivot, tapeBlue, 0, TAPE_LENGTH, -0.04, 0.04, -0.006, 0.006)
-  slab(tapeRightPivot, tapeBlue, -TAPE_LENGTH, 0, -0.04, 0.04, -0.006, 0.006)
-  for (const px of [-4.6, -0.95, 0.95, 4.6]) {
-    slab(tape, iron, px - 0.03, px + 0.03, PATH, PATH + 1.15, -2.395, -2.335)
+  const tapeMat = policeTape()
+  const TAPE_Y = PATH + 0.98
+  const TAPE_Z = -2.41
+  const spans = [
+    [-4.6, -0.95],
+    [0.95, 4.6],
+  ] as const
+  for (const [x0, x1] of spans) {
+    const span = new Mesh(new PlaneGeometry(1, 1, 24, 1), tapeMat)
+    hangTape(span.geometry, new Vector3(x0, TAPE_Y, TAPE_Z), new Vector3(x1, TAPE_Y, TAPE_Z), 0.07)
+    span.castShadow = true
+    tape.add(span)
   }
+  const gate = new Mesh(new PlaneGeometry(1, 1, 24, 1), tapeMat)
+  gate.name = 'tape-gate'
+  gate.castShadow = true
+  gate.frustumCulled = false
+  tape.add(gate)
+  const gateEnds = [new Vector3(-0.95, TAPE_Y, TAPE_Z), new Vector3(0.95, TAPE_Y, TAPE_Z)] as const
+  hangTape(gate.geometry, gateEnds[0], gateEnds[1], 0.05)
+
+  const posts = new Piece('tape-posts', tape)
+  for (const px of [-4.6, -0.95, 0.95, 4.6]) {
+    posts.turned(iron, px, PATH, -2.365, [[0, 0], [0.15, 0], [0.15, 0.02], [0.04, 0.045], [0.022, 0.07], [0.022, 1.08], [0.034, 1.09], [0.034, 1.13], [0, 1.15]], 16)
+  }
+  posts.bake()
 
   // === Exterior shell ===
   // Rendered Victorian, sun-bleached, damp rising up the front.
@@ -335,9 +345,7 @@ export function buildLodge(): Lodge {
     tagStorey(slab(group, timber, o.x1 - 0.06, o.x1, o.y0, o.y1, frontZ1 - 0.09, frontZ1 - 0.03), 0, 'wall', FRONT_NORMAL)
     // Sill, proud of the render.
     tagStorey(slab(group, marble, o.x0 - 0.12, o.x1 + 0.12, o.y0 - 0.09, o.y0, frontZ0 - 0.08, frontZ1), 0, 'wall', FRONT_NORMAL)
-    // Curtains, hung either side and sun-rotted at the leading edge.
-    tagStorey(slab(group, maroon, o.x0 - 0.2, o.x0 + 0.16, o.y0 - 0.1, o.y1 + 0.2, FRONT, FRONT + 0.12), 0, 'wall', FRONT_NORMAL)
-    tagStorey(slab(group, maroon, o.x1 - 0.16, o.x1 + 0.2, o.y0 - 0.1, o.y1 + 0.2, FRONT, FRONT + 0.12), 0, 'wall', FRONT_NORMAL)
+    curtains(group, m, o.x0, o.x1, o.y0, o.y1, FRONT + 0.02, FRONT_NORMAL)
   }
 
   /*
@@ -358,6 +366,8 @@ export function buildLodge(): Lodge {
       tagStorey(slab(group, mat(0x2a2620, 0.35, 0.1), x0, x1, FIRST_WINDOW.y0, FIRST_WINDOW.y1, frontZ0 - 0.02, frontZ0), 1, 'wall', FRONT_NORMAL)
     }
   }
+
+  dressFacade(group, m.timber, { left: LEFT - 0.25, right: RIGHT + 0.25, first: FIRST, parapet: PARAPET, bays: BAYS, bayWidth: BAY_WIDTH, sill: SILL, head: HEAD })
 
   // Sides and back. The right side stops short of 1A's sash: that opening is in
   // room 1A's own wall, and doubling it here would brick the window up.
@@ -402,6 +412,17 @@ export function buildLodge(): Lodge {
   // first-floor hall from above in a slab that reads as a render fault.
   ceiling(group, render, LEFT - 0.25, RIGHT + 0.25, PARAPET - 0.2, PARAPET, frontZ0, BACK + 0.25, 1)
 
+  // Footings, so there is no gap under the walls when one fades.
+  const footing = mat(0x3a332b, 1)
+  const base = new Group()
+  base.name = 'footings'
+  group.add(base)
+  slab(base, footing, LEFT - 0.24, RIGHT + 0.24, PATH - 0.1, -0.005, FRONT - 0.34, FRONT + 0.01)
+  slab(base, footing, LEFT - 0.24, RIGHT + 0.24, PATH - 0.1, -0.005, BACK - 0.01, BACK + 0.24)
+  slab(base, footing, LEFT - 0.24, LEFT + 0.01, PATH - 0.1, -0.005, FRONT, BACK)
+  slab(base, footing, RIGHT - 0.01, RIGHT + 0.24, PATH - 0.1, -0.005, FRONT, BACK)
+  asScenery(base)
+
   // === Neon ===
   // Two lines over the entrance. Unlit, because a tube is a light source, not a
   // lit surface, and at 3pm it is barely winning against the sun anyway.
@@ -437,13 +458,9 @@ export function buildLodge(): Lodge {
   frontDoor.name = 'frontDoor'
   frontDoor.position.set(-0.58, GROUND, frontZ1)
   frontDoor.rotation.y = -1.85
-  const leaf = tagStorey(
-    slab(frontDoor, timber, 0.02, 1.14, 0.02, DOOR_H - 0.03, -0.05, 0.0),
-    0,
-    'wall',
-    FRONT_NORMAL,
-  )
-  leaf.castShadow = true
+  const leaf = new Piece('front-door-leaf', frontDoor)
+  panelDoor(leaf, m.timberWarm, m.brass, 1.14, DOOR_H, m.glass)
+  leaf.bake({ storey: 0, wall: FRONT_NORMAL })
   group.add(frontDoor)
   // Threshold, so the doorway is not a hole in the floor plan.
   walk(floors, 'marble', -0.6, 0.6, frontZ0, FRONT + 0.1, GROUND)
@@ -459,7 +476,7 @@ export function buildLodge(): Lodge {
   walk(floors, 'floorboard', HALL_X1 - 0.15, RIGHT, FRONT, ROOM_BACK, GROUND)
 
   // Reception is boards, not runner.
-  floor(group, timber, HALL_X1, RIGHT, GROUND - 0.09, GROUND + 0.005, FRONT, ROOM_BACK, 0)
+  floor(group, boards, HALL_X1, RIGHT, GROUND - 0.09, GROUND + 0.005, FRONT, ROOM_BACK, 0)
 
   // Hall walls, one opening each into the parlour and reception.
   for (const side of [-1, 1] as const) {
@@ -472,8 +489,6 @@ export function buildLodge(): Lodge {
     wall(group, solids, nicotine, x0, x1, GROUND, CEIL_GROUND, FRONT - 0.2, 1.9, normal, 0)
     wall(group, solids, nicotine, x0, x1, GROUND, CEIL_GROUND, 1.9 + OPENING_W, ROOM_BACK + INT, normal, 0)
     wall(group, solids, nicotine, x0, x1, DOOR_H, CEIL_GROUND, 1.9, 1.9 + OPENING_W, normal, 0)
-    // Architrave, so an opening reads as a doorway and not a missing wall.
-    slab(group, timber, x0 - 0.02, x1 + 0.02, DOOR_H, DOOR_H + 0.09, 1.86, 1.94 + OPENING_W)
   }
 
   // Backs of the parlour and reception.
@@ -484,24 +499,14 @@ export function buildLodge(): Lodge {
   // the same reason the roof does.
   ceiling(group, nicotine, LEFT, RIGHT, CEIL_GROUND, CEIL_GROUND + 0.09, FRONT, ROOM_BACK + INT, 0)
 
-  // Skirting round the hall, and the picture rail the nicotine stops at.
-  for (const x of [HALL_X0 + INT + 0.01, HALL_X1 - INT - 0.01]) {
-    slab(group, timber, x - 0.02, x + 0.02, GROUND, GROUND + 0.16, FRONT, ROOM_BACK)
-  }
+  dressRooms(group, m, openings)
 
   // === Kitchen ===
   // Back of the ground floor, behind reception. The back door opens onto the
   // yard, so Miller can come in from the shed after the back gate.
 
-  const kitchenFloorMat = new MeshStandardMaterial({
-    color: 0xffffff,
-    map: tiled('floorboards-oak', 2.4, 2.8),
-    roughness: 0.9,
-  })
-  const kitchenWall = mat(INTERIOR.nicotine, 0.95)
-  const steel = mat(0x9aa09c, 0.4, 0.5)
-  const enamel = mat(0xd9d2be, 0.55)
-  const dark = mat(0x1a1613, 0.9)
+  const kitchenFloorMat = surface('floorboards-oak', [1.9, 1.9], { roughness: 0.5, relief: 0.6, color: 0xc9b79c })
+  const kitchenWall = m.painted
 
   floor(group, kitchenFloorMat, KITCHEN_X0, KITCHEN_X1, GROUND - 0.09, GROUND + 0.005, KITCHEN_Z0, KITCHEN_Z1, 0).receiveShadow = true
   walk(floors, 'floorboard', KITCHEN_X0, KITCHEN_X1, KITCHEN_Z0, KITCHEN_Z1, GROUND)
@@ -511,13 +516,6 @@ export function buildLodge(): Lodge {
   wall(group, solids, kitchenWall, HALL_X1 - INT, HALL_X1, GROUND, CEIL_GROUND, KITCHEN_Z0 + INT, KITCHEN_DOOR.z0, new Vector3(1, 0, 0), 0)
   wall(group, solids, kitchenWall, HALL_X1 - INT, HALL_X1, GROUND, CEIL_GROUND, KITCHEN_DOOR.z1, KITCHEN_Z1, new Vector3(1, 0, 0), 0)
   wall(group, solids, kitchenWall, HALL_X1 - INT, HALL_X1, GROUND + DOOR_H, CEIL_GROUND, KITCHEN_DOOR.z0, KITCHEN_DOOR.z1, new Vector3(1, 0, 0), 0)
-
-  // Architrave round the kitchen doorway, both faces.
-  for (const x0 of [HALL_X1 - INT - 0.02, HALL_X1]) {
-    slab(group, timber, x0, x0 + 0.02, GROUND, GROUND + DOOR_H + 0.08, KITCHEN_DOOR.z0 - 0.07, KITCHEN_DOOR.z0)
-    slab(group, timber, x0, x0 + 0.02, GROUND, GROUND + DOOR_H + 0.08, KITCHEN_DOOR.z1, KITCHEN_DOOR.z1 + 0.07)
-    slab(group, timber, x0, x0 + 0.02, GROUND + DOOR_H, GROUND + DOOR_H + 0.08, KITCHEN_DOOR.z0, KITCHEN_DOOR.z1)
-  }
 
   // Back door frame, threshold and the leaf standing open into the yard.
   slab(group, timber, BACK_DOOR.x0 - 0.07, BACK_DOOR.x0, GROUND, GROUND + DOOR_H + 0.08, BACK - 0.03, BACK + 0.02)
@@ -530,96 +528,21 @@ export function buildLodge(): Lodge {
   backDoor.name = 'backDoor'
   backDoor.position.set(BACK_DOOR.x0, GROUND, BACK + 0.06)
   backDoor.rotation.y = -1.85
-  slab(backDoor, timber, 0.02, 1.0, 0.02, DOOR_H - 0.03, -0.025, 0.025)
-  slab(backDoor, timber, 0.1, 0.92, 0.18, 0.92, -0.045, -0.025)
-  slab(backDoor, timber, 0.1, 0.92, 1.12, 1.9, -0.045, -0.025)
-  slab(backDoor, brass, 0.86, 0.94, 0.98, 1.04, -0.05, 0.05)
+  const backLeaf = new Piece('back-door-leaf', backDoor)
+  panelDoor(backLeaf, m.timber, m.brass, 1.0, DOOR_H, m.glass)
+  backLeaf.bake()
   group.add(backDoor)
 
   // Counter along the right-hand wall, with the sink and stove set into it.
-  const kitchenCounter = new Group()
-  kitchenCounter.name = 'kitchenCounter'
-  group.add(kitchenCounter)
-  slab(kitchenCounter, timber, 5.78, 6.38, GROUND, GROUND + 0.86, 5.45, 9.85)
-  slab(kitchenCounter, enamel, 5.74, 6.4, GROUND + 0.86, GROUND + 0.92, 5.4, 9.9)
-  for (let z = 5.62; z < 9.7; z += 0.62) {
-    slab(kitchenCounter, mat(INTERIOR.timberDark, 0.8), 5.765, 5.78, GROUND + 0.1, GROUND + 0.78, z, z + 0.54)
-    const knob = chamfered(kitchenCounter, brass, 0.03, 0.05, 0.05, 0.008)
-    knob.position.set(5.75, GROUND + 0.62, z + 0.47)
-  }
+  const kitchen = kitchenFittings(group, m)
+  const { sink: kitchenSink, stove: kitchenStove, fridge: kitchenFridge, table: kitchenTable } = kitchen
   solids.push(aabb(5.74, 6.4, GROUND, GROUND + 0.92, 5.4, 9.9))
-
-  const kitchenSink = new Group()
-  kitchenSink.name = 'kitchenSink'
-  group.add(kitchenSink)
-  slab(kitchenSink, steel, 5.86, 6.3, GROUND + 0.92, GROUND + 0.94, 6.9, 7.6)
-  slab(kitchenSink, dark, 5.92, 6.24, GROUND + 0.925, GROUND + 0.945, 6.97, 7.53)
-  slab(kitchenSink, steel, 6.02, 6.08, GROUND + 0.94, GROUND + 1.16, 7.2, 7.26)
-  slab(kitchenSink, steel, 5.98, 6.08, GROUND + 1.12, GROUND + 1.16, 7.2, 7.36)
-
-  const kitchenStove = new Group()
-  kitchenStove.name = 'kitchenStove'
-  group.add(kitchenStove)
-  slab(kitchenStove, mat(0x2a2622, 0.6, 0.2), 5.8, 6.36, GROUND + 0.92, GROUND + 0.94, 8.45, 9.15)
-  for (const [bx, bz] of [
-    [5.96, 8.62],
-    [6.2, 8.62],
-    [5.96, 8.98],
-    [6.2, 8.98],
-  ] as const) {
-    const burner = chamfered(kitchenStove, mat(0x11100f, 0.7), 0.16, 0.02, 0.16, 0.006)
-    burner.position.set(bx, GROUND + 0.95, bz)
-  }
-  slab(kitchenStove, mat(0x2a2622, 0.6, 0.2), 5.76, 5.78, GROUND + 0.16, GROUND + 0.72, 8.5, 9.1)
-  slab(kitchenStove, steel, 5.73, 5.76, GROUND + 0.66, GROUND + 0.7, 8.56, 9.04)
-
-  const kitchenFridge = new Group()
-  kitchenFridge.name = 'kitchenFridge'
-  group.add(kitchenFridge)
-  slab(kitchenFridge, mat(0xd8d2c2, 0.6), 5.78, 6.36, GROUND, GROUND + 1.55, 9.95, 10.45)
-  slab(kitchenFridge, mat(0xbdb7a8, 0.6), 5.76, 5.78, GROUND + 0.08, GROUND + 1.47, 9.99, 10.41)
-  slab(kitchenFridge, steel, 5.72, 5.76, GROUND + 0.9, GROUND + 1.3, 10.02, 10.06)
   solids.push(aabb(5.74, 6.4, GROUND, GROUND + 1.55, 9.93, 10.47))
-
   // Table and two chairs on the far side, clear of the door-to-door path.
-  const kitchenTable = new Group()
-  kitchenTable.name = 'kitchenTable'
-  group.add(kitchenTable)
-  slab(kitchenTable, timber, 3.0, 4.2, GROUND + 0.72, GROUND + 0.78, 7.4, 8.4)
-  for (const [tx, tz] of [
-    [3.08, 7.48],
-    [4.06, 7.48],
-    [3.08, 8.26],
-    [4.06, 8.26],
-  ] as const) {
-    slab(kitchenTable, timber, tx, tx + 0.06, GROUND, GROUND + 0.72, tz, tz + 0.06)
-  }
   solids.push(aabb(2.95, 4.25, GROUND, GROUND + 0.78, 7.35, 8.45))
-  for (const [cx, cz, turn] of [
-    [3.3, 8.8, Math.PI],
-    [3.95, 8.8, Math.PI],
-  ] as const) {
-    const chair = new Group()
-    chair.position.set(cx, GROUND, cz)
-    chair.rotation.y = turn
-    kitchenTable.add(chair)
-    slab(chair, timber, -0.21, 0.21, 0.42, 0.47, -0.21, 0.21)
-    slab(chair, timber, -0.21, 0.21, 0.47, 0.95, -0.23, -0.17)
-    for (const [lx, lz] of [
-      [-0.18, -0.18],
-      [0.18, -0.18],
-      [-0.18, 0.18],
-      [0.18, 0.18],
-    ] as const) {
-      slab(chair, timber, lx - 0.025, lx + 0.025, 0, 0.42, lz - 0.025, lz + 0.025)
-    }
-    solids.push(aabb(cx - 0.24, cx + 0.24, GROUND, GROUND + 0.95, cz - 0.24, cz + 0.24))
-  }
+  for (const cx of [3.3, 3.95]) solids.push(aabb(cx - 0.24, cx + 0.24, GROUND, GROUND + 0.95, 8.56, 9.04))
 
   // Pantry cupboard against the reception wall.
-  slab(group, timber, 1.98, 3.12, GROUND, GROUND + 1.9, KITCHEN_Z0 + INT, KITCHEN_Z0 + INT + 0.56)
-  slab(group, mat(INTERIOR.timberDark, 0.8), 2.04, 2.52, GROUND + 0.1, GROUND + 1.82, KITCHEN_Z0 + INT + 0.56, KITCHEN_Z0 + INT + 0.58)
-  slab(group, mat(INTERIOR.timberDark, 0.8), 2.58, 3.06, GROUND + 0.1, GROUND + 1.82, KITCHEN_Z0 + INT + 0.56, KITCHEN_Z0 + INT + 0.58)
   solids.push(aabb(1.96, 3.14, GROUND, GROUND + 1.9, KITCHEN_Z0 + INT, KITCHEN_Z0 + INT + 0.6))
 
   // === Staircase ===
@@ -632,9 +555,6 @@ export function buildLodge(): Lodge {
     const top = n * RISE
     const z0 = STAIR_Z0 + (n - 1) * GOING
     const z1 = z0 + GOING
-    slab(stairs, timber, STAIR_X0, STAIR_EDGE, top - RISE, top, z0, z1)
-    // Runner, worn through on the treads. Inset, so the boards show at the edge.
-    slab(stairs, carpet, STAIR_X0 + 0.16, STAIR_EDGE - 0.16, top, top + 0.012, z0, z1)
     walk(floors, 'carpet', STAIR_X0, STAIR_EDGE, z0, z1, top)
   }
 
@@ -649,46 +569,15 @@ export function buildLodge(): Lodge {
    * the rail stops and the turn onto the landing begins.
    */
   const RAIL_TREADS = TREADS - 3
-  const run = (RAIL_TREADS - 1) * GOING
-  const climb = (RAIL_TREADS - 1) * RISE
-  const rake = Math.atan2(climb, run)
-  const rakeLength = Math.hypot(run, climb)
-  const rakeMidY = RISE + climb / 2
-  const rakeMidZ = STAIR_Z0 + GOING / 2 + run / 2
   const railEndZ = STAIR_Z0 + RAIL_TREADS * GOING
 
-  const string = raked(stairs, timber, 0.14, 0.4, rakeLength)
-  string.position.set(STAIR_EDGE, rakeMidY - 0.22, rakeMidZ)
-  string.rotation.x = -rake
+  stairFlight(stairs, m, { treads: TREADS, rise: RISE, going: GOING, x0: STAIR_X0, edge: STAIR_EDGE, z0: STAIR_Z0, railTreads: RAIL_TREADS })
 
-  const rail = raked(stairs, timber, 0.1, 0.09, rakeLength)
-  rail.position.set(STAIR_EDGE, rakeMidY + 0.92, rakeMidZ)
-  rail.rotation.x = -rake
-
-  // Newels at foot and head of the flight rail.
-  slab(stairs, timber, STAIR_EDGE - 0.09, STAIR_EDGE + 0.09, 0, 1.2, STAIR_Z0 + 0.52, STAIR_Z0 + 0.7)
-  const railTopY = RAIL_TREADS * RISE
-  slab(
-    stairs,
-    timber,
-    STAIR_EDGE - 0.09,
-    STAIR_EDGE + 0.09,
-    railTopY,
-    railTopY + 1.05,
-    railEndZ - 0.12,
-    railEndZ + 0.06,
-  )
   // Solid stops with the rail. Landing clearance past this is what lets Miller
   // turn onto the first-floor hall; do not push it back to STAIR_Z1.
   solids.push(
     aabb(STAIR_EDGE - 0.02, STAIR_EDGE + 0.14, GROUND, CEIL_FIRST, STAIR_Z0 + 0.58, railEndZ),
   )
-
-  for (let n = 3; n <= RAIL_TREADS; n += 1) {
-    const top = n * RISE
-    const z = STAIR_Z0 + (n - 0.5) * GOING
-    slab(stairs, timber, STAIR_EDGE - 0.03, STAIR_EDGE + 0.03, top, top + 0.82, z - 0.025, z + 0.025)
-  }
 
   // === First floor ===
 
@@ -717,11 +606,6 @@ export function buildLodge(): Lodge {
    */
   const hallRailZ0 = STAIR_Z0
   const hallRailZ1 = railEndZ
-  tagStorey(slab(group, timber, STAIR_EDGE - 0.04, STAIR_EDGE + 0.06, FIRST + 0.9, FIRST + 0.98, hallRailZ0, hallRailZ1), 1)
-  for (let z = hallRailZ0 + 0.2; z < hallRailZ1; z += 0.28) {
-    tagStorey(slab(group, timber, STAIR_EDGE - 0.02, STAIR_EDGE + 0.04, FIRST, FIRST + 0.9, z - 0.02, z + 0.02), 1)
-  }
-  tagStorey(slab(group, timber, STAIR_EDGE - 0.08, STAIR_EDGE + 0.08, FIRST, FIRST + 1.0, hallRailZ1 - 0.1, hallRailZ1 + 0.06), 1)
   solids.push(
     aabb(STAIR_EDGE - 0.02, STAIR_EDGE + 0.1, FIRST, FIRST + 1.05, hallRailZ0, hallRailZ1),
   )
@@ -729,8 +613,15 @@ export function buildLodge(): Lodge {
   // Numbered doors, shut. 1A is the first on the right and is a real room; these
   // are the neighbours and they stay closed for the whole game.
   for (const z of [6.0, 8.1]) {
-    tagStorey(slab(group, timber, HALL_X1 - INT - 0.05, HALL_X1 - INT, FIRST, FIRST + DOOR_H, z, z + 0.9), 1, 'wall', FRONT_NORMAL)
-    tagStorey(slab(group, brass, HALL_X1 - INT - 0.09, HALL_X1 - INT - 0.05, FIRST + 1.02, FIRST + 1.1, z + 0.72, z + 0.8), 1, 'wall', FRONT_NORMAL)
+    const shut = new Piece('door-upstairs', group)
+    panelDoor(shut, m.timberWarm, m.brass, 0.9, DOOR_H)
+    shut.bake({ storey: 1, wall: FRONT_NORMAL })
+    shut.group.position.set(HALL_X1 - INT - 0.022, FIRST, z)
+    shut.group.rotation.y = -Math.PI / 2
+    const frame = new Piece('door-upstairs-frame', group)
+    for (const at of [z - 0.1, z + 0.9]) frame.box(m.timber, HALL_X1 - INT - 0.03, HALL_X1 - INT + 0.01, FIRST, FIRST + DOOR_H + 0.1, at, at + 0.1, 0.01)
+    frame.box(m.timber, HALL_X1 - INT - 0.036, HALL_X1 - INT + 0.01, FIRST + DOOR_H, FIRST + DOOR_H + 0.13, z - 0.12, z + 1.02, 0.012)
+    frame.bake({ storey: 1, wall: FRONT_NORMAL })
   }
 
   // First-floor ceiling.
@@ -742,36 +633,17 @@ export function buildLodge(): Lodge {
   // the doorway dumped Miller into a dead end. Gap from HALL_X1 to the desk
   // end is the circulation path; Rosie stays behind it at z 3.15.
 
-  const desk = new Group()
-  desk.name = 'desk'
-  group.add(desk)
-  slab(desk, timber, 3.4, 5.6, GROUND, 1.06, 2.0, 2.6)
-  slab(desk, timber, 3.32, 5.68, 1.06, 1.14, 1.92, 2.72)
-
-  const keyRack = new Group()
-  keyRack.name = 'keyRack'
-  group.add(keyRack)
-  slab(keyRack, timber, 2.6, 5.2, 1.35, 2.5, ROOM_BACK - 0.22, ROOM_BACK - 0.06)
-  for (let row = 0; row < 4; row += 1) {
-    for (let col = 0; col < 8; col += 1) {
-      const x = 2.72 + col * 0.31
-      const y = 1.46 + row * 0.27
-      slab(keyRack, mat(0x1a1512, 1), x, x + 0.25, y, y + 0.21, ROOM_BACK - 0.245, ROOM_BACK - 0.215)
-    }
-  }
-
-  const ledger = slab(group, mat(0xd8cfbc, 0.9), 4.0, 4.7, 1.14, 1.2, 2.1, 2.52)
-  ledger.name = 'ledger'
-  const phone = new Group()
-  phone.name = 'phone'
-  group.add(phone)
-  slab(phone, mat(0x17130f, 0.5), 5.0, 5.45, 1.14, 1.28, 2.12, 2.44)
-  slab(phone, mat(0x17130f, 0.5), 5.02, 5.43, 1.28, 1.36, 2.14, 2.24)
-  const ashtray = slab(group, mat(EXTERIOR.marbleStep, 0.35), 3.5, 3.82, 1.14, 1.2, 2.16, 2.48)
-  ashtray.name = 'ashtray'
+  const desk = receptionDesk(group, m)
+  const keyRack = keyRackPiece(group, m)
+  const ledger = openLedger(group, m)
+  const phone = payPhone(group, m)
+  const ashtray = glassAshtray(group, m)
+  receptionClutter(group, m)
 
   solids.push(aabb(3.32, 5.68, GROUND, 1.14, 1.92, 2.72))
   solids.push(aabb(2.6, 5.2, GROUND, 2.5, ROOM_BACK - 0.22, ROOM_BACK))
+  solids.push(aabb(5.55, 6.1, GROUND, 1.02, 4.43, 5.0))
+  solids.push(aabb(4.14, 5.32, GROUND, 0.9, 0.16, 0.64))
 
   // === Parlour ===
 
@@ -785,30 +657,13 @@ export function buildLodge(): Lodge {
     [-4.5, 3.6, -0.4],
     [-2.5, 4.36, -1.5],
   ] as const) {
-    const chair = new Group()
-    chair.position.set(cx, GROUND, cz)
-    chair.rotation.y = turn
-    slab(chair, maroon, -0.42, 0.42, 0.28, 0.5, -0.42, 0.42)
-    slab(chair, maroon, -0.42, 0.42, 0.5, 1.02, -0.44, -0.28)
-    slab(chair, maroon, -0.5, -0.36, 0.5, 0.72, -0.42, 0.42)
-    slab(chair, maroon, 0.36, 0.5, 0.5, 0.72, -0.42, 0.42)
-    slab(chair, timber, -0.4, 0.4, 0, 0.28, -0.4, 0.4)
-    armchair.add(chair)
+    armchairPiece(armchair, m, cx, cz, turn)
     solids.push(aabb(cx - 0.55, cx + 0.55, GROUND, 1.02, cz - 0.55, cz + 0.55))
   }
 
-  const parlourTable = new Group()
-  parlourTable.name = 'parlourTable'
-  group.add(parlourTable)
-  slab(parlourTable, timber, -3.9, -2.9, 0.42, 0.48, 2.1, 2.9)
-  for (const [x, z] of [
-    [-3.85, 2.15],
-    [-3.0, 2.15],
-    [-3.85, 2.8],
-    [-3.0, 2.8],
-  ] as const) {
-    slab(parlourTable, timber, x, x + 0.05, GROUND, 0.42, z, z + 0.05)
-  }
+  const parlourTable = coffeeTable(group, m)
+  parlourClutter(group, m)
+  solids.push(aabb(LEFT, LEFT + 0.4, GROUND, 0.9, 0.5, 1.7))
   solids.push(aabb(-3.95, -2.85, GROUND, 0.48, 2.05, 2.95))
 
   /*
@@ -818,29 +673,20 @@ export function buildLodge(): Lodge {
    * next to, and the player walks past it on the way in without a reason to
    * care. It is not hidden and it is not signposted.
    */
-  const diary = new Group()
-  diary.name = 'diary'
-  group.add(diary)
-  slab(diary, mat(0x2f2a24, 0.92), -3.62, -3.18, 0.48, 0.512, 2.32, 2.68)
-  // Pages, proud of the cover on three sides, and the cover flipped back off
-  // the top of them. It is lying open, not shut on the table.
-  slab(diary, mat(0xd9d0bb, 0.95), -3.60, -3.20, 0.512, 0.528, 2.34, 2.66)
-  slab(diary, mat(0x2f2a24, 0.92), -3.60, -3.22, 0.528, 0.542, 2.36, 2.50)
+  const diary = openDiary(group)
 
-  const television = new Group()
-  television.name = 'television'
-  group.add(television)
-  slab(television, mat(0x2a2521, 0.7), -6.2, -5.5, 0.4, 1.02, 2.3, 2.9)
-  slab(television, mat(0x0a0a0b, 0.25), -5.53, -5.49, 0.52, 0.94, 2.4, 2.82)
-  slab(television, timber, -6.15, -5.55, GROUND, 0.4, 2.35, 2.85)
+  const television = televisionSet(group, m)
   solids.push(aabb(-6.25, -5.45, GROUND, 1.02, 2.25, 2.95))
 
-  const standardLamp = new Group()
-  standardLamp.name = 'standardLamp'
-  group.add(standardLamp)
-  slab(standardLamp, timber, -5.34, -5.26, GROUND, 1.5, 3.96, 4.04)
-  slab(standardLamp, mat(0xbfa87e, 0.9), -5.55, -5.05, 1.5, 1.86, 3.75, 4.25)
-  slab(standardLamp, timber, -5.5, -5.1, GROUND, 0.03, 3.8, 4.2)
+  const standardLamp = standardLampPiece(group, m)
+
+  hallClutter(group, m)
+  solids.push(aabb(HALL_X1 - INT - 0.25, HALL_X1 - INT, GROUND, 2.05, 0.55, 1.45))
+  pendant(group, m, 0, 2.5, CEIL_GROUND, 0.7, 0)
+  pendant(group, m, -4.0, 2.5, CEIL_GROUND, 0.75, 0)
+  pendant(group, m, 4.4, 1.6, CEIL_GROUND, 0.75, 0)
+  pendant(group, m, 4.2, 7.9, CEIL_GROUND, 0.85, 0)
+  pendant(group, m, 0.6, 8.2, CEIL_FIRST, 0.6, 1)
 
   /*
    * Keep the collision and walk regions above, but make the old visual kit one
@@ -854,44 +700,22 @@ export function buildLodge(): Lodge {
 
   // === Commodore ===
   // Beige 1993 VP Holden, unmarked, fleet spec. Parked parallel to the kerb,
-  // off to the left so it does not block the approach. Kit boxes: body, cabin,
-  // glass, four wheels. No personality, per ASSETS.md.
-
-  const commodore = new Group()
-  commodore.name = 'commodore'
-  group.add(commodore)
-
-  const carBody = mat(0xc8b88a, 0.72)
-  const carGlass = new MeshBasicMaterial({
-    color: 0x1a2030,
-    transparent: true,
-    opacity: 0.6,
-  })
-  const carTyre = mat(0x1a1a1a, 0.9)
-  const carTrim = mat(0x2a2a2a, 0.5, 0.3)
+  // off to the left so it does not block the approach. No personality, per
+  // ASSETS.md.
 
   const CX = -3.8
   const CZ = -5.2
   const CY = ROAD
-
-  slab(commodore, carBody, CX - 2.2, CX + 2.2, CY + 0.3, CY + 0.82, CZ - 0.82, CZ + 0.82)
-  slab(commodore, carBody, CX - 1.3, CX + 0.9, CY + 0.82, CY + 1.32, CZ - 0.76, CZ + 0.76)
-  unlit(commodore, carGlass, CX - 1.24, CX - 0.6, CY + 0.86, CY + 1.26, CZ - 0.72, CZ + 0.72)
-  unlit(commodore, carGlass, CX - 0.5, CX + 0.1, CY + 0.86, CY + 1.26, CZ - 0.72, CZ + 0.72)
-  unlit(commodore, carGlass, CX + 0.2, CX + 0.84, CY + 0.86, CY + 1.26, CZ - 0.72, CZ + 0.72)
-  slab(commodore, carTrim, CX - 2.22, CX + 2.22, CY + 0.52, CY + 0.58, CZ - 0.84, CZ + 0.84)
-  for (const wx of [CX - 1.5, CX + 1.5]) {
-    for (const wz of [CZ - 0.78, CZ + 0.78]) {
-      slab(commodore, carTyre, wx - 0.28, wx + 0.28, CY, CY + 0.32, wz - 0.1, wz + 0.1)
-    }
-  }
-  slab(commodore, carTrim, CX - 2.22, CX - 2.18, CY + 0.36, CY + 0.72, CZ - 0.6, CZ + 0.6)
-  slab(commodore, carTrim, CX + 2.18, CX + 2.22, CY + 0.36, CY + 0.72, CZ - 0.6, CZ + 0.6)
+  const commodore = new Group()
+  commodore.name = 'commodore'
+  group.add(commodore)
+  buildCommodore(commodore, CX, CY, CZ)
   solids.push(aabb(CX - 2.3, CX + 2.3, CY, CY + 1.35, CZ - 0.9, CZ + 0.9))
 
   // === Uniforms ===
   // Two constables at the inner tape posts, facing the street. Never examined.
-  // Each lifts his end of the tape when Miller walks up.
+  // Between them they lift the tape across the steps when Miller walks up,
+  // and lower it again once he is well clear.
 
   const uniforms = new Group()
   uniforms.name = 'uniforms'
@@ -905,14 +729,13 @@ export function buildLodge(): Lodge {
     uniforms.add(constable.root)
     solids.push(aabb(ux - 0.25, ux + 0.25, PATH, PATH + 1.7, -2.7, -2.4))
   })
-  const tapeHand = new Vector3()
+  const tapeHands = [new Vector3(), new Vector3()] as const
 
-  // Tape lift state. The cold open raises both halves when Miller approaches.
   let tapeLiftT = 0
   let tapeLifting = false
-  let tapeLifted = false
+  let tapeMoving = false
   let flickerPhase = 0
-  const TAPE_LIFT_SPEED = 1.2
+  const TAPE_LIFT_SPEED = 1.5
 
   return {
     group,
@@ -922,6 +745,7 @@ export function buildLodge(): Lodge {
     floors,
     spawn: new Vector3(0.6, ROAD, -7.4),
     spawnYaw: Math.PI,
+    street,
     props: {
       frontDoor,
       neon,
@@ -947,49 +771,95 @@ export function buildLodge(): Lodge {
       backDoor,
     },
     update(elapsed: number, delta: number, playerPos: Vector3): void {
-      constables.forEach((constable, i) => {
+      constables.forEach((constable) => {
         constable.lookAt = playerPos.distanceTo(constable.root.position) < 9 ? playerPos : null
         constable.animate(delta, 0)
-        // The tape runs from its outer post to the inner post, then to his hand.
-        const ease = i === 0 ? constable.raise.L : constable.raise.R
-        if (ease === 0) return
-        const pivot = i === 0 ? tapeLeftPivot : tapeRightPivot
-        const dir = i === 0 ? 1 : -1
-        constable.handPosition(i === 0 ? 'L' : 'R', tapeHand)
-        const endX = MathUtils.lerp(pivot.position.x + dir * TAPE_LENGTH, tapeHand.x, ease) - pivot.position.x
-        const endY = MathUtils.lerp(pivot.position.y, tapeHand.y, ease) - pivot.position.y
-        const endZ = MathUtils.lerp(pivot.position.z, tapeHand.z, ease) - pivot.position.z
-        const flat = Math.hypot(endX, endZ)
-        pivot.rotation.set(0, Math.atan2(-endZ * dir, Math.abs(endX)), dir * Math.atan2(endY, flat))
-        pivot.scale.x = Math.hypot(flat, endY) / TAPE_LENGTH
       })
+      const dz = Math.abs(playerPos.z - TAPE_Z)
+      const dx = Math.abs(playerPos.x)
+      if (dz < 3.6 && dx < 3 && playerPos.y < 1) tapeLifting = true
+      else if (dz > 4.8 || dx > 4.2 || playerPos.y > 1.5) tapeLifting = false
+      const goal = tapeLifting ? 1 : 0
+      if (tapeLiftT !== goal) {
+        const change = TAPE_LIFT_SPEED * delta
+        tapeLiftT = tapeLifting ? Math.min(1, tapeLiftT + change) : Math.max(0, tapeLiftT - change)
+        // They face the street, so the arms nearest the steps are his right and his left.
+        const ease = tapeLiftT * tapeLiftT * (3 - 2 * tapeLiftT)
+        constables[0].raise.R = ease
+        constables[1].raise.L = ease
+        tapeMoving = true
+      }
+      if (tapeMoving) {
+        const ease = constables[0].raise.R
+        constables[0].handPosition('R', tapeHands[0])
+        constables[1].handPosition('L', tapeHands[1])
+        // The hand takes hold of the tape early in the lift, then carries it up.
+        const held = MathUtils.smoothstep(ease, 0, 0.45)
+        hangTape(gate.geometry, tapeHands[0].lerp(gateEnds[0], 1 - held), tapeHands[1].lerp(gateEnds[1], 1 - held), 0.05)
+        if (tapeLiftT === 0) tapeMoving = false
+      }
       const t = elapsed + flickerPhase
       const beat = Math.sin(t * 11.3) + Math.sin(t * 4.1)
       const failing = beat < -1.72
       neonMat.map = failing ? neonTexB : neonTexA
       neonMat.opacity = failing ? 0.35 : 1
       neonMat.needsUpdate = true
-
-      if (!tapeLifted) {
-        const dz = Math.abs(playerPos.z - (-2.335))
-        const dx = Math.abs(playerPos.x)
-        if (!tapeLifting && dz < 3.5 && dx < 3) {
-          tapeLifting = true
-        }
-        if (tapeLifting) {
-          tapeLiftT = Math.min(tapeLiftT + TAPE_LIFT_SPEED * delta, 1)
-          const ease = tapeLiftT * tapeLiftT * (3 - 2 * tapeLiftT)
-          // Facing the street, the left-hand constable's outer arm is his left.
-          constables[0].raise.L = ease
-          constables[1].raise.R = ease
-          if (tapeLiftT >= 1) {
-            tapeLifted = true
-          }
-        }
-      }
     },
     setFlickerPhase(phase: number): void {
       flickerPhase = phase
     },
   }
+}
+
+/** Blue and white check, both sides, repeating along its length. */
+function policeTape(): MeshStandardMaterial {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = 64
+  const c = canvas.getContext('2d')!
+  c.fillStyle = '#f2f3ee'
+  c.fillRect(0, 0, 1024, 64)
+  c.fillStyle = '#1f4fa3'
+  for (let i = 0; i < 64; i += 1) {
+    c.fillRect(i * 16, i % 2 === 0 ? 0 : 6, 16, 6)
+    c.fillRect(i * 16, i % 2 === 0 ? 52 : 58, 16, 6)
+  }
+  c.font = '700 34px Arial, sans-serif'
+  c.textBaseline = 'middle'
+  c.textAlign = 'center'
+  c.fillText('POLICE LINE', 256, 33)
+  c.fillText('DO NOT CROSS', 768, 33)
+  const map = new CanvasTexture(canvas)
+  map.colorSpace = SRGBColorSpace
+  map.wrapS = RepeatWrapping
+  map.anisotropy = 8
+  return new MeshStandardMaterial({ map, roughness: 0.5, side: DoubleSide })
+}
+
+const TAPE_WIDTH = 0.075
+
+/** Hang a ribbon between two points, with a little sag and a lazy twist. */
+function hangTape(geometry: BufferGeometry, from: Vector3, to: Vector3, sag: number): void {
+  const position = geometry.getAttribute('position')
+  const uv = geometry.getAttribute('uv')
+  const columns = position.count / 2
+  const length = from.distanceTo(to)
+  for (let i = 0; i < columns; i += 1) {
+    const u = i / (columns - 1)
+    const x = MathUtils.lerp(from.x, to.x, u)
+    const y = MathUtils.lerp(from.y, to.y, u) - sag * 4 * u * (1 - u)
+    const z = MathUtils.lerp(from.z, to.z, u)
+    const twist = Math.sin(u * Math.PI * 2) * 0.35
+    for (const row of [0, 1]) {
+      const side = (row === 0 ? 0.5 : -0.5) * TAPE_WIDTH
+      const at = row * columns + i
+      position.setXYZ(at, x, y + side * Math.cos(twist), z + side * Math.sin(twist))
+      // Reads left to right from the street.
+      uv.setXY(at, ((1 - u) * length) / 1.2, 1 - row)
+    }
+  }
+  position.needsUpdate = true
+  uv.needsUpdate = true
+  geometry.computeVertexNormals()
+  geometry.computeBoundingSphere()
 }

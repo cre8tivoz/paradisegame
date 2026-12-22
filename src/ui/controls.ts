@@ -8,16 +8,33 @@
 
 export type ActionLabel = 'Look' | 'Examine' | 'Tag' | 'Talk' | 'Get in' | 'Search' | 'Read'
 
+/** Something else within reach, offered beside the main action. */
+export interface ReachOption {
+  readonly id: string
+  readonly label: ActionLabel
+  readonly name: string
+}
+
 export interface ControlCallbacks {
   onAction: () => void
+  /** One of the smaller buttons for other things in reach. */
+  onReach?: (id: string) => void
   onNotebook: () => void
   onZoomIn: () => void
   onZoomOut: () => void
 }
 
+/** "Talk" and "Rosie" read as "Talk to Rosie". The verb stays in the button; this is the rest. */
+function phrase(label: ActionLabel, name: string): string {
+  if (name === '') return ''
+  if (label === 'Get in') return ''
+  return (label === 'Talk' ? 'to ' : label === 'Look' ? 'at ' : '') + name
+}
+
 export class ActionControls {
   private readonly hudRoot: HTMLElement
   private readonly actionButton: HTMLButtonElement
+  private readonly reach: HTMLDivElement
   private readonly notebookButton: HTMLButtonElement
   private readonly zoomControls: HTMLDivElement
   private readonly hint: HTMLParagraphElement
@@ -26,6 +43,7 @@ export class ActionControls {
   private readonly unsubscribes: Array<() => void> = []
 
   private actionLabel: ActionLabel | null = null
+  private reachKey = ''
   private worldHidden = false
   private notebookOpen = false
   private chapterMode = false
@@ -48,6 +66,10 @@ export class ActionControls {
       this.callbacks.onAction()
     })
     hudRoot.appendChild(this.actionButton)
+
+    this.reach = document.createElement('div')
+    this.reach.className = 'reach-list'
+    hudRoot.appendChild(this.reach)
 
     this.notebookButton = document.createElement('button')
     this.notebookButton.id = 'notebook-button'
@@ -85,8 +107,10 @@ export class ActionControls {
     return this.coarseQuery.matches || navigator.maxTouchPoints > 0
   }
 
-  setAction(label: ActionLabel | null): void {
+  /** `name` is what the button acts on. It shows on the button, after the verb. */
+  setAction(label: ActionLabel | null, name = ''): void {
     this.actionLabel = label
+    this.actionButton.dataset.name = label === null ? '' : phrase(label, name)
     if (label === null) {
       this.actionButton.hidden = true
       this.actionButton.textContent = ''
@@ -96,9 +120,34 @@ export class ActionControls {
     this.actionButton.hidden = this.worldHidden
   }
 
+  /** Other things in reach. Each gets its own button, so nothing hides behind anything else. */
+  setReach(options: readonly ReachOption[]): void {
+    const key = options.map((o) => `${o.id}:${o.label}`).join()
+    if (key === this.reachKey) return
+    this.reachKey = key
+    this.reach.replaceChildren(
+      ...options.map((option) => {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'reach-button'
+        button.dataset.id = option.id
+        button.textContent = option.label
+        button.dataset.name = phrase(option.label, option.name)
+        button.addEventListener('click', () => this.callbacks.onReach?.(option.id))
+        return button
+      }),
+    )
+  }
+
+  /** The walking tips have done their job. */
+  retireHint(): void {
+    this.hint.classList.add('is-done')
+  }
+
   /** Hide action, notebook and zoom buttons while a dialogue or fade owns input. */
   setWorldHidden(hidden: boolean): void {
     this.worldHidden = hidden
+    this.reach.hidden = hidden
     this.actionButton.hidden = hidden || this.actionLabel === null
     this.notebookButton.hidden = hidden || this.chapterMode
     this.zoomControls.hidden = hidden || this.notebookOpen
@@ -107,6 +156,8 @@ export class ActionControls {
   /** Chapter 2 has no notebook and no scene 1 HUD controls. */
   setChapterMode(on: boolean): void {
     this.chapterMode = on
+    this.hint.classList.remove('is-done')
+    if (on) this.setReach([])
     this.notebookButton.hidden = this.worldHidden || this.chapterMode
     this.refreshHint()
   }
@@ -129,7 +180,7 @@ export class ActionControls {
         ? 'Tap floor to move · Tap a thing to look · Drag to orbit · Pinch to zoom · Tap the action button'
         : 'Click floor to move · Click a thing to look · Drag to orbit · Scroll to zoom · E act'
       : touch
-        ? 'Tap or use the stick to walk · Drag to look around · Pinch to zoom · Tap the action button'
+        ? 'Left thumb walks · Drag to look around · Tap a thing to go to it · Pinch to zoom'
         : 'WASD or click to walk · Shift to run · Drag to look around · Scroll to zoom · E act · N notebook'
   }
 
@@ -157,6 +208,7 @@ export class ActionControls {
     this.unsubscribes.length = 0
     this.hint.remove()
     this.actionButton.remove()
+    this.reach.remove()
     this.notebookButton.remove()
     this.zoomControls.remove()
   }

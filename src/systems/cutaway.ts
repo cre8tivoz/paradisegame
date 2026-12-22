@@ -276,7 +276,7 @@ export class Cutaway {
     this.root.traverse((object) => {
       const mesh = object as Mesh
       const kind = mesh.userData?.kind as string | undefined
-      if (!mesh.isMesh || kind === 'wall' || kind === 'ceiling' || kind === 'floor' || kind === 'proxy') return
+      if (!mesh.isMesh || kind === 'wall' || kind === 'ceiling' || kind === 'floor' || kind === 'proxy' || kind === 'scenery') return
       if (Array.isArray(mesh.material) || !mesh.material.visible) return
       const box = new Box3().setFromObject(mesh)
       const storey = mesh.userData.storey as number | undefined

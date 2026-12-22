@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { Loop } from '../core/loop.ts'
 import { IsoCamera, LODGE_OVERVIEW } from '../systems/iso-camera.ts'
 import { Cutaway } from '../systems/cutaway.ts'
+import { DetailCulling } from '../systems/detailCulling.ts'
 import { buildLodge, type Lodge } from '../world/lodge.ts'
 import { buildRoom1A } from '../world/room1a.ts'
 import { buildVerandah, STAIR_FOOT } from '../world/verandah.ts'
@@ -43,7 +44,7 @@ import { SoundControls } from '../ui/sound-controls.ts'
 import { PointerControl } from './pointer.ts'
 import {
   InteractableRegistry,
-  distanceToProxy,
+  distanceToProxy, nameOf,
   type Interactable,
 } from './interactables.ts'
 import { RosieNpc, ROSIE_STATIONS } from '../npc/rosie-npc.ts'
@@ -190,6 +191,7 @@ export class Game {
   private readonly lodge: Lodge
   private readonly verandahRoof: THREE.Object3D
   private readonly cutaway: Cutaway
+  private readonly details: DetailCulling
   private readonly solver: BoxCollisionSolver
   private readonly floors: WalkableRegion[]
   private readonly registry = new InteractableRegistry()
@@ -243,6 +245,8 @@ export class Game {
   private chapter2Starting = false
   private rosieMoved = false
   private frameCount = 0
+  /** Seconds spent walking freely. The controls hint goes away after a few. */
+  private walkedFor = 0
   private disposed = false
   private audioGestureSeen = false
   private lastFootX = 0
@@ -391,6 +395,7 @@ export class Game {
     // every world group and hit proxy is attached.
     this.cutaway = new Cutaway(this.iso.camera, worldGroup)
     this.scene.add(this.cutaway.shadowCasters)
+    this.details = new DetailCulling([lodge.group, room1a.group, yard.props.chickens], [room1a.props.body])
 
     this.player = player
     this.player.setSolver(this.solver)
@@ -418,6 +423,9 @@ export class Game {
       onAction: () => {
         this.runAction()
       },
+      onReach: (id) => {
+        this.runReach(id)
+      },
       onNotebook: () => {
         this.toggleNotebook()
       },
@@ -437,7 +445,10 @@ export class Game {
       },
     })
 
-    this.move = new MoveInput(this.hudRoot)
+    this.move = new MoveInput(this.hudRoot, (x, y) => {
+      this.unlockAudio()
+      this.handleClick(x, y)
+    })
 
     this.caseFile.clear()
     this.gateTracker = new GateTracker(this.caseFile)
@@ -943,16 +954,17 @@ export class Game {
       -Math.sin(yaw) * input.y + Math.cos(yaw) * input.x,
       -Math.cos(yaw) * input.y - Math.sin(yaw) * input.x,
     )
-    this.player.drive(this.moveDir.x, this.moveDir.y, this.move.running ? PLAYER.runSpeed : PLAYER.walkSpeed)
+    const run = this.cutaway.outdoors ? PLAYER.runSpeed : PLAYER.runIndoors
+    this.moveDir.normalize()
+    this.player.drive(this.moveDir.x, this.moveDir.y, this.move.pace(PLAYER.walkSpeed, run))
     this.selectNearest()
     return input.x
   }
 
-  /** While walking freely, offer whatever is in reach and in front of Miller. */
-  private selectNearest(): void {
+  /** Everything within reach, best first. `ahead` runs from -1 behind Miller to 1 straight in front. */
+  private inReach(minAhead: number): Interactable[] {
     const p = this.player.position
-    let best: Interactable | null = null
-    let bestScore = Infinity
+    const found: { entry: Interactable; score: number }[] = []
     for (const proxy of this.registry.activeProxies(this.cutaway.currentStorey)) {
       const entry = this.registry.fromProxy(proxy)
       if (entry === undefined) continue
@@ -965,15 +977,20 @@ export class Game {
       const dz = this.tmpVec2.z - p.z
       const away = Math.hypot(dx, dz)
       const ahead = away < 0.05 ? 1 : (dx * Math.sin(this.player.facing) + dz * Math.cos(this.player.facing)) / away
-      if (ahead < 0.35) continue
+      if (ahead < minAhead) continue
       // Stick with the current one unless another is clearly better.
-      const score = away * 0.6 + distance + (1 - ahead) * 1.6 - (entry === this.selected ? 0.25 : 0)
-      if (score < bestScore) {
-        bestScore = score
-        best = entry
-      }
+      let score = away * 0.6 + distance + (1 - ahead) * 1.6 - (entry === this.selected ? 0.25 : 0)
+      // Facing Rosie means wanting Rosie, whatever is on the desk between them.
+      if (entry.npc === 'rosie' && ahead > 0.6) score -= 2.5
+      found.push({ entry, score })
     }
-    if (best === null) {
+    return found.sort((a, b) => a.score - b.score).map(({ entry }) => entry)
+  }
+
+  /** While walking freely, offer whatever is in reach and in front of Miller. */
+  private selectNearest(): void {
+    const best = this.inReach(0.35)[0]
+    if (best === undefined) {
       if (this.selected !== null) this.cancelSelection()
       return
     }
@@ -994,7 +1011,9 @@ export class Game {
     const all = this.iso.overviewAmount > 0 || this.cutaway.outdoors
     for (const person of [this.rosie.body, this.moretti.body, ...this.lodge.constables]) {
       const at = person.root.position
-      const shown = all || Math.abs(at.y - p.y) < 2.2
+      // Rosie stands in a back office: from the road the walls hide her.
+      const reach = this.iso.overviewAmount > 0 ? Infinity : person === this.rosie.body ? 9 : 20
+      const shown = (all || Math.abs(at.y - p.y) < 2.2) && at.distanceTo(p) < reach
       person.setShown(shown, shown && at.distanceTo(p) < 8)
     }
   }
@@ -1020,6 +1039,8 @@ export class Game {
     const overview = this.iso.overviewAmount > 0.5
     this.cutaway.setMode(overview ? 'overview' : 'follow')
     this.daylight.update(p, overview, this.cutaway.outdoors, delta)
+    this.lodge.street.around.visible = !overview
+    this.details.update(p, this.cutaway.outdoors, overview)
     if (overview) {
       this.verandahRoof.visible = false
       this.cutaway.update(p)
@@ -1443,8 +1464,26 @@ export class Game {
   // === Actions ===
 
   private currentActionLabel(): ActionLabel | null {
-    const entry = this.selected
-    if (entry === null || this.interactionState !== 'inRange' || this.sceneEnded) {
+    if (this.selected === null || this.interactionState !== 'inRange') return null
+    return this.actionLabelFor(this.selected)
+  }
+
+  /** Use one of the other things in reach. */
+  private runReach(id: string): void {
+    const entry = this.registry.get(id)
+    if (entry === undefined || this.chapter2 !== null || this.isWorldBlocked()) return
+    this.cancelSelection()
+    this.player.stop()
+    this.selected = entry
+    this.interactionState = 'inRange'
+    this.faceProxy(entry)
+    this.enterLook(entry)
+    this.runAction()
+    this.updateAction()
+  }
+
+  private actionLabelFor(entry: Interactable): ActionLabel | null {
+    if (this.sceneEnded) {
       return null
     }
     if (this.runner.isActive || this.notebook.isOpen) {
@@ -1494,7 +1533,19 @@ export class Game {
       this.chapter2.refreshAction()
       return
     }
-    this.controls.setAction(this.currentActionLabel())
+    const label = this.currentActionLabel()
+    this.controls.setAction(label, label === null ? '' : nameOf(this.selected!.id))
+    const settled = this.interactionState === 'idle' || this.interactionState === 'inRange'
+    const quiet = this.isWorldBlocked() || !settled
+    // A few times a second is plenty.
+    if (!quiet && this.frameCount % 5 !== 0) return
+    const others = quiet ? [] : this.inReach(-0.2).filter((entry) => entry !== this.selected)
+    this.controls.setReach(
+      others.flatMap((entry) => {
+        const reachLabel = this.actionLabelFor(entry)
+        return reachLabel === null ? [] : [{ id: entry.id, label: reachLabel, name: nameOf(entry.id) }]
+      }).slice(0, 2),
+    )
   }
 
   private runAction(): void {
@@ -1875,6 +1926,8 @@ export class Game {
     this.elapsedTime = elapsed
     this.player.cameraYaw = this.iso.yaw
     const steer = this.updateMovement()
+    this.walkedFor += this.player.isDriven ? delta : 0
+    if (this.walkedFor > 6) this.controls.retireHint()
     this.poseMiller()
     this.player.update(delta)
     this.updateFootsteps()

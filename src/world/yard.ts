@@ -1,7 +1,10 @@
-import { Box3, Group, Object3D, Vector3 } from 'three'
-import { EXTERIOR, INTERIOR } from '../materials/palette.ts'
+import { Box3, DoubleSide, Group, Object3D, Vector3 } from 'three'
+import { bitumen, dryGrass, weatheredTimber } from '../materials/painted.ts'
+import { EXTERIOR } from '../materials/palette.ts'
+import { buildHen, corrugated, hammerPiece, hillsHoist, longGrass, palings, wireRun } from './chapter1/outdoors.ts'
 import type { WalkableRegion } from './collision.ts'
-import { aabb, chamfered, mat, raked, slab, walk, wall } from './kit.ts'
+import { Piece } from './detail.ts'
+import { aabb, mat, raked, slab, walk, wall } from './kit.ts'
 import { STAIR_FOOT, YARD_LEVEL } from './verandah.ts'
 
 /**
@@ -57,30 +60,32 @@ export function buildYard(): Yard {
   const solids: Box3[] = []
   const floors: WalkableRegion[] = []
 
-  const grass = mat(EXTERIOR.grassDry, 1)
-  const weed = mat(EXTERIOR.weed, 1)
-  const paling = mat(EXTERIOR.paling, 0.95)
-  const corrugate = mat(EXTERIOR.corrugate, 0.62, 0.35)
+  const grass = dryGrass()
+  const paling = weatheredTimber()
+  const greyer = paling.clone()
+  greyer.color.set(0xb9b6ae)
+  const browner = paling.clone()
+  browner.color.set(0xc9a988)
+  const palingSet = [paling, greyer, browner]
+  const corrugate = mat(EXTERIOR.corrugate, 0.6, 0.35)
+  corrugate.side = DoubleSide
   const rust = mat(EXTERIOR.rust, 0.85, 0.2)
-  const timber = mat(INTERIOR.timberDark, 0.85)
-  const galv = mat(0xa8aca6, 0.5, 0.6)
+  rust.side = DoubleSide
+  const timber = weatheredTimber()
+  timber.color.set(0x8f7258)
+  const galv = mat(0xa8aca6, 0.45, 0.7)
 
   // === Ground ===
 
-  slab(group, grass, WEST, EAST, GRASS - 0.3, GRASS, 10.75, BACK)
-  slab(group, grass, 6.65, EAST, GRASS - 0.3, GRASS, GATE_Z, 10.75)
+  slab(group, grass, WEST, EAST, GRASS - 0.75, GRASS, 10.75, BACK)
+  slab(group, grass, 6.65, EAST, GRASS - 0.75, GRASS, GATE_Z, 10.75)
   walk(floors, 'verandah', WEST + 0.2, EAST - 0.2, 10.75, BACK - 0.2, GRASS)
   walk(floors, 'verandah', 6.7, EAST - 0.2, GATE_Z + 0.2, 10.9, GRASS)
 
   // Down the west side of the house too, so the yard reads as wrapping it.
-  slab(group, grass, WEST, -6.75, GRASS - 0.3, GRASS, GATE_Z, 10.75)
+  slab(group, grass, WEST, -6.75, GRASS - 0.75, GRASS, GATE_Z, 10.75)
   walk(floors, 'verandah', WEST + 0.2, -6.8, GATE_Z + 0.2, 10.9, GRASS)
 
-  /*
-   * Tufts. Overgrown is a texture and a grass card job, and neither exists yet,
-   * so this is a handful of darker clumps against the dry ground to stop it
-   * reading as a mown lawn.
-   */
   const tufts: readonly (readonly [number, number, number])[] = [
     [-7.4, 13.2, 0.5],
     [-5.1, 17.8, 0.42],
@@ -93,9 +98,18 @@ export function buildYard(): Yard {
     [-8.2, 6.5, 0.42],
     [10.9, 4.2, 0.36],
   ]
-  for (const [x, z, r] of tufts) {
-    slab(group, weed, x - r, x + r, GRASS - 0.02, GRASS + 0.22, z - r, z + r)
-  }
+  longGrass(
+    group,
+    [
+      { x0: WEST, x1: EAST, z0: 10.8, z1: BACK },
+      { x0: 6.7, x1: EAST, z0: GATE_Z, z1: 10.8 },
+      { x0: WEST, x1: -6.8, z0: GATE_Z, z1: 10.8 },
+    ],
+    tufts,
+    // Trodden bare at the back door, the foot of the stairs, the hammer and the gate.
+    [[5.05, 11.4, 0.9], [STAIR_FOOT.x + 0.3, STAIR_FOOT.z, 0.9], [STAIR_FOOT.x - 0.1, STAIR_FOOT.z + 1.45, 0.55], [1.45, 19.8, 0.8], [9.5, 10.6, 1.5]],
+    GRASS,
+  )
 
   // === Fences ===
 
@@ -104,10 +118,7 @@ export function buildYard(): Yard {
   group.add(fence)
 
   const palingRun = (x0: number, x1: number, z0: number, z1: number): void => {
-    slab(fence, paling, x0, x1, GRASS, GRASS + FENCE_H, z0, z1)
-    // Rails, a shade darker, so a long run has something in it.
-    slab(fence, timber, x0 - 0.03, x1 + 0.03, GRASS + 0.55, GRASS + 0.63, z0 - 0.02, z1 + 0.02)
-    slab(fence, timber, x0 - 0.03, x1 + 0.03, GRASS + 1.35, GRASS + 1.43, z0 - 0.02, z1 + 0.02)
+    palings(fence, palingSet, timber, x0, x1, z0, z1, GRASS, FENCE_H)
     solids.push(aabb(x0 - 0.05, x1 + 0.05, GRASS, GRASS + FENCE_H, z0 - 0.05, z1 + 0.05))
   }
 
@@ -121,7 +132,7 @@ export function buildYard(): Yard {
   palingRun(WEST, -6.75, GATE_Z, GATE_Z + 0.06)
 
   // A strip of lane beyond the open gate, so the gap reads as a way out.
-  slab(group, mat(EXTERIOR.bitumen, 0.9), -2.5, 5.5, GRASS - 0.3, GRASS - 0.02, BACK, BACK + 2.6)
+  slab(group, bitumen(), -30, 34, GRASS - 0.3, GRASS - 0.02, BACK, 27.5)
 
   // === Back gate ===
 
@@ -139,12 +150,12 @@ export function buildYard(): Yard {
   gateLeaf.rotation.y = 1.95
   gate.add(gateLeaf)
   const leafW = GATE_X1 - GATE_X0 - 0.14
-  slab(gateLeaf, paling, 0.0, leafW, 0.12, FENCE_H - 0.1, -0.025, 0.025)
-  slab(gateLeaf, timber, 0.0, leafW, 0.32, 0.42, -0.045, 0.045)
-  slab(gateLeaf, timber, 0.0, leafW, FENCE_H - 0.42, FENCE_H - 0.32, -0.045, 0.045)
-  const brace = raked(gateLeaf, timber, Math.hypot(leafW, FENCE_H - 0.84), 0.07, 0.05)
-  brace.position.set(leafW / 2, (0.42 + FENCE_H - 0.42) / 2, 0.0)
-  brace.rotation.z = Math.atan2(FENCE_H - 0.84, leafW)
+  const leaf = new Piece('gate.palings', gateLeaf)
+  for (let i = 0; i < 10; i += 1) leaf.box(palingSet[(i * 5) % 3]!, (leafW * i) / 10 + 0.003, (leafW * (i + 1)) / 10 - 0.003, 0.1, FENCE_H - 0.1 + ((i * 7) % 5) * 0.01, -0.02, 0.0, 0)
+  leaf.box(timber, 0, leafW, 0.32, 0.41, 0.0, 0.04, 0.004, 1)
+  leaf.box(timber, 0, leafW, FENCE_H - 0.42, FENCE_H - 0.33, 0.0, 0.04, 0.004, 1)
+  leaf.rod(timber, [0.06, 0.4, 0.02], [leafW - 0.06, FENCE_H - 0.42, 0.02], 0.03)
+  leaf.bake()
   // Hasp on the free edge, drawn back.
   slab(gateLeaf, mat(0x8a8f8c, 0.4, 0.5), leafW - 0.12, leafW + 0.02, 0.92, 1.0, -0.05, 0.05)
 
@@ -168,16 +179,30 @@ export function buildYard(): Yard {
   wall(shed, solids, corrugate, shedX1 - 0.06, shedX1, GRASS, shedBack, shedZ0, shedZ1, new Vector3(-1, 0, 0), 0)
   wall(shed, solids, corrugate, shedX0, shedX1, GRASS, shedFront, shedZ0, shedZ0 + 0.06, new Vector3(0, 0, 1), 0)
   wall(shed, solids, corrugate, shedX0, shedX1, GRASS, shedBack, shedZ1 - 0.06, shedZ1, new Vector3(0, 0, -1), 0)
-  // Lean-to roof, falling toward the stairs.
-  const shedRoof = raked(shed, rust, shedX1 - shedX0 + 0.3, 0.08, shedZ1 - shedZ0 + 0.3)
-  shedRoof.position.set(
-    (shedX0 + shedX1) / 2,
-    (shedFront + shedBack) / 2 + 0.06,
-    (shedZ0 + shedZ1) / 2,
-  )
-  shedRoof.rotation.z = -Math.atan2(shedBack - shedFront, shedX1 - shedX0)
-  // Door, shut, on the face looking at the stairs.
-  slab(shed, timber, shedX1, shedX1 + 0.03, GRASS, GRASS + 1.95, shedZ0 + 0.55, shedZ0 + 1.6)
+  // Iron sheets over the frame, and a lean-to roof falling toward the stairs.
+  const sheet = (width: number, height: number, x: number, z: number, turn: number, normal: Vector3): void => {
+    const p = new Piece('shed.iron', shed)
+    p.add(corrugate, corrugated(width, height, 0.1, 0.013).rotateX(Math.PI / 2).translate(0, height / 2, 0).rotateY(turn).translate(x, GRASS, z))
+    p.bake({ storey: 0, wall: normal })
+  }
+  const midShedX = (shedX0 + shedX1) / 2
+  const midShedZ = (shedZ0 + shedZ1) / 2
+  sheet(shedZ1 - shedZ0, shedFront - GRASS, shedX0 - 0.016, midShedZ, -Math.PI / 2, new Vector3(1, 0, 0))
+  sheet(shedZ1 - shedZ0, shedBack - GRASS, shedX1 + 0.016, midShedZ, Math.PI / 2, new Vector3(-1, 0, 0))
+  sheet(shedX1 - shedX0, shedFront - GRASS, midShedX, shedZ0 - 0.016, Math.PI, new Vector3(0, 0, 1))
+  sheet(shedX1 - shedX0, shedBack - GRASS, midShedX, shedZ1 + 0.016, 0, new Vector3(0, 0, -1))
+  const roofing = new Piece('shed.roof', shed)
+  roofing.add(rust, corrugated(shedZ1 - shedZ0 + 0.36, shedX1 - shedX0 + 0.36, 0.1, 0.014).rotateY(Math.PI / 2))
+  for (const z of [-1.1, 0, 1.1]) roofing.box(timber, -(shedX1 - shedX0) / 2 - 0.1, (shedX1 - shedX0) / 2 + 0.1, -0.07, -0.016, z - 0.03, z + 0.03, 0)
+  roofing.bake()
+  roofing.group.position.set(midShedX, (shedFront + shedBack) / 2 + 0.07, midShedZ)
+  roofing.group.rotation.z = Math.atan2(shedBack - shedFront, shedX1 - shedX0)
+  // Ledged door, shut, on the face looking at the stairs.
+  const shut = new Piece('shed.door', shed)
+  for (let i = 0; i < 7; i += 1) shut.box(palingSet[(i * 2) % 3]!, shedX1 + 0.03, shedX1 + 0.055, GRASS + 0.03, GRASS + 1.95, shedZ0 + 0.553 + i * 0.15, shedZ0 + 0.697 + i * 0.15, 0)
+  for (const y of [0.3, 1.0, 1.62]) shut.box(timber, shedX1 + 0.055, shedX1 + 0.085, GRASS + y, GRASS + y + 0.11, shedZ0 + 0.57, shedZ0 + 1.58, 0.004, 1)
+  shut.box(rust, shedX1 + 0.085, shedX1 + 0.1, GRASS + 1.08, GRASS + 1.13, shedZ0 + 1.42, shedZ0 + 1.66, 0.004, 1)
+  shut.bake({ storey: 0, wall: new Vector3(-1, 0, 0) })
 
   /*
    * The hammer. Leaning against the shed, near the corner closest to the foot
@@ -190,8 +215,8 @@ export function buildYard(): Yard {
   hammer.name = 'hammer'
   hammer.position.set(shedX1 + 0.28, GRASS, shedZ0 + 0.5)
   hammer.rotation.z = -0.34
-  slab(hammer, timber, -0.025, 0.025, 0, 0.36, -0.025, 0.025)
-  slab(hammer, galv, -0.045, 0.045, 0.36, 0.45, -0.09, 0.09)
+  const haft = mat(0xa9824f, 0.6)
+  hammerPiece(hammer, haft, mat(0x8e9290, 0.35, 0.8))
   group.add(hammer)
 
   // === Chicken run ===
@@ -205,22 +230,7 @@ export function buildYard(): Yard {
   const runZ0 = shedZ1
   const runZ1 = shedZ1 + 1.35
   const runH = 1.1
-  const wire = mat(0x8f948f, 0.6, 0.4)
-
-  for (const [px, pz] of [
-    [runX0, runZ0],
-    [runX1, runZ0],
-    [runX0, runZ1],
-    [runX1, runZ1],
-    [(runX0 + runX1) / 2, runZ1],
-  ] as const) {
-    slab(run, timber, px - 0.035, px + 0.035, GRASS, GRASS + runH + 0.05, pz - 0.035, pz + 0.035)
-  }
-  for (const h of [0.22, 0.52, 0.82, runH]) {
-    slab(run, wire, runX0, runX1, GRASS + h, GRASS + h + 0.025, runZ1 - 0.015, runZ1 + 0.015)
-    slab(run, wire, runX0 - 0.015, runX0 + 0.015, GRASS + h, GRASS + h + 0.025, runZ0, runZ1)
-    slab(run, wire, runX1 - 0.015, runX1 + 0.015, GRASS + h, GRASS + h + 0.025, runZ0, runZ1)
-  }
+  wireRun(run, timber, runX0, runX1, runZ0, runZ1, GRASS, runH)
   solids.push(aabb(runX0 - 0.04, runX1 + 0.04, GRASS, GRASS + runH, runZ0, runZ1 + 0.04))
 
   // Pop-hole in the shed wall, and a ramp down into the run.
@@ -236,35 +246,13 @@ export function buildYard(): Yard {
   const chickens = new Group()
   chickens.name = 'chickens'
   group.add(chickens)
-  const henBody = mat(0x8a5a32, 0.9)
-  const henDark = mat(0x5c3a20, 0.9)
-  const henRed = mat(0xa8322a, 0.8)
-  const hen = (x: number, z: number, turn: number, peck = 0): void => {
-    const bird = new Group()
-    bird.position.set(x, GRASS, z)
-    bird.rotation.y = turn
-    chickens.add(bird)
-    const body = chamfered(bird, henBody, 0.2, 0.2, 0.3, 0.05)
-    body.position.set(0, 0.2, 0)
-    const tail = raked(bird, henDark, 0.12, 0.16, 0.06)
-    tail.position.set(0, 0.3, -0.17)
-    tail.rotation.x = -0.6
-    const head = new Group()
-    head.position.set(0, 0.3, 0.13)
-    head.rotation.x = peck
-    bird.add(head)
-    const neck = chamfered(head, henBody, 0.09, 0.14, 0.09, 0.03)
-    neck.position.set(0, 0.06, 0.02)
-    const skull = chamfered(head, henBody, 0.11, 0.11, 0.13, 0.03)
-    skull.position.set(0, 0.15, 0.06)
-    const comb = chamfered(head, henRed, 0.03, 0.06, 0.08, 0.01)
-    comb.position.set(0, 0.22, 0.05)
-    const beak = chamfered(head, mat(0xc9a24a, 0.7), 0.04, 0.04, 0.07, 0.01)
-    beak.position.set(0, 0.14, 0.15)
-    for (const lx of [-0.05, 0.05]) {
-      slab(bird, mat(0xc9a24a, 0.7), lx - 0.012, lx + 0.012, 0, 0.11, -0.012, 0.012)
-    }
+  const feathers = {
+    body: mat(0x8a5228, 0.9),
+    dark: mat(0x4a2c18, 0.85),
+    red: mat(0xa8322a, 0.7),
+    horn: mat(0xc9a24a, 0.6),
   }
+  const hen = (x: number, z: number, turn: number, peck = 0): void => buildHen(chickens, feathers, x, GRASS, z, turn, peck)
   hen(8.85, 10.55, 0.6)
   hen(9.6, 10.85, -1.9, 0.9)
   hen(10.2, 10.5, 2.4)
@@ -278,22 +266,7 @@ export function buildYard(): Yard {
   hoist.name = 'hoist'
   hoist.position.set(-1.4, GRASS, 15.4)
   group.add(hoist)
-  slab(hoist, galv, -0.05, 0.05, 0, 1.85, -0.05, 0.05)
-  slab(hoist, galv, -0.09, 0.09, 1.85, 1.97, -0.09, 0.09)
-  for (const turn of [0, Math.PI / 2]) {
-    const arm = raked(hoist, galv, turn === 0 ? 3.4 : 0.05, 0.05, turn === 0 ? 0.05 : 3.4)
-    arm.position.set(0, 1.9, 0)
-  }
-  // Lines between the arm ends. Four squares, tightest first.
-  for (const inset of [0.55, 1.05, 1.55]) {
-    const r = 1.7 - inset
-    slab(hoist, galv, -r, r, 1.86, 1.88, -0.012, 0.012)
-    slab(hoist, galv, -0.012, 0.012, 1.86, 1.88, -r, r)
-    slab(hoist, galv, -r, r, 1.86, 1.88, r - 0.024, r)
-    slab(hoist, galv, -r, r, 1.86, 1.88, -r, -r + 0.024)
-    slab(hoist, galv, r - 0.024, r, 1.86, 1.88, -r, r)
-    slab(hoist, galv, -r, -r + 0.024, 1.86, 1.88, -r, r)
-  }
+  hillsHoist(hoist, galv)
   solids.push(aabb(-1.5, -1.3, GRASS, GRASS + 1.97, 15.3, 15.5))
 
   return {

@@ -288,29 +288,88 @@ test('the whole Chapter 1 cast is 3D, and phones load the lighter models', async
   }
 })
 
-test('the constables lift the tape by hand when Miller walks up', async ({ page }) => {
+test('tape crosses the steps, and the constables lift it over Miller and lower it behind him', async ({ page }) => {
   await boot(page)
   const tape = () =>
     page.evaluate(() => {
       const g = (window as Win).__GAME__
-      const out: { end: number[]; hand: number[] }[] = []
       g.lodge.group.updateMatrixWorld(true)
-      const pivots = g.lodge.props.tape.children.filter((o: any) => o.isGroup)
-      pivots.forEach((pivot: any, i: number) => {
-        const v = pivot.position.clone()
-        const end = pivot.localToWorld(v.set(i === 0 ? 3.65 : -3.65, 0, 0)).toArray()
-        const hand = g.lodge.constables[i].handPosition(i === 0 ? 'L' : 'R', v.clone()).toArray()
-        out.push({ end, hand })
-      })
-      return out
+      const gate = g.lodge.props.tape.getObjectByName('tape-gate')
+      const at = gate.geometry.attributes.position
+      const v = g.player.position.clone()
+      const columns = at.count / 2
+      const point = (i: number) => [at.getX(i), (at.getY(i) + at.getY(i + columns)) / 2, at.getZ(i)]
+      const [a, b] = g.lodge.constables
+      return {
+        ends: [point(0), point(columns - 1)],
+        middle: point((columns - 1) / 2),
+        hands: [a.handPosition('R', v).toArray(), b.handPosition('L', v).toArray()],
+      }
     })
-  for (const side of await tape()) expect(side.end[1]).toBeCloseTo(0.26, 1)
-  await place(page, 0, -0.72, -4.4, 0)
+  const footpath = -0.72
+  const before = await tape()
+  // Waist high, from one side of the steps to the other.
+  expect(before.ends[0]![0]).toBeLessThan(-0.9)
+  expect(before.ends[1]![0]).toBeGreaterThan(0.9)
+  expect(before.middle[1]! - footpath).toBeGreaterThan(0.8)
+  expect(before.middle[1]! - footpath).toBeLessThan(1.1)
+
+  await place(page, 0, footpath, -4.4, 0)
   await step(page, 2)
-  for (const { end, hand } of await tape()) {
-    expect(end[1]).toBeGreaterThan(0.85)
+  const lifted = await tape()
+  lifted.ends.forEach((end, i) => {
+    const hand = lifted.hands[i]!
     expect(Math.hypot(end[0]! - hand[0]!, end[1]! - hand[1]!, end[2]! - hand[2]!)).toBeLessThan(0.03)
+  })
+  // Miller is 1.8 m tall.
+  expect(lifted.middle[1]! - footpath).toBeGreaterThan(1.82)
+
+  await place(page, 0, 0, 4, 0)
+  await step(page, 2)
+  expect((await tape()).middle[1]).toBeCloseTo(before.middle[1]!, 2)
+})
+
+test('walking up to the desk with the thumbstick offers Rosie, and the button starts the conversation', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const page = await context.newPage()
+  await boot(page)
+  const zone = (await page.locator('.move-zone').boundingBox())!
+  const fire = (type: string, x: number, y: number) =>
+    page.locator('.move-zone').dispatchEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y })
+  // Wherever he ends up along the desk, and with the ashtray right in front of her.
+  for (const x of [3.0, 3.5, 3.9]) {
+    await place(page, x, 0, 0.6, Math.atan2(3.5 - x, 2.55))
+    // The stick comes to the thumb, not the other way round.
+    const tx = zone.x + 60
+    const ty = zone.y + 70
+    await fire('pointerdown', tx, ty)
+    await fire('pointermove', tx, ty - 34)
+    await step(page, 1.2)
+    await fire('pointerup', tx, ty - 34)
+    await step(page, 0.6)
+    expect((await state(page)).selected).toBe('rosie')
+    const button = page.locator('#action-button')
+    await expect(button).toHaveText('Talk')
+    await expect(button).toHaveAttribute('data-name', 'to Rosie')
   }
+  // The ashtray is still there to look at, on its own button.
+  await expect(page.locator('.reach-button[data-id="lodge.ashtray"]')).toBeVisible()
+  await page.locator('#action-button').tap()
+  await expect(page.locator('.dialogue')).toBeVisible()
+  expect(await page.evaluate(() => (window as Win).__GAME__.activeDialogueGraph.id)).toBe('rosie.reception')
+  await context.close()
+})
+
+test('a quick tap in the thumbstick area still taps the scene', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const page = await context.newPage()
+  await boot(page)
+  await place(page, 0, 0, 1.2, 0)
+  const zone = (await page.locator('.move-zone').boundingBox())!
+  await page.touchscreen.tap(zone.x + zone.width - 20, zone.y + 30)
+  await step(page, 0.1)
+  expect((await state(page)).state).toBe('walking')
+  await context.close()
 })
 
 test('Moretti walks after Miller and gets down to bag evidence', async ({ page }) => {

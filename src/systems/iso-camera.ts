@@ -179,7 +179,8 @@ export class IsoCamera {
     this.lastY = y
   }
 
-  onPointerMove(x: number, y: number): void {
+  /** @param gain Turns further for the same travel. Fingers have less room than a mouse. */
+  onPointerMove(x: number, y: number, gain = 1): void {
     if (!this.dragging) return
     const dx = x - this.lastX
     const dy = y - this.lastY
@@ -187,9 +188,9 @@ export class IsoCamera {
     this.lastY = y
     // The scene follows the pointer on both axes: drag right turns the house
     // right, drag up lifts the near side of the house up.
-    this.cfg.azimuth = this.clampAzimuth(this.cfg.azimuth - dx * this.cfg.sensitivity)
+    this.cfg.azimuth = this.clampAzimuth(this.cfg.azimuth - dx * this.cfg.sensitivity * gain)
     this.cfg.polar = THREE.MathUtils.clamp(
-      this.cfg.polar - dy * this.cfg.sensitivity,
+      this.cfg.polar - dy * this.cfg.sensitivity * gain,
       this.cfg.polarClamp[0],
       this.cfg.polarClamp[1],
     )

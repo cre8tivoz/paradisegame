@@ -375,12 +375,12 @@ export class Character implements Actor {
     const forward =
       -0.04 + swing * MathUtils.lerp(0.42, 0.72, pace) - c * (arm.sign > 0 ? 1 : 0.35) - reach * 0.95
     const lifted = this.raise[arm.sign > 0 ? 'L' : 'R']
-    const out = this.hang + (1 - move) * breathe * 0.006 + pace * 0.07 + c * 0.1 - reach * 0.12 + lifted * 1.9
+    const out = this.hang + (1 - move) * breathe * 0.006 + pace * 0.07 + c * 0.1 - reach * 0.12 + lifted * 2.2
     arm.upper.rotation.set(forward, 0, -arm.sign * (REST_ARM - out))
     const bend =
       0.16 + move * (0.14 - swing * 0.16) + pace * 1.15 + c * (arm.sign > 0 ? 0.4 : 0.35) + reach * 0.25 +
       (arm.sign < 0 ? this.manner.rightBend * (1 - move) : 0)
-    arm.fore.quaternion.setFromAxisAngle(arm.bendAxis, bend)
+    arm.fore.quaternion.setFromAxisAngle(arm.bendAxis, bend * (1 - lifted * 0.9))
     arm.hand.quaternion.setFromAxisAngle(arm.bendAxis, 0.08 + pace * 0.1 - reach * 0.2)
   }
 }

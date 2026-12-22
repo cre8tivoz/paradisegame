@@ -112,3 +112,43 @@ export function distanceToProxy(playerFeet: Vector3, proxy: Object3D): number {
   const z = Math.min(Math.max(playerFeet.z, box.min.z), box.max.z)
   return Math.hypot(playerFeet.x - x, playerFeet.z - z)
 }
+
+/** What the action buttons call each thing. Plain names; none of them says it matters. */
+const NAMES: Readonly<Record<string, string>> = {
+  '1a.needle': 'needle',
+  '1a.temple': 'her temple',
+  '1a.sling': 'the tie',
+  '1a.frame': 'photo',
+  '1a.sill': 'window sill',
+  '1a.note': 'note',
+  '1a.lighter': 'lighter',
+  '1a.body': 'Crystal',
+  '1a.sash': 'window',
+  '1a.wardrobe': 'wardrobe',
+  '1a.drawer': 'dresser',
+  '1a.magazines': 'magazines',
+  '1a.map': 'map',
+  'lodge.desk': 'desk',
+  'lodge.ashtray': 'ashtray',
+  'lodge.phone': 'phone',
+  'lodge.parlour-table': 'table',
+  'lodge.tv': 'television',
+  'lodge.lamp': 'lamp',
+  'lodge.commodore': 'car',
+  'lodge.diary': 'diary',
+  'kitchen.sink': 'sink',
+  'kitchen.stove': 'stove',
+  'kitchen.table': 'table',
+  'kitchen.fridge': 'fridge',
+  'verandah.stairs': 'stairs',
+  'yard.hammer': 'hammer',
+  'yard.shed': 'shed',
+  'yard.gate': 'gate',
+  'yard.hoist': 'clothes line',
+  rosie: 'Rosie',
+  moretti: 'Moretti',
+}
+
+export function nameOf(id: string): string {
+  return NAMES[id] ?? ''
+}

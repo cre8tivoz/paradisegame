@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   BufferAttribute,
   type BufferGeometry,
   CatmullRomCurve3,
@@ -40,12 +41,14 @@ export function surface(
   const { relief = 1, ...rest } = options
   const bump = tiled(name, 1 / w, 1 / h)
   bump.colorSpace = NoColorSpace
-  return new MeshStandardMaterial({
+  const material = new MeshStandardMaterial({
     map: tiled(name, 1 / w, 1 / h),
     bumpMap: bump,
     bumpScale: relief,
     ...rest,
   })
+  material.userData.metres = true
+  return material
 }
 
 /** Rewrite UVs so one unit is one metre, projected along the main face axis. */
@@ -101,7 +104,8 @@ export class Piece {
   box(material: Material, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, round = 0.006, segments = 2): this {
     const size = [x1 - x0, y1 - y0, z1 - z0] as const
     const radius = Math.min(round, Math.min(...size) * 0.49)
-    const geometry = new RoundedBoxGeometry(...size, segments, radius)
+    // Too fine an edge to see: spend twelve triangles, not a hundred.
+    const geometry = radius < 0.0035 ? new BoxGeometry(...size) : new RoundedBoxGeometry(...size, segments, radius)
     geometry.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
     const longest = size[1] >= size[0] && size[1] >= size[2] ? 'y' : size[0] >= size[2] ? 'x' : 'z'
     return this.add(material, geometry, { grain: longest })
@@ -170,12 +174,17 @@ export class Piece {
   }
 
   /** Merge everything into the group. Call once. */
-  bake(options: { castShadow?: boolean } = {}): Group {
+  bake(options: { castShadow?: boolean; storey?: 0 | 1; wall?: Vector3 } = {}): Group {
     for (const [material, list] of this.parts) {
       const geometry = mergeGeometries(list)
       const mesh = new Mesh(geometry, material)
       mesh.castShadow = options.castShadow ?? true
       mesh.receiveShadow = true
+      if (options.storey !== undefined) {
+        mesh.userData.storey = options.storey
+        mesh.userData.kind = options.wall === undefined ? 'prop' : 'wall'
+        if (options.wall !== undefined) mesh.userData.normal = options.wall.clone()
+      }
       this.group.add(mesh)
       for (const part of list) part.dispose()
     }

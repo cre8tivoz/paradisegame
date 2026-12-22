@@ -9,6 +9,7 @@ import {
   Object3D,
   Vector3,
 } from 'three'
+import { metreUVs } from './detail.ts'
 import type { Surface } from '../core/events.ts'
 import type { WalkableRegion } from './collision.ts'
 
@@ -35,7 +36,10 @@ export function slab(
   z0: number,
   z1: number,
 ): Mesh {
-  const mesh = new Mesh(new BoxGeometry(x1 - x0, y1 - y0, z1 - z0), material)
+  const geometry = new BoxGeometry(x1 - x0, y1 - y0, z1 - z0)
+  // Textures measured in metres line up across neighbouring slabs.
+  if (material.userData.metres === true) metreUVs(geometry, new Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
+  const mesh = new Mesh(geometry, material)
   mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
   mesh.castShadow = true
   mesh.receiveShadow = true
