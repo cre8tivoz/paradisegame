@@ -995,7 +995,7 @@ button:focus-visible,
 
 .cards-body {
   width: min(640px, 100%);
-  visibility: hidden;
+  opacity: 0;
 }
 
 .cards-body p {

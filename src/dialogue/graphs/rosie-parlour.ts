@@ -46,7 +46,7 @@ export const ROSIE_PARLOUR: DialogueGraph = {
       id: 'street',
       speaker: 'Rosie',
       // The whole point of her, and she has no idea she has just said it.
-      line: "This is Fitzroy Street, Detective. There's always a loud bang. You'd never sleep if you got up for every one of them.",
+      line: "This is Grey Street, Detective. There's always a loud bang. You'd never sleep if you got up for every one of them.",
       next: 'diary',
     },
     diary: {

@@ -53,7 +53,7 @@ const POSTS = {
 } as const
 
 const TRIPS: Readonly<Record<Chapter2Place, Trip>> = {
-  street: { id: 'street', name: 'Fitzroy Street', detail: "Mahoney's Bar and the Paradise Lodge" },
+  street: { id: 'street', name: 'Grey Street', detail: "Mahoney's Bar and the Paradise Lodge" },
   station: { id: 'station', name: 'St Kilda Police Station', detail: 'Your desk' },
   office: { id: 'office', name: 'Sterling & Co.', detail: 'Solicitors, Acland Street' },
 }
@@ -71,7 +71,7 @@ export interface StoryHost {
   readonly moretti: MorettiNpc
   readonly rosie: RosieNpc
   readonly lodge: Lodge
-  /** Fitzroy Street as Chapter 1 had it. */
+  /** Grey Street as Chapter 1 had it. */
   readonly street: Place
   /** What was taken away yesterday: the evidence, and Crystal. */
   readonly gone: readonly Object3D[]
@@ -131,7 +131,7 @@ export class Chapter2 {
 
     const { lodge, rosie, moretti } = host
 
-    // Fitzroy Street, the day after.
+    // Grey Street, the day after.
     lodge.setNextDay(true)
     this.putAwayYesterday(true)
     rosie.setStation('reception')

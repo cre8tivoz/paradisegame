@@ -70,7 +70,7 @@ const COMPLAINT_LOOK_READ = "Crystal's 1993 complaint, open on the desk."
 const MORNING_LOOK_PROPS = {
   'ps.files': 'Filing cabinets along the wall, drawers shut.',
   'ps.board': 'A noticeboard, mostly memos.',
-  'ps.window': 'A sash window. Grey morning over Fitzroy Street.',
+  'ps.window': 'A sash window. Cold morning over Grey Street.',
   'ps.printer': 'A dot matrix printer, warm from the overnight run.',
   'ps.clock': 'A station clock. Ten past seven.',
 } as const
@@ -101,7 +101,7 @@ const MORNING_LEAD_LINES = [
   {
     node: 'bar',
     speaker: 'Moretti',
-    line: "Mahoney's Bar, Fitzroy Street. That's where Rakov grabbed her.",
+    line: "Mahoney's Bar, Grey Street. That's where Rakov grabbed her.",
   },
   {
     node: 'lighter',
@@ -135,7 +135,7 @@ const BAR_BOOTH_LOOK_BEFORE = 'A red vinyl booth by the window.'
 const BAR_LOOK_PROPS = {
   'mb.counter': 'Beer taps and a worn timber counter. One tap drips into the tray.',
   'mb.shelves': 'Bottles along the back bar, most of them half full.',
-  'mb.window': 'The front window. Fitzroy Street is quiet before lunch.',
+  'mb.window': 'The front window. Grey Street is quiet before lunch.',
   'mb.booth': "Crystal's booth. From it she could watch the door.",
   'mb.jukebox': 'A Wurlitzer jukebox, lit up and humming to itself.',
   'mb.till': "Mark's open tab. 'M. — Tuesdays.' He never came back to settle it.",
@@ -251,7 +251,7 @@ const LODGE_REGISTER_LOOK_TALKED =
 const LODGE_LEDGER_LOOK = "Rosie's rent book. Every room has a line and a date."
 const LODGE_LEDGER_LOOK_TALKED = "Crystal's rent came from a solicitor's account: Sterling & Co."
 const LODGE_KEYS_LOOK = "Pigeonholes for nine rooms. Room 1A's key is gone; Room 4's is still on its hook."
-const LODGE_WINDOW_LOOK = 'Lace curtains over the front window. Fitzroy Street on a quiet afternoon.'
+const LODGE_WINDOW_LOOK = 'Lace curtains over the front window. Grey Street on a quiet afternoon.'
 const LODGE_STAIRS_LOOK = 'The main stairs. Room 1A is up on the first floor.'
 const LODGE_STAIRS_LOOK_TALKED = 'The main stairs. Room 1A is sealed off with police tape.'
 const LODGE_PARLOUR_LOOK = 'The parlour door. Crystal wrote in her notebook at the table inside.'
@@ -541,7 +541,7 @@ const OFFICE_MORETTI_WRAP_LINES = [
   {
     node: 'bank',
     speaker: 'Miller',
-    line: "Then he's our man. Take the ledger and the diary. The bank on Fitzroy Street opens at nine.",
+    line: "Then he's our man. Take the ledger and the diary. The bank on Grey Street opens at nine.",
   },
 ] as const
 
@@ -1162,7 +1162,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     'Crystal',
     'Victor Rakov',
     '14 August 1993',
-    "Mahoney's Bar, Fitzroy Street",
+    "Mahoney's Bar, Grey Street",
     'Barman on duty',
     'Withdrawn 16 August 1993. No charges.',
   ])
@@ -1301,7 +1301,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await pressKey(page, 'e')
   expect((await getDiagnostics(page)).chapter2?.phase).toBe('morning')
 
-  // The fade swaps the squad room for Fitzroy Street, outside Mahoney's Bar.
+  // The fade swaps the squad room for Grey Street, outside Mahoney's Bar.
   // They pull up outside. Nothing starts until Miller walks in himself.
   await arrive(page, 'bar')
   d = await getDiagnostics(page)
@@ -1322,7 +1322,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await expect(page.locator('.c2-fade')).not.toHaveClass(/is-out/)
   await expect(page.locator('.c2-location')).toBeVisible()
   await expect(page.locator('.c2-location')).toContainText("Mahoney's Bar")
-  await expect(page.locator('.c2-location')).toContainText('Fitzroy Street')
+  await expect(page.locator('.c2-location')).toContainText('Grey Street')
   await expect(page.locator('#action-button')).toBeHidden()
   await expect(page.locator('.dialogue')).toHaveClass(/is-open/)
 
@@ -1503,7 +1503,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   await expect(page.locator('.c2-fade')).not.toHaveClass(/is-out/)
   await expect(page.locator('.c2-location')).toBeVisible()
   await expect(page.locator('.c2-location')).toContainText('Paradise Lodge')
-  await expect(page.locator('.c2-location')).toContainText('Fitzroy Street')
+  await expect(page.locator('.c2-location')).toContainText('Grey Street')
   await expect(page.locator('#action-button')).toBeHidden()
   await expect(page.locator('.dialogue')).toHaveClass(/is-open/)
 
@@ -1904,7 +1904,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     await expect(page.locator('#action-button')).toHaveText('Look')
   }
 
-  // Moretti has the next stop now: the bank on Fitzroy Street.
+  // Moretti has the next stop now: the bank on Grey Street.
   await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(OFFICE_MORETTI_LOOK)
   await expect(page.locator('#action-button')).toHaveText('Talk')
@@ -1951,7 +1951,7 @@ async function carryOn(page: Page): Promise<void> {
   await stopAndPrepare(page)
   // Past the opening words.
   await page.keyboard.press('Escape')
-  await expect(page.locator('.cards')).toHaveCount(0, { timeout: 20_000 })
+  await expect(page.locator('.cards:not(.is-leaving)')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 20_000 })
   await page.getByRole('button', { name: 'Continue Chapter 2' }).click()
   await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter2', null, { timeout: 30_000 })
@@ -1978,10 +1978,10 @@ async function walkTo(page: Page, x: number, z: number): Promise<{ x: number; y:
   }, { x, z })
 }
 
-test('Chapter 2: Miller can walk Fitzroy Street in any order, and people answer for it', async ({ page, isMobile }) => {
+test('Chapter 2: Miller can walk Grey Street in any order, and people answer for it', async ({ page, isMobile }) => {
   test.setTimeout(240_000)
   await resume(page, 'street', {})
-  await expect(page.locator('.c2-location')).toContainText('Fitzroy Street')
+  await expect(page.locator('.c2-location')).toContainText('Grey Street')
   await expect(page.locator('#notebook-button')).toBeHidden()
   if (isMobile) await expect(page.locator('.move-zone')).toBeVisible()
 
@@ -2053,7 +2053,7 @@ test('Chapter 2: driving between places, and carrying on after closing the game'
   await arrive(page, 'lodge')
   let d = await getDiagnostics(page)
   expect(d.chapter2).toMatchObject({ place: 'station', dialogue: { active: false } })
-  await expect(page.locator('.c2-goal')).toHaveText('Drive to Fitzroy Street')
+  await expect(page.locator('.c2-goal')).toHaveText('Drive to Grey Street')
   await clickChapter2Target(page, 'moretti')
   await pressKey(page, 'e')
   expect((await getDiagnostics(page)).chapter2?.dialogue.graphId).toBe('chapter2.moretti.lodgeNext')
@@ -2070,7 +2070,7 @@ test('Chapter 2: driving between places, and carrying on after closing the game'
   await clickChapter2Target(page, 'ps.door')
   await expect(page.locator('#action-button')).toHaveText('Leave')
   await pressKey(page, 'e')
-  await page.getByRole('button', { name: 'Fitzroy Street' }).click()
+  await page.getByRole('button', { name: 'Grey Street' }).click()
   await arrive(page, 'lodge')
   expect((await getDiagnostics(page)).chapter2).toMatchObject({ place: 'street', indoors: null })
   await walkTo(page, 0, 1.6)

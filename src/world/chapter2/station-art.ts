@@ -46,7 +46,7 @@ export function nightTexture(): THREE.CanvasTexture {
   })
 }
 
-/** The next morning: cold sky, a low sun, rooftops across Fitzroy Street. */
+/** The next morning: cold sky, a low sun, rooftops across Grey Street. */
 export function morningTexture(): THREE.CanvasTexture {
   return canvasTexture(512, 384, (ctx) => {
     const sky = ctx.createLinearGradient(0, 0, 0, 384)
@@ -117,7 +117,7 @@ export function printoutTexture(): THREE.CanvasTexture {
       'Other party: V. Rakov',
       'Date: 14 August 1993',
       "Place: Mahoney's Bar",
-      'Fitzroy Street, St Kilda',
+      'Grey Street, St Kilda',
     ]
     let y = 122
     for (const line of lines) {

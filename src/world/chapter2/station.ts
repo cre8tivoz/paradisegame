@@ -93,7 +93,7 @@ export function buildStation(m: LodgeMaterials): Station {
     tread: 'floorboard',
   })
 
-  // === Window: Fitzroy Street through venetian blinds ===
+  // === Window: Grey Street through venetian blinds ===
   const night = nightTexture()
   const morning = morningTexture()
   const window = new Group()
@@ -415,7 +415,7 @@ const SCREENS: Record<TerminalStage, readonly string[]> = {
   0: ['VICPOL RECORDS', 'ST KILDA', '', '> SEARCH: CRYSTAL', 'NO PRIORS', 'NO LICENCE', 'NO INDEX MATCH', '', 'READY _'],
   1: ['VICPOL RECORDS', 'ST KILDA', '', '> SEARCH: V. RAKOV', 'RECORD FOUND', 'PULLING FILE...', '', 'PLEASE WAIT _'],
   2: ['VICPOL RECORDS', 'ST KILDA', '', '> SEARCH: V. RAKOV', 'RECORD FOUND', 'PULLING FILE...', '', 'PLEASE WAIT _'],
-  3: ['VICPOL RECORDS', 'ST KILDA', '', '> CROSS-REF: V. RAKOV', 'ASSOCIATE: CRYSTAL', "PLACE: MAHONEY'S BAR", 'FITZROY ST', '', 'READY _'],
+  3: ['VICPOL RECORDS', 'ST KILDA', '', '> CROSS-REF: V. RAKOV', 'ASSOCIATE: CRYSTAL', "PLACE: MAHONEY'S BAR", 'GREY ST', '', 'READY _'],
 }
 
 function drawTerminal(canvas: HTMLCanvasElement, map: CanvasTexture, stage: TerminalStage, mugshot: HTMLImageElement | null): void {

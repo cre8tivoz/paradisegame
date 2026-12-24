@@ -25,7 +25,7 @@ import { dawnThings, interviewThings, roomThings, searchThings } from './things.
 
 /**
  * Chapter 4, "Two Pairs of Hands": Sterling's safe, the interview room, Room 1A
- * in the small hours and Fitzroy Street at first light. The way through is
+ * in the small hours and Grey Street at first light. The way through is
  * straight, so there is no map this time. What is new is putting one piece of
  * evidence after another in front of somebody until they run out of answers.
  */

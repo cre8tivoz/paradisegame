@@ -1,10 +1,9 @@
-import { gsap } from 'gsap'
-
 /**
  * White words on black, one card after another: the opening and the credits.
  *
  * A tap, a click, Space or Enter goes on to the next card. Escape goes to the
- * end. Nothing behind the cards hears any of it.
+ * end. Nothing behind the cards hears any of it. Timed by the clock and faded
+ * by CSS, so a slow first few frames of the game can't stretch it out.
  */
 
 export interface Card {
@@ -28,8 +27,9 @@ export class Cards {
   private readonly cards: readonly Card[]
   private readonly onDone: () => void
   private readonly fade = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.15 : 0.8
-  private timeline: gsap.core.Timeline | undefined = undefined
+  private timer = 0
   private index = 0
+  private begun = false
   private leaving = false
   private over = false
 
@@ -48,7 +48,15 @@ export class Cards {
     parent.append(this.el)
     this.el.addEventListener('click', this.next)
     window.addEventListener('keydown', this.handleKey, { capture: true })
-    this.show(0)
+  }
+
+  /** Only black until this is called. */
+  start(): this {
+    if (!this.begun && !this.leaving && !this.over) {
+      this.begun = true
+      this.show(0)
+    }
+    return this
   }
 
   /** Take the cards away. `onDone` does not run. */
@@ -65,7 +73,7 @@ export class Cards {
   /** No more keys, no more timing. The black stays. */
   private stop(): void {
     this.over = true
-    this.timeline?.kill()
+    window.clearTimeout(this.timer)
     window.removeEventListener('keydown', this.handleKey, { capture: true })
   }
 
@@ -102,20 +110,29 @@ export class Cards {
       this.body.append(row)
     }
     this.hint.hidden = card.buttons !== undefined
-    this.timeline?.kill()
-    this.timeline = gsap.timeline().fromTo(this.body, { autoAlpha: 0 }, { autoAlpha: 1, duration: this.fade, delay: 0.25, ease: 'power1.inOut' })
-    if (card.buttons === undefined) this.timeline.call(() => this.leave(this.index + 1), [], `+=${card.hold}`)
+    // Read, so that the new words start from clear.
+    void this.body.offsetWidth
+    this.body.style.transition = `opacity ${this.fade}s ease-in-out 0.2s`
+    this.body.style.opacity = '1'
+    if (card.buttons === undefined) this.after(0.2 + this.fade + card.hold, () => this.leave(this.index + 1))
   }
 
   private leave(to: number): void {
     if (this.leaving || this.over) return
     this.leaving = true
-    this.timeline?.kill()
-    this.timeline = gsap.timeline().to(this.body, { autoAlpha: 0, duration: this.fade * 0.6, ease: 'power1.in', onComplete: () => this.show(to) })
+    const out = this.fade * 0.6
+    this.body.style.transition = `opacity ${out}s ease-in`
+    this.body.style.opacity = '0'
+    this.after(out, () => this.show(to))
+  }
+
+  private after(seconds: number, then: () => void): void {
+    window.clearTimeout(this.timer)
+    this.timer = window.setTimeout(then, seconds * 1000)
   }
 
   private readonly next = (): void => {
-    if (!this.waiting) this.leave(this.index + 1)
+    if (this.begun && !this.waiting) this.leave(this.index + 1)
   }
 
   private readonly handleKey = (event: KeyboardEvent): void => {

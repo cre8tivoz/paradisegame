@@ -6,8 +6,8 @@ export const CAPTIONS = {
   office: caption('Sterling &amp; Co.', 'Acland Street &middot; 1 March 1994'),
   interview: caption('Interview room', 'St Kilda Police &middot; 1 March 1994'),
   room1a: caption('Room 1A', 'After midnight &middot; 2 March 1994'),
-  street: caption('Fitzroy Street', 'Dawn &middot; 2 March 1994'),
-  lodge: caption('Paradise Lodge', 'Fitzroy Street &middot; 2 March 1994'),
+  street: caption('Grey Street', 'Dawn &middot; 2 March 1994'),
+  lodge: caption('Paradise Lodge', 'Grey Street &middot; 2 March 1994'),
 } as const
 
 export const OFFICE = {

@@ -50,7 +50,7 @@ const COMPLAINT = `
       <div><dt>Complainant</dt><dd>Crystal</dd></div>
       <div><dt>Other party</dt><dd>Victor Rakov</dd></div>
       <div><dt>Date</dt><dd>14 August 1993</dd></div>
-      <div><dt>Place</dt><dd>Mahoney's Bar, Fitzroy Street</dd></div>
+      <div><dt>Place</dt><dd>Mahoney's Bar, Grey Street</dd></div>
       <div><dt>Witness</dt><dd>Barman on duty</dd></div>
       <div><dt>Outcome</dt><dd>Withdrawn 16 August 1993. No charges.</dd></div>
     </dl>
@@ -161,7 +161,7 @@ export class Overlays {
       this.credits = new Cards(this.end, 'Credits', [
         ...CREDITS,
         { ...DESIGNED_BY, buttons: [{ text: 'Stay a while', act: () => this.close() }, { text: 'Back to the start', act: again }] },
-      ])
+      ]).start()
     })
     row.append(button)
     card.append(row)

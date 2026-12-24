@@ -78,7 +78,7 @@ export function objective(p: Progress, here: Chapter2Place, indoors: 'bar' | 'lo
   if (p.sterlingTalked) return 'Talk to Moretti'
   if (p.officeKnown) return here === 'office' ? 'Question Mr Sterling' : 'Drive to Sterling & Co.'
   if (p.markTalked) return 'Talk to Moretti about Sterling'
-  if (here !== 'street') return 'Drive to Fitzroy Street'
+  if (here !== 'street') return 'Drive to Grey Street'
   if (!p.barmanTalked) return indoors === 'bar' ? 'Talk to the barman' : "Go into Mahoney's Bar"
   if (indoors !== 'lodge') return 'Go to the Paradise Lodge'
   return p.rosieTalked ? 'Talk to Mark, by the stairs' : 'Talk to Rosie at reception'

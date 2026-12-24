@@ -6,7 +6,7 @@ import { BAR_ROW } from '../chapter2/bar.ts'
 import { asScenery } from './outdoors.ts'
 
 /**
- * Fitzroy Street around the lodge: road, tram tracks, kerbs, palms, and the
+ * Grey Street around the lodge: road, tram tracks, kerbs, palms, and the
  * terraces either side and across the way. Only the road and the footpath can
  * be walked on. The buildings are far enough off to be simple.
  */

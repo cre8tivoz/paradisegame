@@ -11,7 +11,7 @@ import { canvasTexture } from './canvas.ts'
 import { buildRoom, OUT, picture, type Hole } from './room.ts'
 
 /**
- * Mahoney's Bar: a corner-of-the-block pub a few doors up Fitzroy Street from
+ * Mahoney's Bar: a corner-of-the-block pub a few doors up Grey Street from
  * the lodge. A real building in the terrace. You look in through the front
  * window from the footpath and out through it from the booth.
  *

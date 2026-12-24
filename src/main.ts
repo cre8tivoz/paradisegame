@@ -25,7 +25,10 @@ async function boot(): Promise<void> {
   const player = new Player(miller)
   const game = new Game(player, rosie, moretti)
   // The game starts drawing on the next frame. Uncover it once that has shown.
-  requestAnimationFrame(() => requestAnimationFrame(() => loading?.remove()))
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    loading?.remove()
+    game.startOpening()
+  }))
   // Dev hook for click-target testing in the browser console.
   ;(window as unknown as { __lodge?: unknown }).__lodge = {
     project: (x: number, y: number, z: number) => game.debugProject(x, y, z),

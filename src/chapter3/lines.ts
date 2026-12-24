@@ -5,11 +5,11 @@ const DATE = '28 February 1994'
 
 export const CAPTIONS = {
   station: caption('St Kilda Police Station', DATE),
-  bank: caption('Southern Savings Bank', `Fitzroy Street &middot; ${DATE}`),
+  bank: caption('Southern Savings Bank', `Grey Street &middot; ${DATE}`),
   pier: caption('St Kilda Pier', `Sunset &middot; ${DATE}`),
-  street: caption('Fitzroy Street', `St Kilda &middot; ${DATE}`),
-  bar: caption("Mahoney's Bar", `Fitzroy Street &middot; ${DATE}`),
-  lodge: caption('Paradise Lodge', `Fitzroy Street &middot; ${DATE}`),
+  street: caption('Grey Street', `St Kilda &middot; ${DATE}`),
+  bar: caption("Mahoney's Bar", `Grey Street &middot; ${DATE}`),
+  lodge: caption('Paradise Lodge', `Grey Street &middot; ${DATE}`),
   room4: caption('Room 4', `Paradise Lodge &middot; ${DATE}`),
 } as const
 
@@ -67,4 +67,4 @@ export const COAT = { before: "A woman's coat, folded over a stool.", after: "Cr
 export const RAKOV = { before: 'Victor Rakov, with a line in the water.', after: 'Rakov. He has gone back to watching the line.' } as const
 export const TELLER = { before: 'The teller. His badge says Neville.', after: 'Neville. He keeps looking at the card.' } as const
 export const PAPERS = { 'bk.card': "A signature card. 'S. Sterling'.", 'bk.statement': "Crystal's statement, January and February." } as const
-export const DOORS = { station: 'The door to the street. There is work to do here first.', stationOpen: 'The door to the street. The Commodore is out the front.', bank: 'The doors to Fitzroy Street.', pier: 'The gate, and the way back to the shore.' } as const
+export const DOORS = { station: 'The door to the street. There is work to do here first.', stationOpen: 'The door to the street. The Commodore is out the front.', bank: 'The doors to Grey Street.', pier: 'The gate, and the way back to the shore.' } as const

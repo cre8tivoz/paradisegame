@@ -2,7 +2,7 @@
 
 export const OPENING_CAPTION = '<span>St Kilda Police Station</span><span>26 February 1994</span>'
 export const MORNING_CAPTION = '<span>St Kilda Police Station</span><span>27 February 1994</span>'
-export const BAR_CAPTION = "<span>Mahoney's Bar</span><span>Fitzroy Street &middot; 27 February 1994</span>"
+export const BAR_CAPTION = "<span>Mahoney's Bar</span><span>Grey Street &middot; 27 February 1994</span>"
 export const TERMINAL_LOOK_OPENING = 'A police terminal, green text on a black screen.'
 export const TERMINAL_LOOK_PULLING = 'The terminal is pulling V. Rakov’s record.'
 export const TERMINAL_LOOK_RECORD = 'V. Rakov’s record is on the screen. A 1993 charge sheet and a photograph.'
@@ -16,7 +16,7 @@ export const BAR_BOOTH_LOOK = 'A red vinyl booth by the window.'
 export const BAR_BOOTH_LOOK_TALKED = "Crystal's booth. From it she could watch the door."
 export const BAR_TILL_LOOK = 'A brass till. Bar tabs are clipped to the side.'
 export const BAR_TILL_LOOK_TALKED = "Mark's open tab. 'M. — Tuesdays.' He never came back to settle it."
-export const LODGE_CAPTION = '<span>Paradise Lodge</span><span>Fitzroy Street &middot; 27 February 1994</span>'
+export const LODGE_CAPTION = '<span>Paradise Lodge</span><span>Grey Street &middot; 27 February 1994</span>'
 export const LODGE_ROSIE_LOOK = 'Rosie, behind the reception desk.'
 export const LODGE_ROSIE_LOOK_TALKED = 'Rosie, watching the stairs.'
 export const LODGE_MARK_LOOK = 'Mark, by the stairs with a packed bag.'
@@ -28,7 +28,7 @@ export const LODGE_REGISTER_LOOK_TALKED =
 export const LODGE_LEDGER_LOOK = "Rosie's rent book. Every room has a line and a date."
 export const LODGE_LEDGER_LOOK_TALKED = "Crystal's rent came from a solicitor's account: Sterling & Co."
 export const LODGE_KEYS_LOOK = "Pigeonholes for nine rooms. Room 1A's key is gone; Room 4's is still on its hook."
-export const LODGE_WINDOW_LOOK = 'Lace curtains over the front window. Fitzroy Street on a quiet afternoon.'
+export const LODGE_WINDOW_LOOK = 'Lace curtains over the front window. Grey Street on a quiet afternoon.'
 export const LODGE_STAIRS_LOOK = 'The main stairs. Room 1A is up on the first floor.'
 export const LODGE_STAIRS_LOOK_TALKED = 'The main stairs. Room 1A is sealed off with police tape.'
 export const LODGE_PARLOUR_LOOK = 'The parlour door. Crystal wrote in her notebook at the table inside.'
@@ -54,13 +54,13 @@ export const OFFICE_WINDOW_LOOK = 'A sash window over Acland Street, late aftern
 export const OFFICE_COATS_LOOK = 'A coat stand by the door. Overcoat, hat and umbrella.'
 export const OFFICE_CLOCK_LOOK = 'A wall clock. Quarter past four.'
 
-export const STREET_CAPTION = '<span>Fitzroy Street</span><span>St Kilda &middot; 27 February 1994</span>'
+export const STREET_CAPTION = '<span>Grey Street</span><span>St Kilda &middot; 27 February 1994</span>'
 export const STATION_LOOK = {
   moretti: 'Constable Moretti, at the next desk.',
   files: 'Filing cabinets along the wall, drawers shut.',
   board: 'A noticeboard, mostly memos.',
   window: 'A sash window. The blinds are shut against the night.',
-  windowMorning: 'A sash window. Grey morning over Fitzroy Street.',
+  windowMorning: 'A sash window. Cold morning over Grey Street.',
   printer: 'A dot matrix printer, idle.',
   printerMorning: 'A dot matrix printer, warm from the overnight run.',
   clock: 'A station clock. Nearly ten.',
@@ -71,7 +71,7 @@ export const STATION_LOOK = {
 export const BAR_LOOK = {
   counter: 'Beer taps and a worn timber counter. One tap drips into the tray.',
   shelves: 'Bottles along the back bar, most of them half full.',
-  window: 'The front window. Fitzroy Street is quiet before lunch.',
+  window: 'The front window. Grey Street is quiet before lunch.',
   jukebox: 'A Wurlitzer jukebox, lit up and humming to itself.',
   photos: "Framed photos of Mahoney's football teams, 1974 to 1989.",
   dartboard: 'A dartboard on the side wall. The chalk score is half rubbed out.',

@@ -193,7 +193,7 @@ export const ROOM_WRAP = run('chapter4.moretti.roomWrap', [
   ['Miller', "I'll shut the window."],
 ])
 
-// === Fitzroy Street, first light ===
+// === Grey Street, first light ===
 
 export const DAWN_INTRO = run('chapter4.dawn.intro', [['Moretti', "They're both in the cells, sir. I put them at opposite ends."]])
 

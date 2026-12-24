@@ -52,7 +52,7 @@ export interface Mood {
 }
 
 export const MOODS = {
-  /** Three in the afternoon on Fitzroy Street. */
+  /** Three in the afternoon on Grey Street. */
   street: { toSun: LOW_SUN, color: 0xffd9a3, indoor: 5.2, outdoor: 2.7, ambient: 0.1, hemisphere: 0.35, environment: 0.78, sky: true },
   /** Ten at night: a street lamp through the blinds, and the tubes overhead. */
   night: { toSun: new Vector3(-0.35, 0.55, 1).normalize(), color: 0xffb765, indoor: 1.5, outdoor: 1.5, ambient: 0.1, hemisphere: 0.28, environment: 0.36, sky: false, still: true },
@@ -60,7 +60,7 @@ export const MOODS = {
   morning: { toSun: new Vector3(-0.35, 0.5, 1).normalize(), color: 0xdfe9f2, indoor: 3.8, outdoor: 3.8, ambient: 0.16, hemisphere: 0.45, environment: 0.62, sky: false, still: true },
   /** Late sun over the bay, straight in at Sterling's window. */
   gold: { toSun: new Vector3(-0.5, 0.44, 1).normalize(), color: 0xffc27a, indoor: 6, outdoor: 6, ambient: 0.1, hemisphere: 0.32, environment: 0.5, sky: false, still: true },
-  /** Nine on Monday, sun straight down Fitzroy Street into the bank. */
+  /** Nine on Monday, sun straight down Grey Street into the bank. */
   bank: { toSun: new Vector3(-0.45, 0.62, -1).normalize(), color: 0xffe6c2, indoor: 4.6, outdoor: 4.6, ambient: 0.16, hemisphere: 0.42, environment: 0.6, sky: false, still: true },
   /** Sun going into the bay off the end of St Kilda Pier. */
   dusk: { toSun: new Vector3(-0.42, 0.13, 1).normalize(), color: 0xff9a58, indoor: 3.4, outdoor: 3.4, ambient: 0.16, hemisphere: 0.42, environment: 0.42, sky: true, skyTop: 0x27406f, skyLow: 0xf0925a, glow: 2.6, cloud: 0.85 },
@@ -72,7 +72,7 @@ export const MOODS = {
   tube: { toSun: new Vector3(0.12, 1, -0.2).normalize(), color: 0xe9f2e4, indoor: 1.7, outdoor: 1.7, ambient: 0.13, hemisphere: 0.36, environment: 0.42, sky: false, still: true },
   /** Ten to two in the morning, waiting in 1A. */
   vigil: { toSun: new Vector3(-2.6, 4, -9).normalize(), color: 0x8fa9d8, indoor: 0.7, outdoor: 0.75, ambient: 0.05, hemisphere: 0.1, environment: 0.12, sky: true, skyTop: 0x070c1a, skyLow: 0x1c2238, glow: 0 },
-  /** First light down Fitzroy Street. */
+  /** First light down Grey Street. */
   dawn: { toSun: new Vector3(-0.62, 0.2, -1).normalize(), color: 0xffb98a, indoor: 2.4, outdoor: 2.5, ambient: 0.14, hemisphere: 0.42, environment: 0.44, sky: true, skyTop: 0x54719c, skyLow: 0xf2b99a, glow: 1.7, cloud: 0.55 },
 } satisfies Record<string, Mood>
 

@@ -199,7 +199,7 @@ export const CHAPTER2_MORETTI_LEAD: DialogueGraph = {
     bar: {
       id: 'bar',
       speaker: 'Moretti',
-      line: "Mahoney's Bar, Fitzroy Street. That's where Rakov grabbed her.",
+      line: "Mahoney's Bar, Grey Street. That's where Rakov grabbed her.",
       next: 'lighter',
     },
     lighter: {
@@ -888,7 +888,7 @@ export const CHAPTER2_OFFICE_MORETTI_WAIT: DialogueGraph = {
   },
 }
 
-/** After Sterling slips: the ledger, the diary and the bank on Fitzroy Street. */
+/** After Sterling slips: the ledger, the diary and the bank on Grey Street. */
 export const CHAPTER2_OFFICE_MORETTI_WRAP: DialogueGraph = {
   id: 'chapter2.office.moretti.wrap',
   start: 'pictures',
@@ -902,7 +902,7 @@ export const CHAPTER2_OFFICE_MORETTI_WRAP: DialogueGraph = {
     bank: {
       id: 'bank',
       speaker: 'Miller',
-      line: "Then he's our man. Take the ledger and the diary. The bank on Fitzroy Street opens at nine.",
+      line: "Then he's our man. Take the ledger and the diary. The bank on Grey Street opens at nine.",
     },
   },
 }

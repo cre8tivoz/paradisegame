@@ -10,7 +10,7 @@ import { aabb, mat, tagStorey } from '../kit.ts'
 import { bankSignTexture, calendarTexture, cardTexture, noticeTexture, ratesTexture, statementTexture } from './bank-art.ts'
 
 /**
- * Southern Savings Bank, Fitzroy Street, nine on a Monday morning. An old
+ * Southern Savings Bank, Grey Street, nine on a Monday morning. An old
  * banking hall done over in the eighties: high plaster ceiling and a marble
  * floor, laminate and brass and toughened glass.
  */
@@ -87,7 +87,7 @@ export function buildBank(m: LodgeMaterials): Bank {
     tread: 'marble',
   })
 
-  // === Street side: shopfront window, glass doors, Fitzroy Street outside ===
+  // === Street side: shopfront window, glass doors, Grey Street outside ===
   const front = new Piece('bank.front', group)
   for (const x of [WINDOW.a, (WINDOW.a + WINDOW.b) / 2 - 0.03, WINDOW.b - 0.06]) front.box(chrome, x, x + 0.06, WINDOW.y0, WINDOW.y1, Z0 - 0.14, Z0 - 0.08, 0.006, 2)
   for (const y of [WINDOW.y0, WINDOW.y1 - 0.06, 2.35]) front.box(chrome, WINDOW.a, WINDOW.b, y, y + 0.06, Z0 - 0.14, Z0 - 0.08, 0.006, 2)

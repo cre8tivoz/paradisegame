@@ -54,7 +54,7 @@ async function carryOn(page: Page, button: string): Promise<void> {
   })
   // Past the opening words.
   await page.keyboard.press('Escape')
-  await expect(page.locator('.cards')).toHaveCount(0, { timeout: 20_000 })
+  await expect(page.locator('.cards:not(.is-leaving)')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 20_000 })
   // On a phone the list is folded away.
   const more = page.getByRole('button', { name: 'Chapters', exact: true })
@@ -251,7 +251,7 @@ test('Chapter 3: everything can be looked at, place by place', async ({ page }) 
   // By day the car goes round the usual places, and the lodge is quiet.
   await use(page, 'bk.door', 'Leave')
   await expect(page.locator('.c2-trip')).toHaveCount(2)
-  await page.getByRole('button', { name: 'Fitzroy Street' }).click()
+  await page.getByRole('button', { name: 'Grey Street' }).click()
   await settled(page)
   expect(await state(page)).toMatchObject({ place: 'street', phase: 'morning' })
   await use(page, 'rosie', 'Talk')

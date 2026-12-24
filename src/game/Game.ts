@@ -83,7 +83,7 @@ import { createSeededRandom } from '../utils/random.ts'
  * collision solver uses their merged solids and floors. Picking uses only
  * invisible hit proxies from the interactable registry.
  *
- * All of that is one Place, Fitzroy Street. Chapter 2 swaps in others.
+ * All of that is one Place, Grey Street. Chapter 2 swaps in others.
  */
 
 type InteractionState = 'idle' | 'walking' | 'inRange' | 'acting' | 'blocked'
@@ -216,7 +216,7 @@ export class Game {
   private readonly player: Player
   private readonly lodge: Lodge
   private readonly verandahRoof: THREE.Object3D
-  /** Fitzroy Street as Chapter 1 has it. */
+  /** Grey Street as Chapter 1 has it. */
   private readonly street: Place
   /** Where Miller is. */
   private place: Place
@@ -526,7 +526,7 @@ export class Game {
         void this.enterChapter2()
       },
     )
-    this.playOpening()
+    this.mountOpening()
     const stored = this.sceneManager.stored
     this.picker = new ChapterPicker(this.hudRoot, this.chapterChoices(stored))
 
@@ -2429,8 +2429,13 @@ export class Game {
     }
   }
 
+  /** The loading screen has gone, so the opening can be seen. */
+  startOpening(): void {
+    this.opening?.start()
+  }
+
   /** The opening words, then the title card coming up on the same black. */
-  private playOpening(): void {
+  private mountOpening(): void {
     document.body.classList.add('is-opening')
     const opening = new Cards(document.body, 'Opening', OPENING, () => {
       this.opening = null

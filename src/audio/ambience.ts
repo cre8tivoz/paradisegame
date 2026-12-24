@@ -7,7 +7,7 @@ import type { Mixer } from './mixer.ts'
  *
  * ASSETS.md asks for four things in scene 1:
  *
- * - **Street:** traffic on Fitzroy Street, a tram two blocks off, gulls
+ * - **Street:** traffic on Grey Street, a tram two blocks off, gulls
  * - **Lodge interior:** the building settling, a clock, a radio in another room,
  *   "silence with weight"
  * - **Room 1A:** almost nothing. Distant traffic through the open sash. Flies
@@ -115,7 +115,7 @@ export class Ambience {
   }
 
   /**
-   * Fitzroy Street. Traffic is low noise with a slow swell in it, the tram is a
+   * Grey Street. Traffic is low noise with a slow swell in it, the tram is a
    * band of rumble two blocks off, and the gulls are occasional.
    */
   private buildStreet(): Bed {

@@ -86,7 +86,7 @@ export const STERLING_QUESTIONS: readonly Question[] = [
     right: ['insulin'],
     wrong: {
       'trust-deed': 'Papers, then. I am a solicitor. I carry papers.',
-      needle: "You'd find one of those in any gutter on Fitzroy Street. What has it got to do with me?",
+      needle: "You'd find one of those in any gutter on Grey Street. What has it got to do with me?",
       frame: "That's Mr Rakov in the photograph. I'd have thought that was your answer.",
     },
   },
@@ -119,7 +119,7 @@ export const MARK_QUESTIONS: readonly Question[] = [
     right: ['rakov-statement'],
     wrong: {
       complaint: "Rakov? He broke her arm, near enough. It's in your own files. She wouldn't go near him.",
-      lighter: "Half of Fitzroy Street's got one of those.",
+      lighter: "Half of Grey Street's got one of those.",
       register: "That's me signing in. I never said I wasn't staying here.",
     },
   },

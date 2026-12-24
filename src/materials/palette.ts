@@ -14,7 +14,7 @@ export const EXTERIOR = {
   /**
    * Not in ASSETS.md, same class of assumption as the glove colour.
    *
-   * `bitumen` is Fitzroy Street, which ASSETS.md asks to read wet even though
+   * `bitumen` is Grey Street, which ASSETS.md asks to read wet even though
    * it has not rained. `sky` is 3pm February and is deliberately pale and hot
    * rather than a postcard blue, for the same reason `ROOM_1A.daylight` is
    * blown: it is the exposure reference for every exterior shot.
@@ -101,7 +101,7 @@ export const POLICE = {
 } as const
 
 /**
- * Mahoney's Bar, Fitzroy Street, before the lunch crowd. A 1994 St Kilda
+ * Mahoney's Bar, Grey Street, before the lunch crowd. A 1994 St Kilda
  * public bar: warm ochre wallpaper over a dark timber dado, worn floorboards,
  * a burgundy runner, brass rails and glass, and late-morning daylight through
  * the front window. Scene 3 assumptions, kept together so the room can be
@@ -136,7 +136,7 @@ export const BAR = {
 } as const
 
 /**
- * The Paradise Lodge, Fitzroy Street, reception and stair hall. Chapter 2,
+ * The Paradise Lodge, Grey Street, reception and stair hall. Chapter 2,
  * scene 4. A warm Edwardian guesthouse lobby: sage-cream striped wallpaper
  * over a dark timber dado, oak boards under a burgundy rug, a polished
  * reception desk and key rack, and afternoon light through lace curtains.

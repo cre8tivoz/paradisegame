@@ -1719,6 +1719,9 @@ test('Scene 1: real-input case flow, ending, save and reload', async ({ page }) 
   expect(d.chapter).toBe('scene1')
   expect(d.chapter2).toBeNull()
   expect(await page.locator('.c2-location').count()).toBe(0)
+  // Past the opening words, which cover everything until then.
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.cards:not(.is-leaving)')).toHaveCount(0)
   // On a phone the list is folded behind one button, clear of the front door.
   const chapters = page.getByRole('button', { name: 'Chapters', exact: true })
   const folded = await chapters.isVisible()
