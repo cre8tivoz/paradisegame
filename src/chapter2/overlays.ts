@@ -1,5 +1,7 @@
 import { gsap } from 'gsap'
 import { asset } from '../core/asset.ts'
+import { Cards } from '../ui/cards.ts'
+import { CREDITS, DESIGNED_BY } from '../ui/credits.ts'
 
 /** Everything the later chapters lay over the picture: captions, papers, the fade, the car and the questions. */
 
@@ -67,6 +69,7 @@ export class Overlays {
   private timeline: gsap.core.Timeline | undefined = undefined
   private readonly page: HTMLDivElement
   private readonly end: HTMLDivElement
+  private credits: Cards | null = null
   private showing: Showing | null = null
   private readonly onClose: () => void
 
@@ -135,7 +138,7 @@ export class Overlays {
     this.reveal('page', this.page)
   }
 
-  /** The last card in the game. */
+  /** How it all came out. The credits follow. */
   showEnding(title: string, words: readonly string[], again: () => void): void {
     const card = document.createElement('div')
     card.className = 'c4-end-card'
@@ -150,13 +153,17 @@ export class Overlays {
     }
     const row = document.createElement('div')
     row.className = 'c4-end-buttons'
-    for (const [text, act] of [['Stay a while', () => this.close()], ['Back to the start', again]] as const) {
-      const button = document.createElement('button')
-      button.type = 'button'
-      button.textContent = text
-      button.addEventListener('click', act)
-      row.append(button)
-    }
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = 'Credits'
+    button.addEventListener('click', () => {
+      button.disabled = true
+      this.credits = new Cards(this.end, 'Credits', [
+        ...CREDITS,
+        { ...DESIGNED_BY, buttons: [{ text: 'Stay a while', act: () => this.close() }, { text: 'Back to the start', act: again }] },
+      ])
+    })
+    row.append(button)
     card.append(row)
     this.end.replaceChildren(card)
     this.reveal('end', this.end)
@@ -258,6 +265,7 @@ export class Overlays {
 
   dispose(): void {
     this.timeline?.kill()
+    this.credits?.dispose()
     gsap.killTweensOf(this.fade)
     for (const element of [this.top, this.papers.record, this.papers.complaint, this.map, this.page, this.end, this.fade]) element.remove()
   }
@@ -272,6 +280,8 @@ export class Overlays {
 
   private hide(): void {
     this.showing = null
+    this.credits?.dispose()
+    this.credits = null
     for (const element of [this.papers.record, this.papers.complaint, this.map, this.page, this.end]) {
       element.classList.remove('is-open')
       element.setAttribute('aria-hidden', 'true')

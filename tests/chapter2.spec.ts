@@ -1949,6 +1949,9 @@ async function carryOn(page: Page): Promise<void> {
   await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 2)
   await stopAndPrepare(page)
+  // Past the opening words.
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.cards')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 20_000 })
   await page.getByRole('button', { name: 'Continue Chapter 2' }).click()
   await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.chapter === 'chapter2', null, { timeout: 30_000 })

@@ -1,3 +1,4 @@
+import { gsap } from 'gsap'
 import * as THREE from 'three'
 import { Loop } from '../core/loop.ts'
 import { type CameraFocus, IsoCamera, LODGE_OVERVIEW } from '../systems/iso-camera.ts'
@@ -49,6 +50,8 @@ import {
 import { Audio } from '../audio/audio.ts'
 import { Hud } from '../ui/hud.ts'
 import { TitleCard } from '../ui/title-card.ts'
+import { Cards } from '../ui/cards.ts'
+import { OPENING } from '../ui/credits.ts'
 import { type ChapterChoice, ChapterPicker } from '../ui/chapter-picker.ts'
 import { ActionControls, type ActionLabel } from '../ui/controls.ts'
 import { SoundControls } from '../ui/sound-controls.ts'
@@ -221,7 +224,9 @@ export class Game {
   private readonly gateTracker: GateTracker
   private readonly sceneManager: SceneManager
   private readonly audio = new Audio()
-  private readonly titleCard: TitleCard
+  /** The words before the title card, while they are up. */
+  private opening: Cards | null = null
+  private titleCard: TitleCard | null = null
   private readonly picker: ChapterPicker
   private readonly runner = new DialogueRunner()
   private readonly notebook: Notebook
@@ -521,7 +526,7 @@ export class Game {
         void this.enterChapter2()
       },
     )
-    this.titleCard = new TitleCard(document.body)
+    this.playOpening()
     const stored = this.sceneManager.stored
     this.picker = new ChapterPicker(this.hudRoot, this.chapterChoices(stored))
 
@@ -988,6 +993,7 @@ export class Game {
   private isWorldBlocked(): boolean {
     return (
       this.sceneEnded ||
+      this.opening !== null ||
       this.story?.blocked === true ||
       this.runner.isActive ||
       this.notebook.isOpen ||
@@ -1993,7 +1999,8 @@ export class Game {
   /** Clear Chapter 1 off the screen. False if a later chapter is already up. */
   private leaveForLater(): boolean {
     if (this.story !== null || this.storyStarting) return false
-    this.titleCard.skip()
+    this.endOpening()
+    this.titleCard?.skip()
     this.player.stop()
     this.cancelPendingAction()
     this.cancelSelection()
@@ -2223,7 +2230,8 @@ export class Game {
     if (this.story !== null) {
       return
     }
-    this.titleCard.skip()
+    this.endOpening()
+    this.titleCard?.skip()
     if (!this.sceneEnded) {
       this.completeScene()
     }
@@ -2421,15 +2429,39 @@ export class Game {
     }
   }
 
+  /** The opening words, then the title card coming up on the same black. */
+  private playOpening(): void {
+    document.body.classList.add('is-opening')
+    const opening = new Cards(document.body, 'Opening', OPENING, () => {
+      this.opening = null
+      document.body.classList.remove('is-opening')
+      this.titleCard = new TitleCard(document.body)
+      opening.el.classList.add('is-leaving')
+      // The title card is solid black by now, and takes over from here.
+      gsap.delayedCall(0.45, () => opening.el.remove())
+    })
+    this.opening = opening
+  }
+
+  /** Straight past the opening words, with no title card after them. */
+  private endOpening(): void {
+    document.body.classList.remove('is-opening')
+    this.opening?.dispose()
+    this.opening = null
+    document.querySelector('.cards.is-leaving')?.remove()
+  }
+
   /** Test hook: skip the opening title card immediately. */
   skipTitleCard(): void {
-    this.titleCard.skip()
+    this.endOpening()
+    this.titleCard?.skip()
     this.picker.dismiss()
   }
 
   /** Test hook: settle the opening title card immediately. */
   settleTitleCard(): void {
-    this.titleCard.settle()
+    this.endOpening()
+    this.titleCard?.settle()
   }
 
   /** Re-seed deterministic visual randomness. */
@@ -2469,7 +2501,8 @@ export class Game {
       return
     }
     this.pendingBagDialogue = null
-    this.titleCard.skip()
+    this.endOpening()
+    this.titleCard?.skip()
     this.player.stop()
     this.cancelPendingAction()
     this.cancelSelection()
@@ -2604,7 +2637,8 @@ export class Game {
     this.soundControls.dispose()
     this.controls.dispose()
     this.sceneManager.dispose()
-    this.titleCard.dispose()
+    this.opening?.dispose()
+    this.titleCard?.dispose()
     this.picker.dispose()
     this.moretti.onBagged = undefined
     this.audio.dispose()

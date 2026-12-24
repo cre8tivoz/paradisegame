@@ -51,6 +51,9 @@ async function carryOn(page: Page, button: string): Promise<void> {
     g.loop.stop()
     g.renderer.render = () => {}
   })
+  // Past the opening words.
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.cards')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 20_000 })
   // On a phone the list is folded away.
   const more = page.getByRole('button', { name: 'Chapters', exact: true })
@@ -215,7 +218,20 @@ test('Chapter 4: from the safe to the footpath', async ({ page }) => {
   const end = page.locator('.c4-end')
   await expect(end).toContainText('Stephen Mark Sterling was charged with murder')
   await expect(page.locator('.hint')).toHaveCSS('opacity', '0')
+  // The credits, one card at a time, to the last one, which waits.
+  await page.getByRole('button', { name: 'Credits' }).click()
+  const credits = page.locator('.cards')
+  await expect(credits).toContainText('Made from scratch for this game')
+  await credits.click()
+  await expect(credits).toContainText('three.js')
+  await page.keyboard.press('Space')
+  await expect(credits).toContainText('Claudia & Camillo & Claude')
+  await credits.click()
+  await expect(credits).toContainText('Slopicelli Andronis')
+  await expect(credits).toContainText('for Bad Character Books')
+  await expect(page.getByRole('button', { name: 'Back to the start' })).toBeVisible()
   await page.getByRole('button', { name: 'Stay a while' }).click()
+  await expect(credits).toHaveCount(0)
   await expect(end).toBeHidden()
   await use(page, 'moretti', 'Talk')
   await hear(page, 'chapter4.moretti.done')

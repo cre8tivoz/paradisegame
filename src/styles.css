@@ -965,6 +965,82 @@ button:focus-visible,
   pointer-events: auto;
 }
 
+.cards {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  display: grid;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
+  background: #000;
+  color: #fff;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Under the title card, which fades in on top of the same black. */
+.cards.is-leaving {
+  z-index: 39;
+  pointer-events: none;
+}
+
+.c4-end .cards {
+  animation: c4-end-in 1s ease-out both;
+}
+
+.is-opening .hud {
+  visibility: hidden;
+}
+
+.cards-body {
+  width: min(640px, 100%);
+  visibility: hidden;
+}
+
+.cards-body p {
+  margin: 0;
+}
+
+.cards-line {
+  font-size: clamp(1.2rem, 2.6vw, 1.65rem);
+  font-weight: 600;
+  line-height: 1.55;
+  text-wrap: balance;
+}
+
+.cards-small {
+  font-size: 0.95rem;
+  line-height: 1.7;
+  opacity: 0.8;
+}
+
+.cards-small:first-child {
+  margin-bottom: 10px;
+}
+
+.cards-line + .cards-small {
+  margin-top: 10px;
+}
+
+.cards-hint {
+  position: absolute;
+  right: 0;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  left: 0;
+  margin: 0;
+  font-size: 0.8rem;
+  opacity: 0.6;
+}
+
+.cards .c4-end-buttons {
+  margin-top: 34px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .c4-end .cards { animation: none; }
+}
+
 .title-card {
   position: fixed;
   inset: 0;

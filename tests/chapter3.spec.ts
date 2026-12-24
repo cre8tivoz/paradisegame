@@ -52,6 +52,9 @@ async function carryOn(page: Page, button: string): Promise<void> {
     g.loop.stop()
     g.renderer.render = () => {}
   })
+  // Past the opening words.
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.cards')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 20_000 })
   // On a phone the list is folded away.
   const more = page.getByRole('button', { name: 'Chapters', exact: true })
