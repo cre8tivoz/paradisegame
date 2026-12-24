@@ -66,8 +66,11 @@ async function bootClock(page: Page, reducedMotion: 'reduce' | 'no-preference'):
   })
   // Pause just ahead of the current fake time; a large jump would distort
   // the first GSAP ticker delta after the clock resumes for the probe.
-  const now = await page.evaluate(() => Date.now())
-  await page.clock.pauseAt(new Date(now + 250))
+  // On a busy machine the clock can pass that moment first, so read it again.
+  await expect(async () => {
+    const now = await page.evaluate(() => Date.now())
+    await page.clock.pauseAt(new Date(now + 250))
+  }).toPass({ timeout: 20_000 })
 }
 
 function getRect(page: Page, selector: string) {
