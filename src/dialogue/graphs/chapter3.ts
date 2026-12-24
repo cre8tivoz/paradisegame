@@ -31,7 +31,7 @@ export const MORETTI_LEAD = run('chapter3.moretti.lead', [
   ['Miller', "He does. Let's see how careful he's been with her money. The bank's open."],
 ])
 
-export const MORETTI_BANK_NEXT = run('chapter3.moretti.bankNext', [['Moretti', "Southern Savings, on Grey Street. That's where he kept her trust."]])
+export const MORETTI_BANK_NEXT = run('chapter3.moretti.bankNext', [['Moretti', "Southern Savings, on Fitzroy Street. That's where he kept her trust."]])
 
 // === The bank ===
 

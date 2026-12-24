@@ -54,7 +54,7 @@ const POSTS = {
 } as const
 
 const TRIPS: Readonly<Record<Chapter3Place, Trip>> = {
-  bank: { id: 'bank', name: 'Southern Savings Bank', detail: 'Grey Street' },
+  bank: { id: 'bank', name: 'Southern Savings Bank', detail: 'Fitzroy Street' },
   pier: { id: 'pier', name: 'St Kilda Pier', detail: 'Rakov fishes there at sundown' },
   street: { id: 'street', name: 'Grey Street', detail: "Mahoney's Bar and the Paradise Lodge" },
   station: { id: 'station', name: 'St Kilda Police Station', detail: 'Your desk' },

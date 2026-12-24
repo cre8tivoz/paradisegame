@@ -221,6 +221,8 @@ test('Chapter 4: from the safe to the footpath', async ({ page }) => {
   // The credits, one card at a time, to the last one, which waits.
   await page.getByRole('button', { name: 'Credits' }).click()
   const credits = page.locator('.cards')
+  await expect(credits).toContainText('Assets from Envato')
+  await credits.click()
   await expect(credits).toContainText('Made from scratch for this game')
   await credits.click()
   await expect(credits).toContainText('three.js')

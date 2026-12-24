@@ -30,7 +30,7 @@ His full name is Stephen Mark Sterling. He signs bank forms "S. Sterling" and te
 ## Chapter 3: The Money (Monday 28 February 1994)
 
 1. **Police station, morning.** The hammer results are in. The prints are not Rakov's and match nobody on file. *Goal: find whose they are.*
-2. **The bank, Grey Street (new place).** The teller remembers Crystal at ten past three on Tuesday. Miller compares the "S. Sterling" signature card with the lodge register: same hand. *New people: the teller.*
+2. **The bank, Fitzroy Street (new place).** The teller remembers Crystal at ten past three on Tuesday. Miller compares the "S. Sterling" signature card with the lodge register: same hand. *New people: the teller.*
 3. **St Kilda Pier, dusk (new place).** Rakov talks. He hid her, he was in the back lane at 2am, and he saw a young man let an older man in through the gate. *New 3D person: Rakov.*
 4. **The lodge, night (Room 4 opens up).** Rosie admits the double rent. Mark has gone. Miller searches Room 4 and bags a glass with his prints on it. *Chapter ends: the prints match the hammer.*
 

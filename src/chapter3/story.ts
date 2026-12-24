@@ -89,7 +89,7 @@ export function objective(p: Progress, here: Chapter3Place, indoors: Whereabouts
     if (!p.reportRead) return 'Read the lab report on your desk'
     if (!p.leadDone) return 'Talk to Moretti about the hammer'
     if (p.pierKnown) return 'Drive to St Kilda Pier'
-    if (!p.tellerTalked) return here === 'bank' ? 'Talk to the teller' : 'Drive to the bank on Grey Street'
+    if (!p.tellerTalked) return here === 'bank' ? 'Talk to the teller' : 'Drive to the bank on Fitzroy Street'
     if (!p.cardSeen || !p.statementSeen) return here === 'bank' ? 'Examine the papers on the counter' : 'Go back to the bank'
     if (!p.handMatched) return 'Open your notebook. Who else writes like that card?'
     return 'Talk to Moretti'

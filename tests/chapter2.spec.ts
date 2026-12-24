@@ -541,7 +541,7 @@ const OFFICE_MORETTI_WRAP_LINES = [
   {
     node: 'bank',
     speaker: 'Miller',
-    line: "Then he's our man. Take the ledger and the diary. The bank on Grey Street opens at nine.",
+    line: "Then he's our man. Take the ledger and the diary. The bank on Fitzroy Street opens at nine.",
   },
 ] as const
 
@@ -1904,7 +1904,7 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
     await expect(page.locator('#action-button')).toHaveText('Look')
   }
 
-  // Moretti has the next stop now: the bank on Grey Street.
+  // Moretti has the next stop now: the bank on Fitzroy Street.
   await clickChapter2Target(page, 'moretti')
   await expect(page.locator('#look-line')).toHaveText(OFFICE_MORETTI_LOOK)
   await expect(page.locator('#action-button')).toHaveText('Talk')

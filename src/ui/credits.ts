@@ -8,6 +8,7 @@ export const OPENING: readonly Card[] = [
 
 /** What comes up after the ending. Only things that are really in the game. */
 export const CREDITS: readonly Card[] = [
+  { over: 'Pictures', lines: ['Assets from Envato', 'Images generated in Nano Banana'], hold: 4 },
   { over: 'Sound', lines: ['Made from scratch for this game'], under: ['No recordings used'], hold: 3.6 },
   { over: 'Built with', lines: ['three.js', 'GSAP'], under: ['by the three.js authors and GreenSock'], hold: 3.6 },
   { over: '3D design by', lines: ['Claudia & Camillo & Claude'], hold: 4 },

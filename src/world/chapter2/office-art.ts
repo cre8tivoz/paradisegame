@@ -344,7 +344,8 @@ export function ledgerTexture(): THREE.CanvasTexture {
     ctx.fillStyle = '#3d3326'
     ctx.font = '700 13px Georgia, serif'
     ctx.fillText('BANK', 282, 98)
-    ctx.fillText('NATIONAL — GREY ST', 282, 122)
+    ctx.fillText('SOUTHERN SAVINGS', 282, 120)
+    ctx.fillText('FITZROY ST', 282, 140)
     ctx.font = 'italic 16px Georgia, serif'
     ctx.fillStyle = '#3c4650'
     ctx.fillText('Statement to 18 Feb', 282, 166)

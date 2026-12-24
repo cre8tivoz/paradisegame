@@ -60,7 +60,7 @@ export const MOODS = {
   morning: { toSun: new Vector3(-0.35, 0.5, 1).normalize(), color: 0xdfe9f2, indoor: 3.8, outdoor: 3.8, ambient: 0.16, hemisphere: 0.45, environment: 0.62, sky: false, still: true },
   /** Late sun over the bay, straight in at Sterling's window. */
   gold: { toSun: new Vector3(-0.5, 0.44, 1).normalize(), color: 0xffc27a, indoor: 6, outdoor: 6, ambient: 0.1, hemisphere: 0.32, environment: 0.5, sky: false, still: true },
-  /** Nine on Monday, sun straight down Grey Street into the bank. */
+  /** Nine on Monday, sun straight down Fitzroy Street into the bank. */
   bank: { toSun: new Vector3(-0.45, 0.62, -1).normalize(), color: 0xffe6c2, indoor: 4.6, outdoor: 4.6, ambient: 0.16, hemisphere: 0.42, environment: 0.6, sky: false, still: true },
   /** Sun going into the bay off the end of St Kilda Pier. */
   dusk: { toSun: new Vector3(-0.42, 0.13, 1).normalize(), color: 0xff9a58, indoor: 3.4, outdoor: 3.4, ambient: 0.16, hemisphere: 0.42, environment: 0.42, sky: true, skyTop: 0x27406f, skyLow: 0xf0925a, glow: 2.6, cloud: 0.85 },
