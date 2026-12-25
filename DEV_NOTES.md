@@ -1,0 +1,80 @@
+# The Paradise Lodge: development notes
+
+**Status, 25 December 2026: complete and playable, start to finish. Parked for now.**
+Everything is on `main`. The game is not live on a public site. Contains spoilers.
+
+## What the game is
+
+A browser detective game set in St Kilda, February to March 1994. Detective Graham Miller and Constable Joey Moretti investigate a death at the Paradise Lodge. It runs on phones and computers. Made with three.js, GSAP, TypeScript and Vite.
+
+| Part | Where | State |
+|---|---|---|
+| Opening words | Two cards, then the title card | Done |
+| Chapter 1 | The lodge: Room 1A, reception, parlour, yard | Approved |
+| Chapter 2 | Police station, Mahoney's Bar, lodge, Sterling & Co. | Approved |
+| Chapter 3 | Station, bank, St Kilda Pier, Room 4 | Built |
+| Chapter 4 | Sterling's safe, interview room, Room 1A at night, dawn | Approved |
+| Closing credits | "Credits" button on the ending | Done |
+
+The full story and solution are in `STORY_PLAN.md`.
+
+## What was done, 22 to 24 December 2026
+
+- **Camera:** follows Miller. The dollhouse view is still there as the wide view.
+- **Movement:** free walking in every chapter, with keys, clicks or taps.
+- **People:** flat pictures replaced with 11 sculpted 3D people. Phones load lighter versions.
+- **Chapter 1:** Room 1A and the scenery rebuilt, talking to Rosie fixed, police tape across the stairs fixed, phone controls improved.
+- **Chapter 2:** bar, station and office rebuilt. Miller drives between places in any order. Progress is saved.
+- **Chapters 3 and 4:** written and built, with comparing evidence and confronting people.
+- **Opening and credits:** added, timed by the clock so a slow phone can't stretch them.
+- **Phones:** the chapter list folds behind one "Chapters" button.
+
+## Decisions to keep
+
+- **Streets:** the lodge and Mahoney's Bar are on **Grey Street**. The bank (Southern Savings) is on **Fitzroy Street**.
+- **Writing:** Australian English, contractions, no em dashes in dialogue, nothing explained to the player.
+- **Wrong answers** get a pushback, never a dead end.
+- **Sound** is made in code. There are no recordings.
+- **3D people and places** are made in code. No outside 3D tools or models.
+- **Pictures** in `public/textures/` are Envato assets and images generated in Nano Banana (confirmed by the owner). Which picture came from which was not recorded.
+- **Credits order:** pictures, sound, built with, 3D design (Claudia & Camillo & Claude), designed by Slopicelli Andronis at Witchdaddy Labs for Bad Character Books.
+
+## Where things are
+
+| Looking for | File or folder |
+|---|---|
+| Opening and credits words | `src/ui/credits.ts` (shown by `src/ui/cards.ts`) |
+| The game itself | `src/game/Game.ts` |
+| Chapters 2, 3, 4 | `src/chapter2/`, `src/chapter3/`, `src/chapter4/` |
+| Conversations | `src/dialogue/graphs/` |
+| Places | `src/world/` |
+| Camera | `src/systems/iso-camera.ts` |
+| Sound | `src/audio/` |
+| Saved progress | `src/core/save.ts` (kept in the player's browser) |
+| How the people are sculpted | `scripts/characters/`, output in `public/models/` |
+| Old flat pictures | `superseded/` |
+
+## Commands
+
+| To | Run |
+|---|---|
+| Play it locally | `npm run dev` |
+| Build it | `npm run build` |
+| Rebuild the 3D people | `npm run build:characters` |
+| Check everything | `npm run test:local` |
+
+Add `?start=chapter2`, `chapter3` or `chapter4` to the address to jump to a chapter.
+
+## Tests
+
+106 checks across desktop and phone sizes. In the last full run 104 passed. The other two hit a timing slip in the test setup in `tests/polish.spec.ts`, not in the game. That was fixed and the whole file rerun: all passed. The phone checks are simulated, so they don't replace a real phone.
+
+## Still to do
+
+1. Play start to finish on a real phone and note anything that feels off.
+2. Decide if and where it goes live.
+3. Optional tidy-up: `public/env/balcony_2k.hdr` (6.8 MB) and the `lil-gui` package aren't used by the game.
+
+## Older documents
+
+`RESCUE_PLAN.md` and `PHASE_0_BASELINE.md` are history from the first Chapter 1 rescue.

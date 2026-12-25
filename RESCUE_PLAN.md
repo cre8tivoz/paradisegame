@@ -2,7 +2,7 @@
 
 - **Project:** `paradise-lodge-25d` v0.1.0
 - **Target:** One complete, playable Scene 1
-- **Status:** Plan only. No game code has changed yet.
+- **Status:** Finished history. This was the first Chapter 1 plan. See `DEV_NOTES.md` for where the game is now.
 
 This plan rescues the current game. It does not replace it.
 
