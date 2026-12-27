@@ -22,12 +22,17 @@ The full story and solution are in `STORY_PLAN.md`.
 
 - **Camera:** follows Miller. The dollhouse view is still there as the wide view.
 - **Movement:** free walking in every chapter, with keys, clicks or taps.
-- **People:** flat pictures replaced with 11 sculpted 3D people. Phones load lighter versions.
+- **People:** flat pictures replaced with 12 sculpted 3D people. Phones load lighter versions.
 - **Chapter 1:** Room 1A and the scenery rebuilt, talking to Rosie fixed, police tape across the stairs fixed, phone controls improved.
 - **Chapter 2:** bar, station and office rebuilt. Miller drives between places in any order. Progress is saved.
 - **Chapters 3 and 4:** written and built, with comparing evidence and confronting people.
 - **Opening and credits:** added, timed by the clock so a slow phone can't stretch them.
 - **Phones:** the chapter list folds behind one "Chapters" button.
+
+## What was done, 27 December 2026
+
+- **Chapter 3 bank:** Mr Barrow, the branch manager, stands behind an ENQUIRIES bay in the Southern Savings Bank on Fitzroy Street. After the teller, he opens the bank's own trust ledger: three $1,500 drawings signed "S. Sterling", then $410 in cash on the 22nd that closed the account. The ledger, a tray of numbered slips and a desk calendar sit on the counter. Mr Barrow is the 12th sculpted 3D person.
+- **Save:** `barrowTalked` is a new Chapter 3 progress field. Chapter 3 saves made before it are dropped.
 
 ## Decisions to keep
 
