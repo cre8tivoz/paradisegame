@@ -67,6 +67,13 @@ export const SPRITE_PATHS: Record<string, SpriteViews> = {
     threequarter: '/sprites/barman-front.png',
     profile: '/sprites/barman-front.png',
   },
+  // Mr Barrow, the branch manager at the National Bank. One front-facing cut,
+  // used for every view: he stays behind the counter looking out at the room.
+  barrow: {
+    front: '/sprites/barrow-front.png',
+    threequarter: '/sprites/barrow-front.png',
+    profile: '/sprites/barrow-front.png',
+  },
 }
 
 const textureCache = new Map<string, THREE.Texture>()

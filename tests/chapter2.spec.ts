@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 interface Chapter2State {
   active: boolean
-  phase: 'opening' | 'morning' | 'bar' | 'lodge' | 'office'
+  phase: 'opening' | 'morning' | 'bar' | 'lodge' | 'office' | 'bank'
   transitioning: boolean
   stage: 0 | 1 | 2
   introDone: boolean
@@ -19,6 +19,8 @@ interface Chapter2State {
   markTalked: boolean
   officeIntroDone: boolean
   sterlingTalked: boolean
+  bankIntroDone: boolean
+  barrowTalked: boolean
   selectedId: string | null
   interactionState: string
   frame: number
@@ -551,6 +553,178 @@ const OFFICE_MORETTI_WRAP_LINES = [
   },
 ] as const
 
+const BANK_BARROW_LOOK = 'Mr Barrow, behind the counter.'
+const BANK_BARROW_LOOK_TALKED = 'Mr Barrow, writing up copies of the slips.'
+const BANK_MORETTI_LOOK = 'Constable Moretti, by the door.'
+const BANK_COUNTER_LOOK = 'The teller counter. Brass grille, marble top and two shut tills.'
+const BANK_ACCOUNT_LOOK = 'A trust ledger, open at this month.'
+const BANK_ACCOUNT_LOOK_TALKED =
+  "Crystal's trust account. Four withdrawals of $1,500; the last one emptied it on Tuesday the 22nd."
+const BANK_SLIPS_LOOK = 'A tray of withdrawal slips, each one numbered and timed.'
+const BANK_SLIPS_LOOK_TALKED =
+  "Crystal's last slip: $1,500 in cash, timed 3.10 p.m. on Tuesday the 22nd, signed E. Sterling."
+const BANK_CALENDAR_LOOK = 'A desk calendar. Monday, 28 February.'
+const BANK_VAULT_LOOK = 'The branch vault. A steel door with a brass wheel.'
+const BANK_WINDOW_LOOK = 'A sash window. Fitzroy Street just after nine.'
+const BANK_CLOCK_LOOK = 'The bank clock. Ten past nine.'
+const BANK_POSTER_LOOK = "A savings poster: 'A secure future starts with a deposit.'"
+const BANK_LEDGE_LOOK = 'A customer writing ledge. Pens on chains and a pad of deposit slips.'
+
+const BANK_LOOK_PROPS_BEFORE = {
+  'bk.counter': BANK_COUNTER_LOOK,
+  'bk.account': BANK_ACCOUNT_LOOK,
+  'bk.slips': BANK_SLIPS_LOOK,
+  'bk.calendar': BANK_CALENDAR_LOOK,
+  'bk.vault': BANK_VAULT_LOOK,
+  'bk.window': BANK_WINDOW_LOOK,
+  'bk.clock': BANK_CLOCK_LOOK,
+  'bk.poster': BANK_POSTER_LOOK,
+  'bk.ledge': BANK_LEDGE_LOOK,
+} as const
+
+const BANK_LOOK_PROPS_AFTER = {
+  'bk.account': BANK_ACCOUNT_LOOK_TALKED,
+  'bk.slips': BANK_SLIPS_LOOK_TALKED,
+  'bk.counter': BANK_COUNTER_LOOK,
+  'bk.calendar': BANK_CALENDAR_LOOK,
+  'bk.vault': BANK_VAULT_LOOK,
+  'bk.window': BANK_WINDOW_LOOK,
+  'bk.clock': BANK_CLOCK_LOOK,
+  'bk.poster': BANK_POSTER_LOOK,
+  'bk.ledge': BANK_LEDGE_LOOK,
+} as const
+
+const BANK_INTRO_LINES = [
+  {
+    node: 'door',
+    speaker: 'Moretti',
+    line: "The National Bank, Fitzroy Street. They're just opening up.",
+  },
+  {
+    node: 'counter',
+    speaker: 'Miller',
+    line: "Crystal's trust is held here. The bank keeps its own record of every withdrawal.",
+  },
+  {
+    node: 'barrow',
+    speaker: 'Moretti',
+    line: "Grey suit, behind the counter. That'll be the branch manager.",
+  },
+  { node: 'ask', speaker: 'Miller', line: "Let's have a word with him." },
+] as const
+
+const BANK_BARROW_TALK_LINES = [
+  {
+    node: 'open',
+    speaker: 'Barrow',
+    line: 'Good morning. Mr Barrow, branch manager. What can I do for you?',
+  },
+  {
+    node: 'police',
+    speaker: 'Moretti',
+    line: "Police. Detective Miller and Constable Moretti. We're here about a trust account.",
+  },
+  {
+    node: 'account',
+    speaker: 'Miller',
+    line: "Crystal. Her late mother's trust. The trustee is Edward Sterling, of Sterling and Company.",
+  },
+  {
+    node: 'know',
+    speaker: 'Barrow',
+    line: 'Yes. We heard the news. A shocking thing. The account is one of ours.',
+  },
+  {
+    node: 'book',
+    speaker: 'Miller',
+    line: "We have Mr Sterling's trust ledger. The February statements are missing from his file.",
+  },
+  {
+    node: 'own',
+    speaker: 'Barrow',
+    line: 'Missing? The bank keeps its own record. Every withdrawal is on a numbered slip.',
+  },
+  {
+    node: 'three',
+    speaker: 'Barrow',
+    line: 'Three in February. Fifteen hundred dollars each. The third, the tenth and the seventeenth. Cash, over the counter, signed by Mr Sterling.',
+  },
+  { node: 'more', speaker: 'Miller', line: 'Is that the last of them?' },
+  {
+    node: 'four',
+    speaker: 'Barrow',
+    line: 'No. Here is one more. Tuesday the twenty-second. Fifteen hundred dollars, in cash.',
+  },
+  { node: 'time', speaker: 'Moretti', line: 'What time?' },
+  {
+    node: 'time2',
+    speaker: 'Barrow',
+    line: 'The slip is timed 3.10 p.m. Mr Sterling came in for it himself.',
+  },
+  {
+    node: 'alibi',
+    speaker: 'Miller',
+    line: 'At ten past three he was at your counter. He told us he was at his desk all afternoon.',
+  },
+  {
+    node: 'alibi2',
+    speaker: 'Barrow',
+    line: 'Then he told you wrong. I remember it. He counted the notes right there and left in a hurry.',
+  },
+  { node: 'emptied', speaker: 'Miller', line: 'Did he put it back?' },
+  {
+    node: 'emptied2',
+    speaker: 'Barrow',
+    line: 'Not a penny. That withdrawal left a nil balance. The account was closed the next morning. Cash, the balance in full.',
+  },
+  { node: 'ledger', speaker: 'Miller', line: 'And his own ledger stops at the seventeenth.' },
+  {
+    node: 'short',
+    speaker: 'Barrow',
+    line: 'Then his ledger is one entry short. Ours has the twenty-second.',
+  },
+  {
+    node: 'copies',
+    speaker: 'Miller',
+    line: "We'll need copies of the slips and the account record, Mr Barrow.",
+  },
+  {
+    node: 'done',
+    speaker: 'Barrow',
+    line: "I'll have them ready for you. Ten minutes, with my name on them.",
+  },
+] as const
+
+const BANK_BARROW_WRAP_LINE = {
+  node: 'copies',
+  speaker: 'Barrow',
+  line: "The copies are nearly done. I'll put my name to them.",
+} as const
+
+const BANK_MORETTI_WAIT_LINE = {
+  node: 'wait',
+  speaker: 'Moretti',
+  line: "Go on, Detective. I'll keep the door.",
+} as const
+
+const BANK_MORETTI_WRAP_LINES = [
+  {
+    node: 'slip',
+    speaker: 'Moretti',
+    line: 'Four withdrawals at fifteen hundred. Six thousand dollars. The last one at ten past three on Tuesday, and the account closed the morning after.',
+  },
+  {
+    node: 'tidy',
+    speaker: 'Miller',
+    line: 'He emptied her trust and tidied her room. But Sterling never swung the hammer.',
+  },
+  {
+    node: 'rakov',
+    speaker: 'Miller',
+    line: 'Victor Rakov. He kept asking Crystal for money. Find out where he lives.',
+  },
+] as const
+
 const INTRO_LINES = [
   {
     node: 'terminal',
@@ -791,8 +965,8 @@ async function expectDialogue(
   await expect(page.locator('#action-button')).toBeHidden()
 }
 
-test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Bar, the Paradise Lodge and Sterling & Co.', async ({ page, isMobile }) => {
-  test.setTimeout(200_000)
+test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Bar, the Paradise Lodge, Sterling & Co. and the National Bank', async ({ page, isMobile }) => {
+  test.setTimeout(260_000)
 
   const errors: string[] = []
   page.on('pageerror', (err) => {
@@ -1885,27 +2059,6 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
   })
   await expect(page.locator('#action-button')).toHaveText('Talk')
 
-  // Moretti has the next stop now: the bank on Fitzroy Street.
-  await clickChapter2Target(page, 'so.moretti')
-  await expect(page.locator('#look-line')).toHaveText(OFFICE_MORETTI_LOOK)
-  await expect(page.locator('#action-button')).toHaveText('Talk')
-  await pressKey(page, 'e')
-  for (const entry of OFFICE_MORETTI_WRAP_LINES) {
-    await expectDialogue(page, 'chapter2.office.moretti.wrap', entry.node, entry.speaker, entry.line)
-    await pressKey(page, 'Space')
-  }
-  d = await getDiagnostics(page)
-  expect(d.chapter2).toMatchObject({
-    phase: 'office',
-    transitioning: false,
-    officeIntroDone: true,
-    sterlingTalked: true,
-    selectedId: 'so.moretti',
-    interactionState: 'inRange',
-    dialogue: { active: false, graphId: null, nodeId: null },
-  })
-  await expect(page.locator('#action-button')).toHaveText('Talk')
-
   // Look-only props around Sterling & Co., after Sterling's talk updates them.
   const officePropIds: Array<keyof typeof OFFICE_LOOK_PROPS_AFTER> = isMobile
     ? ['so.ledger', 'so.diary', 'so.safe', 'so.clock']
@@ -1937,6 +2090,224 @@ test('Chapter 2: police terminal, Rakov record, morning complaint, Mahoney\'s Ba
       dialogue: { active: false, graphId: null, nodeId: null },
     })
     await expect(page.locator('#look-line')).toHaveText(OFFICE_LOOK_PROPS_AFTER[id])
+    await expect(page.locator('#action-button')).toHaveText('Look')
+  }
+
+  // Moretti has the next stop now: the bank on Fitzroy Street.
+  await clickChapter2Target(page, 'so.moretti')
+  await expect(page.locator('#look-line')).toHaveText(OFFICE_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (const entry of OFFICE_MORETTI_WRAP_LINES) {
+    await expectDialogue(page, 'chapter2.office.moretti.wrap', entry.node, entry.speaker, entry.line)
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'office',
+    transitioning: true,
+    officeIntroDone: true,
+    sterlingTalked: true,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.c2-fade')).toHaveClass(/is-out/)
+  await expect(page.locator('#action-button')).toBeHidden()
+
+  // Input is locked while the fade runs to the bank.
+  await pressKey(page, 'e')
+  expect((await getDiagnostics(page)).chapter2?.phase).toBe('office')
+
+  // The fade swaps Sterling & Co. for the National Bank on Fitzroy Street.
+  await page.waitForFunction(() => {
+    const win = window as WindowWithExtras
+    const state = win.__CHAPTER2__?.debugState()
+    if (state?.phase !== 'bank') return false
+    const fade = document.querySelector('.c2-fade')
+    if (!(fade instanceof HTMLElement)) return false
+    return !fade.classList.contains('is-out') && Number(getComputedStyle(fade).opacity) < 0.05
+  }, null, { timeout: 5_000 })
+  await tick(page, 1)
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bank',
+    transitioning: false,
+    officeIntroDone: true,
+    sterlingTalked: true,
+    bankIntroDone: false,
+    barrowTalked: false,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: true, graphId: 'chapter2.bank.intro', nodeId: 'door' },
+  })
+  await expect(page.locator('.c2-fade')).not.toHaveClass(/is-out/)
+  await expect(page.locator('.c2-location')).toBeVisible()
+  await expect(page.locator('.c2-location')).toContainText('The National Bank')
+  await expect(page.locator('.c2-location')).toContainText('Fitzroy Street')
+  await expect(page.locator('.c2-location')).toContainText('28 February 1994')
+  await expect(page.locator('#action-button')).toBeHidden()
+  await expect(page.locator('.dialogue')).toHaveClass(/is-open/)
+
+  // Bank intro: Miller and Moretti arrive at the National Bank.
+  for (let i = 0; i < BANK_INTRO_LINES.length; i += 1) {
+    const entry = BANK_INTRO_LINES[i]!
+    await expectDialogue(page, 'chapter2.bank.intro', entry.node, entry.speaker, entry.line)
+    if (i === 0) {
+      await expect(page.locator('.dialogue-hint')).toHaveText(isMobile ? /tap to continue/i : /space or f continue/i)
+    }
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bank',
+    bankIntroDone: true,
+    barrowTalked: false,
+    selectedId: null,
+    interactionState: 'idle',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#action-button')).toBeHidden()
+
+  // Before Mr Barrow talks: the ledger and the slips read as ordinary counter clutter.
+  const bankPreIds: Array<keyof typeof BANK_LOOK_PROPS_BEFORE> = isMobile
+    ? ['bk.account', 'bk.slips']
+    : ['bk.counter', 'bk.account', 'bk.slips', 'bk.calendar']
+  for (const id of bankPreIds) {
+    await clickChapter2Target(page, id)
+    await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+    await expect(page.locator('#look-line')).toHaveText(BANK_LOOK_PROPS_BEFORE[id])
+    await expect(page.locator('#action-button')).toHaveText('Look')
+    await pressKey(page, 'e')
+    await expect(page.locator('#look-line')).toHaveText(BANK_LOOK_PROPS_BEFORE[id])
+  }
+
+  // Moretti in the bank: he waits by the door until Mr Barrow has talked.
+  await clickChapter2Target(page, 'bk.moretti')
+  await expect(page.locator('#look-line')).toHaveText(BANK_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.bank.moretti.wait',
+    BANK_MORETTI_WAIT_LINE.node,
+    BANK_MORETTI_WAIT_LINE.speaker,
+    BANK_MORETTI_WAIT_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bank',
+    bankIntroDone: true,
+    barrowTalked: false,
+    selectedId: 'bk.moretti',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Mr Barrow at the counter: the fourth withdrawal, the time and the closed account.
+  await clickChapter2Target(page, 'bk.barrow')
+  await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+  await expect(page.locator('#look-line')).toHaveText(BANK_BARROW_LOOK)
+  await expect(page.locator('#action-button')).toBeVisible()
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (let i = 0; i < BANK_BARROW_TALK_LINES.length; i += 1) {
+    const entry = BANK_BARROW_TALK_LINES[i]!
+    await expectDialogue(page, 'chapter2.bank.barrow.talk', entry.node, entry.speaker, entry.line)
+    if (i === 0) {
+      await expect(page.locator('.dialogue-hint')).toHaveText(isMobile ? /tap to continue/i : /space or f continue/i)
+    }
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bank',
+    bankIntroDone: true,
+    barrowTalked: true,
+    selectedId: 'bk.barrow',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('.dialogue')).not.toHaveClass(/is-open/)
+  await expect(page.locator('#look-line')).toHaveText(BANK_BARROW_LOOK_TALKED)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Mr Barrow again gives his wrap line.
+  await pressKey(page, 'e')
+  await expectDialogue(
+    page,
+    'chapter2.bank.barrow.wrap',
+    BANK_BARROW_WRAP_LINE.node,
+    BANK_BARROW_WRAP_LINE.speaker,
+    BANK_BARROW_WRAP_LINE.line,
+  )
+  await pressKey(page, 'Space')
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bank',
+    barrowTalked: true,
+    selectedId: 'bk.barrow',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Moretti's wrap puts the trust account together and turns to Rakov.
+  await clickChapter2Target(page, 'bk.moretti')
+  await expect(page.locator('#look-line')).toHaveText(BANK_MORETTI_LOOK)
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+  await pressKey(page, 'e')
+  for (const entry of BANK_MORETTI_WRAP_LINES) {
+    await expectDialogue(page, 'chapter2.bank.moretti.wrap', entry.node, entry.speaker, entry.line)
+    await pressKey(page, 'Space')
+  }
+  d = await getDiagnostics(page)
+  expect(d.chapter2).toMatchObject({
+    phase: 'bank',
+    transitioning: false,
+    bankIntroDone: true,
+    barrowTalked: true,
+    selectedId: 'bk.moretti',
+    interactionState: 'inRange',
+    dialogue: { active: false, graphId: null, nodeId: null },
+  })
+  await expect(page.locator('#action-button')).toHaveText('Talk')
+
+  // Look-only props around the bank, before and after Mr Barrow's talk.
+  const bankPropIds: Array<keyof typeof BANK_LOOK_PROPS_AFTER> = isMobile
+    ? ['bk.account', 'bk.slips', 'bk.clock']
+    : [
+        'bk.counter',
+        'bk.account',
+        'bk.slips',
+        'bk.calendar',
+        'bk.vault',
+        'bk.window',
+        'bk.clock',
+        'bk.poster',
+        'bk.ledge',
+      ]
+  for (const id of bankPropIds) {
+    await clickChapter2Target(page, id)
+    await expect(page.locator('#look-line')).toHaveClass(/is-visible/)
+    await expect(page.locator('#look-line')).toHaveText(BANK_LOOK_PROPS_AFTER[id])
+    await expect(page.locator('#action-button')).toBeVisible()
+    await expect(page.locator('#action-button')).toHaveText('Look')
+    await pressKey(page, 'e')
+    d = await getDiagnostics(page)
+    expect(d.chapter2).toMatchObject({
+      phase: 'bank',
+      bankIntroDone: true,
+      barrowTalked: true,
+      selectedId: id,
+      interactionState: 'inRange',
+      dialogue: { active: false, graphId: null, nodeId: null },
+    })
+    await expect(page.locator('#look-line')).toHaveText(BANK_LOOK_PROPS_AFTER[id])
     await expect(page.locator('#action-button')).toHaveText('Look')
   }
 

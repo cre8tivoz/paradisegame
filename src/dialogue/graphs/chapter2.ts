@@ -22,6 +22,16 @@ import type { DialogueGraph } from '../graph.ts'
  * rest: Mark is M, Crystal was leaving with him, and her solicitor Sterling
  * handled her money and came down the side stairs the day she went missing.
  *
+ * Scene 5: Sterling & Co., Acland Street. Sterling admits the trust drawings
+ * and puts himself in room 1A on Tuesday, then claims he has made good what
+ * was owed. The league shows three payments of $1,500 to S. Sterling.
+ *
+ * Scene 6: the National Bank, Fitzroy Street, the next morning. The bank's own
+ * copy of the trust account has a fourth withdrawal: $1,500 in cash at ten
+ * past three on Tuesday the 22nd, which emptied the account and closed it the
+ * next morning. With Sterling in the frame as the man who tidied up, Miller
+ * turns to the other name: Victor Rakov.
+ *
  * Short and plain. The scenes stop where the evidence stops.
  */
 
@@ -903,6 +913,208 @@ export const CHAPTER2_OFFICE_MORETTI_WRAP: DialogueGraph = {
       id: 'bank',
       speaker: 'Miller',
       line: "Then he's our man. Take the ledger and the diary. The bank on Fitzroy Street opens at nine.",
+    },
+  },
+}
+
+/** The National Bank, Fitzroy Street. The morning after the office. */
+export const CHAPTER2_BANK_INTRO: DialogueGraph = {
+  id: 'chapter2.bank.intro',
+  start: 'door',
+  nodes: {
+    door: {
+      id: 'door',
+      speaker: 'Moretti',
+      line: "The National Bank, Fitzroy Street. They're just opening up.",
+      next: 'counter',
+    },
+    counter: {
+      id: 'counter',
+      speaker: 'Miller',
+      line: "Crystal's trust is held here. The bank keeps its own record of every withdrawal.",
+      next: 'barrow',
+    },
+    barrow: {
+      id: 'barrow',
+      speaker: 'Moretti',
+      line: "Grey suit, behind the counter. That'll be the branch manager.",
+      next: 'ask',
+    },
+    ask: {
+      id: 'ask',
+      speaker: 'Miller',
+      line: "Let's have a word with him.",
+    },
+  },
+}
+
+/** Mr Barrow at the counter: the trust account, the fourth withdrawal, the lie. */
+export const CHAPTER2_BANK_BARROW_TALK: DialogueGraph = {
+  id: 'chapter2.bank.barrow.talk',
+  start: 'open',
+  nodes: {
+    open: {
+      id: 'open',
+      speaker: 'Barrow',
+      line: 'Good morning. Mr Barrow, branch manager. What can I do for you?',
+      next: 'police',
+    },
+    police: {
+      id: 'police',
+      speaker: 'Moretti',
+      line: "Police. Detective Miller and Constable Moretti. We're here about a trust account.",
+      next: 'account',
+    },
+    account: {
+      id: 'account',
+      speaker: 'Miller',
+      line: 'Crystal. Her late mother\'s trust. The trustee is Edward Sterling, of Sterling and Company.',
+      next: 'know',
+    },
+    know: {
+      id: 'know',
+      speaker: 'Barrow',
+      line: 'Yes. We heard the news. A shocking thing. The account is one of ours.',
+      next: 'book',
+    },
+    book: {
+      id: 'book',
+      speaker: 'Miller',
+      line: "We have Mr Sterling's trust ledger. The February statements are missing from his file.",
+      next: 'own',
+    },
+    own: {
+      id: 'own',
+      speaker: 'Barrow',
+      line: 'Missing? The bank keeps its own record. Every withdrawal is on a numbered slip.',
+      next: 'three',
+    },
+    three: {
+      id: 'three',
+      speaker: 'Barrow',
+      line: 'Three in February. Fifteen hundred dollars each. The third, the tenth and the seventeenth. Cash, over the counter, signed by Mr Sterling.',
+      next: 'more',
+    },
+    more: {
+      id: 'more',
+      speaker: 'Miller',
+      line: 'Is that the last of them?',
+      next: 'four',
+    },
+    four: {
+      id: 'four',
+      speaker: 'Barrow',
+      line: 'No. Here is one more. Tuesday the twenty-second. Fifteen hundred dollars, in cash.',
+      next: 'time',
+    },
+    time: {
+      id: 'time',
+      speaker: 'Moretti',
+      line: 'What time?',
+      next: 'time2',
+    },
+    time2: {
+      id: 'time2',
+      speaker: 'Barrow',
+      line: 'The slip is timed 3.10 p.m. Mr Sterling came in for it himself.',
+      next: 'alibi',
+    },
+    alibi: {
+      id: 'alibi',
+      speaker: 'Miller',
+      line: 'At ten past three he was at your counter. He told us he was at his desk all afternoon.',
+      next: 'alibi2',
+    },
+    alibi2: {
+      id: 'alibi2',
+      speaker: 'Barrow',
+      line: 'Then he told you wrong. I remember it. He counted the notes right there and left in a hurry.',
+      next: 'emptied',
+    },
+    emptied: {
+      id: 'emptied',
+      speaker: 'Miller',
+      line: 'Did he put it back?',
+      next: 'emptied2',
+    },
+    emptied2: {
+      id: 'emptied2',
+      speaker: 'Barrow',
+      line: 'Not a penny. That withdrawal left a nil balance. The account was closed the next morning. Cash, the balance in full.',
+      next: 'ledger',
+    },
+    ledger: {
+      id: 'ledger',
+      speaker: 'Miller',
+      line: 'And his own ledger stops at the seventeenth.',
+      next: 'short',
+    },
+    short: {
+      id: 'short',
+      speaker: 'Barrow',
+      line: 'Then his ledger is one entry short. Ours has the twenty-second.',
+      next: 'copies',
+    },
+    copies: {
+      id: 'copies',
+      speaker: 'Miller',
+      line: "We'll need copies of the slips and the account record, Mr Barrow.",
+      next: 'done',
+    },
+    done: {
+      id: 'done',
+      speaker: 'Barrow',
+      line: "I'll have them ready for you. Ten minutes, with my name on them.",
+    },
+  },
+}
+
+export const CHAPTER2_BANK_BARROW_WRAP: DialogueGraph = {
+  id: 'chapter2.bank.barrow.wrap',
+  start: 'copies',
+  nodes: {
+    copies: {
+      id: 'copies',
+      speaker: 'Barrow',
+      line: "The copies are nearly done. I'll put my name to them.",
+    },
+  },
+}
+
+/** In the bank, before Mr Barrow has been questioned. */
+export const CHAPTER2_BANK_MORETTI_WAIT: DialogueGraph = {
+  id: 'chapter2.bank.moretti.wait',
+  start: 'wait',
+  nodes: {
+    wait: {
+      id: 'wait',
+      speaker: 'Moretti',
+      line: "Go on, Detective. I'll keep the door.",
+    },
+  },
+}
+
+/** After the bank: Sterling tidied up, and the other name comes back. */
+export const CHAPTER2_BANK_MORETTI_WRAP: DialogueGraph = {
+  id: 'chapter2.bank.moretti.wrap',
+  start: 'slip',
+  nodes: {
+    slip: {
+      id: 'slip',
+      speaker: 'Moretti',
+      line: 'Four withdrawals at fifteen hundred. Six thousand dollars. The last one at ten past three on Tuesday, and the account closed the morning after.',
+      next: 'tidy',
+    },
+    tidy: {
+      id: 'tidy',
+      speaker: 'Miller',
+      line: 'He emptied her trust and tidied her room. But Sterling never swung the hammer.',
+      next: 'rakov',
+    },
+    rakov: {
+      id: 'rakov',
+      speaker: 'Miller',
+      line: 'Victor Rakov. He kept asking Crystal for money. Find out where he lives.',
     },
   },
 }

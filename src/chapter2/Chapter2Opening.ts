@@ -5,6 +5,11 @@ import { emit } from '../core/events.ts'
 import type { DialogueEndReason, DialogueRunner } from '../dialogue/runner.ts'
 import type { DialogueGraph } from '../dialogue/graph.ts'
 import {
+  CHAPTER2_BANK_BARROW_TALK,
+  CHAPTER2_BANK_BARROW_WRAP,
+  CHAPTER2_BANK_INTRO,
+  CHAPTER2_BANK_MORETTI_WAIT,
+  CHAPTER2_BANK_MORETTI_WRAP,
   CHAPTER2_BAR_BARMAN_TALK,
   CHAPTER2_BAR_BARMAN_WRAP,
   CHAPTER2_BAR_INTRO,
@@ -67,10 +72,18 @@ import {
   buildSterlingOffice,
   type SterlingOffice,
 } from '../world/sterling-office.ts'
+import {
+  BANK_BARROW_FACING,
+  BANK_BARROW_POSITION,
+  BANK_MORETTI_FACING,
+  BANK_MORETTI_POSITION,
+  buildFitzroyBank,
+  type FitzroyBank,
+} from '../world/fitzroy-bank.ts'
 
 /**
- * Chapter 2, at St Kilda Police Station, Mahoney's Bar, the Paradise Lodge
- * and Sterling & Co. Five scenes:
+ * Chapter 2, at St Kilda Police Station, Mahoney's Bar, the Paradise Lodge,
+ * Sterling & Co. and the National Bank. Six scenes:
  *
  * 1. Opening, after hours. Search the records terminal for Crystal, then pull
  *    V. Rakov's record and read the printout.
@@ -82,6 +95,8 @@ import {
  *    names Sterling and puts him on the side stairs.
  * 5. Sterling & Co., Acland Street. Question Sterling about Crystal's trust,
  *    and catch him out with his own ledger and desk diary.
+ * 6. The National Bank, Fitzroy Street, the next morning. Check the bank's own
+ *    record of the trust account with the branch manager, Mr Barrow.
  *
  * The rooms are small dioramas with their own collision, props and hit
  * registry. The chapter shares one WebGL renderer, camera and HUD, and borrows
@@ -97,7 +112,7 @@ export interface Chapter2Deps {
 }
 
 type InteractionState = 'idle' | 'walking' | 'inRange'
-type ScenePhase = 'opening' | 'morning' | 'bar' | 'lodge' | 'office'
+type ScenePhase = 'opening' | 'morning' | 'bar' | 'lodge' | 'office' | 'bank'
 type DialogueKind =
   | 'intro'
   | 'crystal'
@@ -125,6 +140,11 @@ type DialogueKind =
   | 'officeSterlingWrap'
   | 'officeMorettiWait'
   | 'officeMorettiWrap'
+  | 'bankIntro'
+  | 'bankBarrowTalk'
+  | 'bankBarrowWrap'
+  | 'bankMorettiWait'
+  | 'bankMorettiWrap'
 
 const DIALOGUE_KIND_BY_GRAPH: Readonly<Record<string, DialogueKind>> = {
   [CHAPTER2_INTRO.id]: 'intro',
@@ -153,6 +173,11 @@ const DIALOGUE_KIND_BY_GRAPH: Readonly<Record<string, DialogueKind>> = {
   [CHAPTER2_OFFICE_STERLING_WRAP.id]: 'officeSterlingWrap',
   [CHAPTER2_OFFICE_MORETTI_WAIT.id]: 'officeMorettiWait',
   [CHAPTER2_OFFICE_MORETTI_WRAP.id]: 'officeMorettiWrap',
+  [CHAPTER2_BANK_INTRO.id]: 'bankIntro',
+  [CHAPTER2_BANK_BARROW_TALK.id]: 'bankBarrowTalk',
+  [CHAPTER2_BANK_BARROW_WRAP.id]: 'bankBarrowWrap',
+  [CHAPTER2_BANK_MORETTI_WAIT.id]: 'bankMorettiWait',
+  [CHAPTER2_BANK_MORETTI_WRAP.id]: 'bankMorettiWrap',
 }
 
 const MORETTI_POSITION = new THREE.Vector3(3.12, 0, 1.3)
@@ -210,6 +235,23 @@ const OFFICE_CERTIFICATES_LOOK = 'Framed admissions on the wall. Edward Sterling
 const OFFICE_WINDOW_LOOK = 'A sash window over Acland Street, late afternoon.'
 const OFFICE_COATS_LOOK = 'A coat stand by the door. Overcoat, hat and umbrella.'
 const OFFICE_CLOCK_LOOK = 'A wall clock. Quarter past four.'
+const BANK_CAPTION = '<span>The National Bank</span><span>Fitzroy Street &middot; 28 February 1994</span>'
+const BANK_BARROW_LOOK = 'Mr Barrow, behind the counter.'
+const BANK_BARROW_LOOK_TALKED = 'Mr Barrow, writing up copies of the slips.'
+const BANK_MORETTI_LOOK = 'Constable Moretti, by the door.'
+const BANK_COUNTER_LOOK = 'The teller counter. Brass grille, marble top and two shut tills.'
+const BANK_ACCOUNT_LOOK = 'A trust ledger, open at this month.'
+const BANK_ACCOUNT_LOOK_TALKED =
+  "Crystal's trust account. Four withdrawals of $1,500; the last one emptied it on Tuesday the 22nd."
+const BANK_SLIPS_LOOK = 'A tray of withdrawal slips, each one numbered and timed.'
+const BANK_SLIPS_LOOK_TALKED =
+  "Crystal's last slip: $1,500 in cash, timed 3.10 p.m. on Tuesday the 22nd, signed E. Sterling."
+const BANK_CALENDAR_LOOK = 'A desk calendar. Monday, 28 February.'
+const BANK_VAULT_LOOK = 'The branch vault. A steel door with a brass wheel.'
+const BANK_WINDOW_LOOK = 'A sash window. Fitzroy Street just after nine.'
+const BANK_CLOCK_LOOK = 'The bank clock. Ten past nine.'
+const BANK_POSTER_LOOK = "A savings poster: 'A secure future starts with a deposit.'"
+const BANK_LEDGE_LOOK = 'A customer writing ledge. Pens on chains and a pad of deposit slips.'
 
 export class Chapter2Opening {
   readonly isActive = true
@@ -223,6 +265,7 @@ export class Chapter2Opening {
   readonly rosie: Billboard
   readonly mark: Billboard
   readonly sterling: Billboard
+  readonly barrow: Billboard
 
   private readonly scene = new THREE.Scene()
   private readonly deps: Chapter2Deps
@@ -230,6 +273,7 @@ export class Chapter2Opening {
   private bar: MahoneysBar | null = null
   private lodge: ParadiseLodge | null = null
   private office: SterlingOffice | null = null
+  private bank: FitzroyBank | null = null
   private readonly pointer: PointerControl
   private readonly canvas: HTMLCanvasElement
   private readonly locationEl: HTMLDivElement
@@ -272,6 +316,8 @@ export class Chapter2Opening {
   private markTalked = false
   private officeIntroDone = false
   private sterlingTalked = false
+  private bankIntroDone = false
+  private barrowTalked = false
   private pendingDialogue: DialogueKind | null = null
   private lastActionLabel: ActionLabel | null = null
   private frameCount = 0
@@ -284,6 +330,7 @@ export class Chapter2Opening {
     rosie: Billboard,
     mark: Billboard,
     sterling: Billboard,
+    barrow: Billboard,
     deps: Chapter2Deps,
   ) {
     this.deps = deps
@@ -292,6 +339,7 @@ export class Chapter2Opening {
     this.rosie = rosie
     this.mark = mark
     this.sterling = sterling
+    this.barrow = barrow
 
     const renderer = new THREE.WebGLRenderer({ antialias: true })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -379,6 +427,14 @@ export class Chapter2Opening {
     sterling.root.name = 'sterling'
     sterling.root.visible = false
     this.scene.add(sterling.root)
+
+    // Mr Barrow waits out of sight until the National Bank on Fitzroy Street.
+    // He stands behind the counter looking out at the banking chamber.
+    barrow.facing = BANK_BARROW_FACING
+    barrow.setPosition(BANK_BARROW_POSITION.x, BANK_BARROW_POSITION.y, BANK_BARROW_POSITION.z)
+    barrow.root.name = 'barrow'
+    barrow.root.visible = false
+    this.scene.add(barrow.root)
 
     const solids = [...this.station.solids, new THREE.Box3(
       new THREE.Vector3(MORETTI_POSITION.x - 0.28, 0, MORETTI_POSITION.z - 0.28),
@@ -574,6 +630,12 @@ export class Chapter2Opening {
       this.officeIntroDone = true
     } else if (kind === 'officeSterlingTalk' && finished) {
       this.finishSterlingTalk()
+    } else if (kind === 'officeMorettiWrap' && finished) {
+      this.beginBankTransition()
+    } else if (kind === 'bankIntro') {
+      this.bankIntroDone = true
+    } else if (kind === 'bankBarrowTalk' && finished) {
+      this.finishBarrowTalk()
     }
     this.syncAction()
   }
@@ -624,6 +686,8 @@ export class Chapter2Opening {
       markTalked: this.markTalked,
       officeIntroDone: this.officeIntroDone,
       sterlingTalked: this.sterlingTalked,
+      bankIntroDone: this.bankIntroDone,
+      barrowTalked: this.barrowTalked,
       selectedId: this.selected?.id ?? null,
       interactionState: this.state,
       frame: this.frameCount,
@@ -650,12 +714,14 @@ export class Chapter2Opening {
     this.bar?.update(elapsed)
     this.lodge?.update(elapsed)
     this.office?.update(elapsed)
+    this.bank?.update(elapsed)
     this.player.update(delta)
     this.updateWalk()
     this.moretti.update(this.iso.yaw)
     this.rosie.update(this.iso.yaw)
     this.mark.update(this.iso.yaw)
     this.sterling.update(this.iso.yaw)
+    this.barrow.update(this.iso.yaw)
     this.iso.setTarget(0, 0.85, 0.45)
     this.iso.apply()
     this.renderer.render(this.scene, this.iso.camera)
@@ -1150,6 +1216,131 @@ export class Chapter2Opening {
     )
   }
 
+  private registerBankInteractables(): void {
+    const bank = this.bank
+    if (bank === null) {
+      throw new Error('The National Bank is not built')
+    }
+    const add = (
+      id: string,
+      object: THREE.Object3D,
+      proxy: THREE.Object3D,
+      description: string,
+      stand: readonly [number, number, number],
+      range: number,
+    ): Interactable => {
+      const entry: Interactable = {
+        id,
+        object,
+        proxy,
+        description,
+        standPoint: new THREE.Vector3(stand[0], stand[1], stand[2]),
+        range,
+        storey: 0,
+        active: true,
+        dynamicStand: false,
+      }
+      this.registry.add(entry)
+      return entry
+    }
+    const proxy = (
+      id: string,
+      size: readonly [number, number, number],
+      position: readonly [number, number, number],
+    ): THREE.Mesh => createHitProxy(id, size, position, 0, bank.group)
+
+    // The two people to talk to. Mr Barrow works behind the counter, so his
+    // hit proxy rides on his billboard root like Moretti's.
+    add(
+      'bk.barrow',
+      this.barrow.root,
+      createHitProxy('bk.barrow', [0.95, 1.25, 0.62], [0, 1.45, 0], 0, this.barrow.root),
+      BANK_BARROW_LOOK,
+      [2.4, 0, 1.56],
+      2.2,
+    )
+    add(
+      'bk.moretti',
+      this.moretti.root,
+      createHitProxy('bk.moretti', [0.95, 2.05, 0.95], [0, 1.02, 0], 0, this.moretti.root),
+      BANK_MORETTI_LOOK,
+      [3.55, 0, 0.05],
+      1.9,
+    )
+    add(
+      'bk.counter',
+      bank.props.counter,
+      proxy('bk.counter', [1.26, 1.8, 0.56], [0.87, 1.12, 2.56]),
+      BANK_COUNTER_LOOK,
+      [0.9, 0, 1.55],
+      1.85,
+    )
+    add(
+      'bk.account',
+      bank.props.account,
+      proxy('bk.account', [0.64, 0.26, 0.46], [2.36, 1.12, 2.56]),
+      BANK_ACCOUNT_LOOK,
+      [2.36, 0, 1.56],
+      1.75,
+    )
+    add(
+      'bk.slips',
+      bank.props.slips,
+      proxy('bk.slips', [0.42, 0.26, 0.4], [2.94, 1.12, 2.56]),
+      BANK_SLIPS_LOOK,
+      [2.94, 0, 1.56],
+      1.75,
+    )
+    add(
+      'bk.calendar',
+      bank.props.calendar,
+      proxy('bk.calendar', [0.36, 0.34, 0.3], [1.86, 1.17, 2.66]),
+      BANK_CALENDAR_LOOK,
+      [1.86, 0, 1.56],
+      1.85,
+    )
+    add(
+      'bk.vault',
+      bank.props.vault,
+      proxy('bk.vault', [1.85, 1.8, 0.36], [-3.9, 1.4, 3.42]),
+      BANK_VAULT_LOOK,
+      [-3.55, 0, 2.25],
+      2.2,
+    )
+    add(
+      'bk.window',
+      bank.props.window,
+      proxy('bk.window', [1.85, 1.42, 0.28], [-1.35, 1.88, 3.6]),
+      BANK_WINDOW_LOOK,
+      [-1.35, 0, 2.35],
+      1.95,
+    )
+    add(
+      'bk.clock',
+      bank.props.clock,
+      proxy('bk.clock', [0.4, 0.4, 0.24], [-1.35, 2.84, 3.58]),
+      BANK_CLOCK_LOOK,
+      [-1.35, 0, 2.35],
+      2.75,
+    )
+    add(
+      'bk.poster',
+      bank.props.poster,
+      proxy('bk.poster', [0.24, 1.0, 0.8], [-5.15, 1.98, 2.32]),
+      BANK_POSTER_LOOK,
+      [-4.15, 0, 2.25],
+      1.75,
+    )
+    add(
+      'bk.ledge',
+      bank.props.ledge,
+      proxy('bk.ledge', [0.46, 0.58, 1.15], [-4.96, 1.03, 1.1]),
+      BANK_LEDGE_LOOK,
+      [-4.15, 0, 1.1],
+      1.65,
+    )
+  }
+
   private setDescription(id: string, text: string): void {
     const entry = this.registry.get(id)
     if (entry !== undefined) {
@@ -1496,7 +1687,9 @@ export class Chapter2Opening {
       entry.id === 'pl.rosie' ||
       entry.id === 'pl.mark' ||
       entry.id === 'so.moretti' ||
-      entry.id === 'so.sterling'
+      entry.id === 'so.sterling' ||
+      entry.id === 'bk.moretti' ||
+      entry.id === 'bk.barrow'
     ) {
       return 'Talk'
     }
@@ -1572,6 +1765,20 @@ export class Chapter2Opening {
       this.startPending(
         this.sterlingTalked ? CHAPTER2_OFFICE_STERLING_WRAP : CHAPTER2_OFFICE_STERLING_TALK,
         this.sterlingTalked ? 'officeSterlingWrap' : 'officeSterlingTalk',
+      )
+      return
+    }
+    if (entry.id === 'bk.moretti' && label === 'Talk') {
+      this.startPending(
+        this.barrowTalked ? CHAPTER2_BANK_MORETTI_WRAP : CHAPTER2_BANK_MORETTI_WAIT,
+        this.barrowTalked ? 'bankMorettiWrap' : 'bankMorettiWait',
+      )
+      return
+    }
+    if (entry.id === 'bk.barrow' && label === 'Talk') {
+      this.startPending(
+        this.barrowTalked ? CHAPTER2_BANK_BARROW_WRAP : CHAPTER2_BANK_BARROW_TALK,
+        this.barrowTalked ? 'bankBarrowWrap' : 'bankBarrowTalk',
       )
       return
     }
@@ -1776,6 +1983,18 @@ export class Chapter2Opening {
     this.deps.controls.setWorldHidden(true)
     this.syncAction()
     this.playFadeThrough(() => this.applyOfficeScene())
+  }
+
+  private beginBankTransition(): void {
+    if (this.phase !== 'office' || this.transitioning) {
+      return
+    }
+    this.transitioning = true
+    this.player.stop()
+    this.cancelSelection()
+    this.deps.controls.setWorldHidden(true)
+    this.syncAction()
+    this.playFadeThrough(() => this.applyBankScene())
   }
 
   /** Swap the squad room to the next morning and open on Moretti's file. */
@@ -2054,6 +2273,81 @@ export class Chapter2Opening {
     this.setDescription('so.diary', this.sterlingTalked ? OFFICE_DIARY_LOOK_TALKED : OFFICE_DIARY_LOOK)
     this.setDescription('so.files', this.sterlingTalked ? OFFICE_FILES_LOOK_TALKED : OFFICE_FILES_LOOK)
     this.setDescription('so.safe', this.sterlingTalked ? OFFICE_SAFE_LOOK_TALKED : OFFICE_SAFE_LOOK)
+    if (this.lookId !== null) {
+      emit('look:enter', { objectId: this.lookId })
+    }
+  }
+
+  /** Swap Sterling & Co. for the National Bank and open on the arrival talk. */
+  private applyBankScene(): void {
+    this.phase = 'bank'
+    this.transitioning = false
+    if (this.bank === null) {
+      this.bank = buildFitzroyBank()
+    }
+    const bank = this.bank
+    if (this.office !== null) {
+      this.scene.remove(this.office.group)
+    }
+    this.scene.add(bank.group)
+    this.sterling.root.visible = false
+    this.rosie.root.visible = false
+    this.mark.root.visible = false
+    this.barman.root.visible = false
+    const morettiSolid = new THREE.Box3(
+      new THREE.Vector3(BANK_MORETTI_POSITION.x - 0.28, 0, BANK_MORETTI_POSITION.z - 0.28),
+      new THREE.Vector3(BANK_MORETTI_POSITION.x + 0.28, 1.82, BANK_MORETTI_POSITION.z + 0.28),
+    )
+    this.solver = new BoxCollisionSolver([...bank.solids, morettiSolid], bank.floors)
+    this.player.setSolver(this.solver)
+    this.locationEl.innerHTML = BANK_CAPTION
+    this.applyBankLights()
+    this.background.setHex(0x1e2622)
+    this.renderer.toneMappingExposure = 1.03
+    this.player.stop()
+    this.player.spawn(bank.spawn.x, bank.spawn.y, bank.spawn.z, bank.spawnYaw)
+    this.moretti.facing = BANK_MORETTI_FACING
+    this.moretti.setPosition(BANK_MORETTI_POSITION.x, BANK_MORETTI_POSITION.y, BANK_MORETTI_POSITION.z)
+    this.barrow.facing = BANK_BARROW_FACING
+    this.barrow.setPosition(BANK_BARROW_POSITION.x, BANK_BARROW_POSITION.y, BANK_BARROW_POSITION.z)
+    this.barrow.root.visible = true
+    this.selected = null
+    this.lookId = null
+    this.route = []
+    this.state = 'idle'
+    this.registry.clear()
+    this.registerBankInteractables()
+    this.startPending(CHAPTER2_BANK_INTRO, 'bankIntro')
+    this.syncAction()
+  }
+
+  private applyBankLights(): void {
+    this.keyLight.color.setHex(0xfff0d8)
+    this.keyLight.intensity = 2.8
+    this.keyLight.position.set(-4.4, 7.4, -3.8)
+    this.fillLight.color.setHex(0xd6e6f2)
+    this.fillLight.intensity = 0.95
+    this.fillLight.position.set(4.4, 3.4, -4.2)
+    this.ambientLight.color.setHex(0xdcded4)
+    this.ambientLight.intensity = 0.92
+    this.hemiLight.color.setHex(0xf0f4ea)
+    this.hemiLight.groundColor.setHex(0x4c4a3e)
+    this.hemiLight.intensity = 0.9
+  }
+
+  /** Mr Barrow has talked: the account and the slips give Sterling up. */
+  private finishBarrowTalk(): void {
+    if (this.barrowTalked) {
+      return
+    }
+    this.barrowTalked = true
+    this.refreshBankClues()
+  }
+
+  private refreshBankClues(): void {
+    this.setDescription('bk.barrow', this.barrowTalked ? BANK_BARROW_LOOK_TALKED : BANK_BARROW_LOOK)
+    this.setDescription('bk.account', this.barrowTalked ? BANK_ACCOUNT_LOOK_TALKED : BANK_ACCOUNT_LOOK)
+    this.setDescription('bk.slips', this.barrowTalked ? BANK_SLIPS_LOOK_TALKED : BANK_SLIPS_LOOK)
     if (this.lookId !== null) {
       emit('look:enter', { objectId: this.lookId })
     }

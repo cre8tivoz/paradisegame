@@ -53,10 +53,10 @@ interface Chapter2Diagnostics {
   /**
    * 'opening' is the night squad room, 'morning' is the next-morning squad
    * room, 'bar' is Mahoney's Bar before the lunch crowd, 'lodge' is the
-   * Paradise Lodge reception and stair hall, and 'office' is Sterling & Co.
-   * on Acland Street.
+   * Paradise Lodge reception and stair hall, 'office' is Sterling & Co. on
+   * Acland Street, and 'bank' is the National Bank on Fitzroy Street.
    */
-  phase: 'opening' | 'morning' | 'bar' | 'lodge' | 'office';
+  phase: 'opening' | 'morning' | 'bar' | 'lodge' | 'office' | 'bank';
   transitioning: boolean;
   stage: number;
   introDone: boolean;
@@ -73,6 +73,8 @@ interface Chapter2Diagnostics {
   markTalked: boolean;
   officeIntroDone: boolean;
   sterlingTalked: boolean;
+  bankIntroDone: boolean;
+  barrowTalked: boolean;
   selectedId: string | null;
   interactionState: string;
   frame: number;

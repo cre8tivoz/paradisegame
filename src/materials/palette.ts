@@ -213,6 +213,38 @@ export const OFFICE = {
 } as const
 
 /**
+ * The National Bank, Fitzroy Street branch. Chapter 2, scene 6.
+ *
+ * A bright 1960s banking chamber on the Monday morning: cream plaster above
+ * a dark green dado, terrazzo tiles, mahogany and cream marble at the counter,
+ * plenty of brass, Steel grey for the vault and warm morning light.
+ */
+export const BANK = {
+  floor: 0xd8cfb6,
+  wall: 0xe2d8bf,
+  wainscot: 0x2f4439,
+  wainscotDark: 0x24362d,
+  trim: 0x2a2118,
+  mahogany: 0x5a3523,
+  mahoganyDark: 0x392015,
+  marble: 0xdcd3bd,
+  brass: 0xb9924c,
+  brassDark: 0x866630,
+  steel: 0x34403c,
+  steelMid: 0x46534f,
+  steelDark: 0x232c29,
+  steelLight: 0x5f6f6a,
+  paper: 0xefe6d0,
+  black: 0x1a1613,
+  green: 0x2f5a45,
+  leather: 0x2e4a3a,
+  leatherDark: 0x3c1c19,
+  plant: 0x3d5e39,
+  pot: 0x9a7a3c,
+  blind: 0xe4d9bc,
+} as const
+
+/**
  * Miller's hands. The only part of him the player sees until the last shot.
  *
  * ASSETS.md gives no glove colour and the palette has no token for one, so
