@@ -1440,6 +1440,18 @@ const teller = () =>
     },
   })
 
-const cast = { miller, crystal, moretti, 'constable-a': constableA, 'constable-b': constableB, rosie, mark, sterling, barman, rakov, teller }
+/** Mr Barrow, the bank manager: sixties, silver hair, charcoal three-piece suit. */
+const barrow = () =>
+  civilian('barrow', {
+    wide: 1.01, girth: 1.06, belly: 0.012, chest: 0, trap: 0, arm: 1.0, neck: 1.02, jowl: 0.85, sleeve: 0.368, open: 1.47, pocket: true,
+    shirt: 0xc5d6e8, buttons: 0x2b3440, trousers: 0x33353b, belt: 0x15171a, metal: 0xb9b7b0, shoes: 0x101113, armSkin: 0xd0a088, watch: 0xc9a24c, vest: 0x3b3e44, tie: 0x1f3a2e,
+    hair: [0x8a8680, 0xd6d2ca], brows: 0x8f8a83, cut: { recede: 0.012, full: 1.05 },
+    face: {
+      width: 1.0, jaw: 1.04, brow: 0.98, nose: 1.08, lips: 0.88, age: 0.92, eyesClosed: false, eyeOpen: 0.0046, browHair: 1.05,
+      skin: 0xd3a68d, flush: 0xc37660, shadow: 0xa4725d, lipColor: 0xb17466, stubble: 0.04, stubbleColor: 0x9a938b, iris: 0x6a8296,
+    },
+  })
+
+const cast = { miller, crystal, moretti, 'constable-a': constableA, 'constable-b': constableB, rosie, mark, sterling, barman, rakov, teller, barrow }
 const wanted = process.argv.slice(2)
 for (const [name, build] of Object.entries(cast)) if (wanted.length === 0 || wanted.includes(name)) build()

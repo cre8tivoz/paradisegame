@@ -5,7 +5,8 @@ import { run, strand } from './run.ts'
  * Chapter 3, "The Money", Monday 28 February 1994.
  *
  * What Miller learns, in order: the hammer print is nobody's on file; Crystal
- * went to the bank on Tuesday and knew the handwriting on the card; the same
+ * went to the bank on Tuesday and knew the handwriting on the card, while Mr
+ * Barrow's own ledger shows the trust drained and the account closed; the same
  * hand signed for Room 4; Rakov hid her for three nights and saw a young man
  * let an older one in by the back gate; Rosie was paid twice; and the glass in
  * Room 4 carries the thumb from the hammer.
@@ -32,10 +33,14 @@ export const MORETTI_LEAD = run('chapter3.moretti.lead', [
 ])
 
 export const MORETTI_BANK_NEXT = run('chapter3.moretti.bankNext', [['Moretti', "Southern Savings, on Fitzroy Street. That's where he kept her trust."]])
+export const MORETTI_BARROW_NEXT = run('chapter3.moretti.barrowNext', [['Moretti', "The manager's at the end of the counter, sir. Mr Barrow."]])
 
 // === The bank ===
 
-export const BANK_INTRO = run('chapter3.bank.intro', [['Moretti', 'One teller on. He says he remembers her.']])
+export const BANK_INTRO = run('chapter3.bank.intro', [
+  ['Moretti', 'One teller on. He says he remembers her.'],
+  ['Moretti', "The manager's behind the counter too. Mr Barrow."],
+])
 
 export const TELLER_TALK: DialogueGraph = {
   id: 'chapter3.bank.teller.talk',
@@ -73,6 +78,7 @@ export const TELLER_TALK: DialogueGraph = {
       ['Miller', 'Anything else go out of that account?'],
       ['Neville', "Only what she took herself. Eighty-five dollars every Friday, in cash. For her rent, she said."],
       ['Neville', "I'll put the card and the statement on the counter for you."],
+      ['Neville', "Mr Barrow's the manager, at the end of the counter. He keeps the bank's own record."],
     ]),
   },
 }
@@ -80,8 +86,44 @@ export const TELLER_TALK: DialogueGraph = {
 export const TELLER_AGAIN = run('chapter3.bank.teller.again', [['Neville', "Take your time with them. 'I know that writing.' That's all she said."]])
 export const TELLER_DONE = run('chapter3.bank.teller.done', [['Neville', "She always had the right money ready. She was good like that. I hope you get him."]])
 
+// === Mr Barrow, branch manager ===
+
+/** Before Neville has talked: the manager sends Miller back to the counter. */
+export const BARROW_WAIT = run('chapter3.bank.barrow.wait', [
+  ['Barrow', 'Good morning. Mr Barrow, branch manager. Speak to Neville first. He served her on the Tuesday.'],
+])
+
+/** The bank's own record: the numbered slips, the closing and the card. */
+export const BARROW_TALK: DialogueGraph = {
+  id: 'chapter3.bank.barrow.talk',
+  start: 'open',
+  nodes: strand('open', [
+    ['Barrow', 'Good morning. Mr Barrow, branch manager. What can I do for you?'],
+    ['Moretti', "Police. Detective Miller and Constable Moretti. We're here about a trust account."],
+    ['Miller', "Crystal. Her late mother's trust. The trustee is Edward Sterling, of Sterling and Company."],
+    ['Barrow', 'Yes. We heard the news. A shocking thing. The account is one of ours.'],
+    ['Miller', "We have Mr Sterling's trust ledger. The February statements are missing from his file."],
+    ['Barrow', 'Missing? The bank keeps its own record. Every withdrawal is on a numbered slip.'],
+    ['Barrow', "Three drawings since January. Fifteen hundred dollars each. Cash, over the counter, signed 'S. Sterling'."],
+    ['Miller', 'Is that the last of them?'],
+    ['Barrow', 'No. Here is one more. Tuesday the twenty-second. The slip is timed ten past three.'],
+    ['Moretti', 'What was taken?'],
+    ['Barrow', 'The balance. Four hundred and ten dollars, in cash. It left nil. The account was closed the next morning.'],
+    ['Miller', 'Who signed for that one?'],
+    ['Barrow', 'The account holder. That was Crystal herself. The other three were drawn on the card.'],
+    ['Miller', "'S. Sterling'. Mr Sterling's name is Edward."],
+    ['Barrow', "I couldn't say as to that. The card says 'S. Sterling', and the card is what we go by."],
+    ['Miller', 'And his ledger stops at the fifteenth. Three drawings, nothing more.'],
+    ['Barrow', 'Then his ledger is one entry short. Ours has the twenty-second.'],
+    ['Miller', "We'll need copies of the slips and the account record, Mr Barrow."],
+    ['Barrow', "I'll have them ready for you. Ten minutes, with my name on them."],
+  ]),
+}
+
+export const BARROW_WRAP = run('chapter3.bank.barrow.wrap', [['Barrow', "The copies are nearly done. I'll put my name to them."]])
+
 export const MORETTI_BANK_WAIT = run('chapter3.moretti.bankWait', [['Moretti', "Go ahead, sir. I'll keep the queue back."]])
-export const MORETTI_PAPERS = run('chapter3.moretti.papers', [['Moretti', "He's put the card and the statement out for us, sir."]])
+export const MORETTI_PAPERS = run('chapter3.moretti.papers', [['Moretti', "The card and the statement are on the counter, sir. Neville put them out for us."]])
 export const MORETTI_COMPARE = run('chapter3.moretti.compare', [
   ['Moretti', "She knew the writing. So she'd seen it somewhere else."],
   ['Miller', "So have I. It'll be in the notebook."],

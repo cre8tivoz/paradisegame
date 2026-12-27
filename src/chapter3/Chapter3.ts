@@ -16,7 +16,7 @@ import type { ActionLabel } from '../ui/controls.ts'
 import { lodgeMaterials } from '../world/chapter1/groundFloor.ts'
 import { BAR_AT, BAR_INSIDE, BARMAN_AT } from '../world/chapter2/bar.ts'
 import { buildStation, type Station } from '../world/chapter2/station.ts'
-import { type Bank, buildBank, TELLER_AT } from '../world/chapter3/bank.ts'
+import { BARROW_AT, type Bank, buildBank, TELLER_AT } from '../world/chapter3/bank.ts'
 import { buildPier, type Pier, RAKOV_AT } from '../world/chapter3/pier.ts'
 import { MOODS } from '../world/daylight.ts'
 import { FIRST_FLOOR, HALL_X1, LODGE_RIGHT } from '../world/layout.ts'
@@ -75,7 +75,7 @@ export interface Chapter3Host extends StoryHost {
 
 /** Fetch the people who are only in this chapter. */
 export async function loadChapter3Cast(): Promise<void> {
-  await Promise.all([loadCharacter('barman'), loadCharacter('teller'), loadCharacter('rakov')])
+  await Promise.all([loadCharacter('barman'), loadCharacter('teller'), loadCharacter('barrow'), loadCharacter('rakov')])
 }
 
 export class Chapter3 {
@@ -86,7 +86,7 @@ export class Chapter3 {
   private readonly street: Place
   private readonly station: Station
   private readonly stationPlace: Place
-  private bank: { place: Place; built: Bank; teller: Character } | null = null
+  private bank: { place: Place; built: Bank; teller: Character; barrow: Character } | null = null
   private pier: { place: Place; built: Pier; rakov: Character } | null = null
   private readonly barman: Character
   private readonly barmanSolid = new Box3()
@@ -174,10 +174,12 @@ export class Chapter3 {
     } else if (this.here === 'station') {
       this.station.update(elapsed)
     } else if (this.here === 'bank' && this.bank !== null) {
-      const { teller, built } = this.bank
+      const { teller, barrow, built } = this.bank
       built.update(camera.position)
-      teller.lookAt = at.distanceTo(teller.root.position) < 6 ? at : null
-      teller.animate(delta, 0)
+      for (const someone of [teller, barrow]) {
+        someone.lookAt = at.distanceTo(someone.root.position) < 6 ? at : null
+        someone.animate(delta, 0)
+      }
     } else if (this.here === 'pier' && this.pier !== null) {
       const { rakov, built } = this.pier
       built.update(elapsed)
@@ -324,6 +326,9 @@ export class Chapter3 {
       case talk.TELLER_TALK.id:
         p.tellerTalked = true
         break
+      case talk.BARROW_TALK.id:
+        p.barrowTalked = true
+        break
       case talk.HAND.id:
         p.pierKnown = true
         this.changed()
@@ -386,6 +391,9 @@ export class Chapter3 {
       case 'bk.teller':
         if (!p.tellerTalked) return talk.TELLER_TALK
         return handSettled(p) ? talk.TELLER_DONE : talk.TELLER_AGAIN
+      case 'bk.barrow':
+        if (!p.barrowTalked) return p.tellerTalked ? talk.BARROW_TALK : talk.BARROW_WAIT
+        return talk.BARROW_WRAP
       case 'sk.rakov':
         return p.rakovTalked ? talk.RAKOV_AGAIN : talk.RAKOV_TALK
       case 'rosie':
@@ -406,6 +414,7 @@ export class Chapter3 {
       if (p.pierKnown) return talk.MORETTI_PIER_NEXT
       if (handSettled(p)) return talk.HAND
       if (!p.tellerTalked) return this.here === 'bank' ? talk.MORETTI_BANK_WAIT : talk.MORETTI_BANK_NEXT
+      if (!p.barrowTalked) return talk.MORETTI_BARROW_NEXT
       return p.cardSeen && p.statementSeen ? talk.MORETTI_COMPARE : talk.MORETTI_PAPERS
     }
     if (p.phase === 'dusk') return p.rakovTalked ? talk.PIER_WRAP : talk.MORETTI_PIER_WAIT
@@ -523,12 +532,14 @@ export class Chapter3 {
     const built = buildBank(lodgeMaterials())
     const place = roomPlace('bank', camera, { ...built, solids: [...built.solids, ...moretti.solids] }, MOODS.bank)
     const teller = standing('teller', TELLER_AT, Math.PI)
-    place.root.add(teller.root)
-    place.people.push({ body: teller, reach: 20 }, { body: moretti.body, reach: 20 })
-    bankThings(place.registry, built, teller.root)
+    const barrow = standing('barrow', BARROW_AT, Math.PI)
+    place.root.add(teller.root, barrow.root)
+    place.people.push({ body: teller, reach: 20 }, { body: barrow, reach: 20 }, { body: moretti.body, reach: 20 })
+    bankThings(place.registry, built, teller.root, barrow.root)
     person(place.registry, 'moretti', moretti.body.root, moretti.hitProxy, [2.9, 0, -1.7], 1.9)
     this.talkers.set('teller', teller.root.position)
-    this.bank = { place, built, teller }
+    this.talkers.set('barrow', barrow.root.position)
+    this.bank = { place, built, teller, barrow }
     return place
   }
 
@@ -613,7 +624,15 @@ export class Chapter3 {
       }
     }
     say(this.stationPlace, { ...lines.LOOK.station, 'ps.door': p.leadDone ? lines.DOORS.stationOpen : lines.DOORS.station })
-    say(this.bank?.place, { ...lines.LOOK.bank, ...lines.PAPERS, 'bk.door': lines.DOORS.bank, 'bk.teller': p.tellerTalked ? lines.TELLER.after : lines.TELLER.before })
+    say(this.bank?.place, {
+      ...lines.LOOK.bank,
+      ...lines.PAPERS,
+      'bk.door': lines.DOORS.bank,
+      'bk.teller': p.tellerTalked ? lines.TELLER.after : lines.TELLER.before,
+      'bk.barrow': p.barrowTalked ? lines.RECORD.barrow : lines.LOOK.bank['bk.barrow'],
+      'bk.account': p.barrowTalked ? lines.RECORD.account : lines.LOOK.bank['bk.account'],
+      'bk.slips': p.barrowTalked ? lines.RECORD.slips : lines.LOOK.bank['bk.slips'],
+    })
     say(this.pier?.place, { ...lines.LOOK.pier, 'sk.steps': lines.DOORS.pier, 'sk.coat': p.rakovTalked ? lines.COAT.after : lines.COAT.before, 'sk.rakov': p.rakovTalked ? lines.RAKOV.after : lines.RAKOV.before })
     const room = lines.ROOM_4
     say(this.street, {
@@ -648,7 +667,7 @@ export class Chapter3 {
   }
 }
 
-function standing(id: 'teller' | 'rakov', at: readonly [number, number, number], facing: number): Character {
+function standing(id: 'teller' | 'barrow' | 'rakov', at: readonly [number, number, number], facing: number): Character {
   const someone = Character.from(id, 1)
   someone.facing = facing
   someone.setPosition(...at)

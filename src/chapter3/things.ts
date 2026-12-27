@@ -1,7 +1,7 @@
 import { person, things } from '../chapter2/things.ts'
 import type { InteractableRegistry } from '../game/interactables.ts'
 import type { Station } from '../world/chapter2/station.ts'
-import { type Bank, COUNTER_AT } from '../world/chapter3/bank.ts'
+import { BARROW_STAND, type Bank, COUNTER_AT } from '../world/chapter3/bank.ts'
 import { type Pier, RAKOV_AT } from '../world/chapter3/pier.ts'
 import { FIRST_FLOOR } from '../world/layout.ts'
 import type { Lodge } from '../world/lodge.ts'
@@ -17,10 +17,13 @@ export function reportThing(registry: InteractableRegistry, { group, props }: St
   registry.get('ps.complaint')!.active = false
 }
 
-export function bankThings(registry: InteractableRegistry, { group, props }: Bank, teller: Object3D): void {
+export function bankThings(registry: InteractableRegistry, { group, props }: Bank, teller: Object3D, barrow: Object3D): void {
   things(registry, group, {
     'bk.card': { object: props.card, size: [0.34, 0.2, 0.3], at: [0.29, 1.13, 1.28], stand: [0.22, 0, 0.62], range: 1.1 },
     'bk.statement': { object: props.statement, size: [0.34, 0.2, 0.36], at: [-0.32, 1.13, 1.28], stand: [-0.25, 0, 0.62], range: 1.1 },
+    'bk.account': { object: props.ledger, size: [0.44, 0.16, 0.32], at: [2.62, 1.1, 1.3], stand: [2.62, 0, 0.72], range: 1.5 },
+    'bk.slips': { object: props.slips, size: [0.34, 0.24, 0.24], at: [3.12, 1.14, 1.31], stand: [3.12, 0, 0.72], range: 1.5 },
+    'bk.calendar': { object: props.calendar, size: [0.24, 0.22, 0.14], at: [2.12, 1.14, 1.32], stand: [2.12, 0, 0.72], range: 1.5 },
     'bk.bench': { object: props.bench, size: [0.6, 1.3, 2.1], at: [-5.1, 0.65, -0.7], stand: [-4.4, 0, -0.7], range: 1.1 },
     'bk.rates': { object: props.rates, size: [0.2, 1.4, 1.1], at: [5.3, 1.88, -1.0], stand: [4.5, 0, -1.0], range: 1.2 },
     'bk.vault': { object: props.vault, size: [1.9, 2.1, 0.5], at: [3.35, 1.1, 3.5], stand: [3.2, 0, 0.72], range: 2.9 },
@@ -30,6 +33,7 @@ export function bankThings(registry: InteractableRegistry, { group, props }: Ban
     'bk.door': { object: props.door, size: [1.8, 2.3, 0.24], at: [2.4, 1.15, -3.62], stand: [2.4, 0, -2.85], range: 1.1 },
   })
   person(registry, 'bk.teller', teller, null, COUNTER_AT, 2.1)
+  person(registry, 'bk.barrow', barrow, null, BARROW_STAND, 2.1)
 }
 
 export function pierThings(registry: InteractableRegistry, { group, props }: Pier, rakov: Object3D): void {

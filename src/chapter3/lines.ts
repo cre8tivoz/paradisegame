@@ -30,6 +30,10 @@ export const LOOK = {
     'bk.camera': "A security camera. The tape's wiped every Sunday.",
     'bk.clock': 'Four minutes past nine. She was here at ten past three.',
     'bk.seats': 'Vinyl seats under the window. Nobody waiting.',
+    'bk.barrow': 'Mr Barrow, behind the counter.',
+    'bk.account': 'A trust ledger, open at this month.',
+    'bk.slips': 'A tray of withdrawal slips, each one numbered and timed.',
+    'bk.calendar': 'A desk calendar. Monday, 28 February.',
   },
   pier: {
     moretti: 'Constable Moretti, keeping his distance.',
@@ -67,4 +71,12 @@ export const COAT = { before: "A woman's coat, folded over a stool.", after: "Cr
 export const RAKOV = { before: 'Victor Rakov, with a line in the water.', after: 'Rakov. He has gone back to watching the line.' } as const
 export const TELLER = { before: 'The teller. His badge says Neville.', after: 'Neville. He keeps looking at the card.' } as const
 export const PAPERS = { 'bk.card': "A signature card. 'S. Sterling'.", 'bk.statement': "Crystal's statement, January and February." } as const
+/** What Mr Barrow's own record adds to the counter once he has talked. */
+export const RECORD = {
+  barrow: 'Mr Barrow, writing up copies of the slips.',
+  account:
+    "Crystal's trust account. Three drawings of $1,500 to 'S. Sterling'. The balance of $410 went out on the 22nd, and the account was closed.",
+  slips:
+    "Crystal's last slip: $410 in cash, timed 3.10 p.m. on the 22nd, signed by Crystal. The three before are 'S. Sterling'.",
+} as const
 export const DOORS = { station: 'The door to the street. There is work to do here first.', stationOpen: 'The door to the street. The Commodore is out the front.', bank: 'The doors to Fitzroy Street.', pier: 'The gate, and the way back to the shore.' } as const

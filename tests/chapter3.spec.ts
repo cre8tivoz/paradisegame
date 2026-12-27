@@ -10,13 +10,13 @@ type WindowWithExtras = Window & { __GAME__?: any; __testElapsed?: number }
 const SAVE_KEY = 'paradise-lodge.save'
 
 const START = {
-  phase: 'morning', introDone: true, reportRead: false, leadDone: false, bankIntroDone: false, tellerTalked: false,
+  phase: 'morning', introDone: true, reportRead: false, leadDone: false, bankIntroDone: false, tellerTalked: false, barrowTalked: false,
   cardSeen: false, statementSeen: false, handMatched: false, pierKnown: false, pierIntroDone: false, rakovTalked: false,
   lodgeIntroDone: false, rosieTalked: false, rosieConfronted: false, roomOpen: false, roomIntroDone: false,
   glassFound: false, ticketFound: false, printMatched: false, done: false,
 }
 const BY_NIGHT = {
-  ...START, phase: 'night', reportRead: true, leadDone: true, bankIntroDone: true, tellerTalked: true, cardSeen: true,
+  ...START, phase: 'night', reportRead: true, leadDone: true, bankIntroDone: true, tellerTalked: true, barrowTalked: true, cardSeen: true,
   statementSeen: true, handMatched: true, pierKnown: true, pierIntroDone: true, rakovTalked: true,
 }
 
@@ -153,10 +153,44 @@ test('Chapter 3: from the lab report to the thumb on the glass', async ({ page, 
   // The bank.
   await settled(page)
   await hear(page, 'chapter3.bank.intro')
-  expect(await state(page)).toMatchObject({ place: 'bank', phase: 'morning', tellerTalked: false })
+  expect(await state(page)).toMatchObject({ place: 'bank', phase: 'morning', tellerTalked: false, barrowTalked: false })
+
+  // Before anyone talks, the manager's bay reads as ordinary counter clutter.
+  await use(page, 'bk.barrow', 'Talk')
+  await hear(page, 'chapter3.bank.barrow.wait')
+  for (const [id, text] of [
+    ['bk.barrow', 'Mr Barrow, behind the counter.'],
+    ['bk.account', 'A trust ledger, open at this month.'],
+    ['bk.slips', 'A tray of withdrawal slips, each one numbered and timed.'],
+    ['bk.calendar', 'A desk calendar. Monday, 28 February.'],
+  ] as const) {
+    await goTo(page, id)
+    await expect(page.locator('#look-line'), id).toHaveText(text)
+  }
+
   await use(page, 'bk.teller', 'Talk')
   await hear(page, 'chapter3.bank.teller.talk', pick)
+  await expect(goal(page)).toHaveText('Talk to Mr Barrow, the manager')
+  await use(page, 'moretti', 'Talk')
+  await hear(page, 'chapter3.moretti.barrowNext')
+
+  // Mr Barrow's own record: three drawings, the closing slip and the closed account.
+  await use(page, 'bk.barrow', 'Talk')
+  await hear(page, 'chapter3.bank.barrow.talk')
+  expect(await state(page)).toMatchObject({ barrowTalked: true })
   await expect(goal(page)).toHaveText('Examine the papers on the counter')
+  await goTo(page, 'bk.account')
+  await expect(page.locator('#look-line')).toHaveText(
+    "Crystal's trust account. Three drawings of $1,500 to 'S. Sterling'. The balance of $410 went out on the 22nd, and the account was closed.",
+  )
+  await goTo(page, 'bk.slips')
+  await expect(page.locator('#look-line')).toHaveText(
+    "Crystal's last slip: $410 in cash, timed 3.10 p.m. on the 22nd, signed by Crystal. The three before are 'S. Sterling'.",
+  )
+  await goTo(page, 'bk.barrow')
+  await expect(page.locator('#look-line')).toHaveText('Mr Barrow, writing up copies of the slips.')
+  await use(page, 'bk.barrow', 'Talk')
+  await hear(page, 'chapter3.bank.barrow.wrap')
   await use(page, 'bk.card', 'Examine')
   await putAway(page)
   await use(page, 'bk.statement', 'Examine')
@@ -246,7 +280,9 @@ test('Chapter 3: everything can be looked at, place by place', async ({ page }) 
     }
     return ids
   }
-  expect((await lookRound()).sort()).toEqual(['bk.bench', 'bk.camera', 'bk.clock', 'bk.door', 'bk.rates', 'bk.seats', 'bk.vault'])
+  expect((await lookRound()).sort()).toEqual([
+    'bk.account', 'bk.bench', 'bk.calendar', 'bk.camera', 'bk.clock', 'bk.door', 'bk.rates', 'bk.seats', 'bk.slips', 'bk.vault',
+  ])
 
   // By day the car goes round the usual places, and the lodge is quiet.
   await use(page, 'bk.door', 'Leave')

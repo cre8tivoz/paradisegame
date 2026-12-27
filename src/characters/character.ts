@@ -25,7 +25,7 @@ import type { Actor } from './actor.ts'
  * leg IK, so a planted foot stays where it is on the floor at any speed.
  */
 
-export type CharacterId = 'miller' | 'crystal' | 'moretti' | 'rosie' | 'constable-a' | 'constable-b' | 'mark' | 'sterling' | 'barman' | 'rakov' | 'teller'
+export type CharacterId = 'miller' | 'crystal' | 'moretti' | 'rosie' | 'constable-a' | 'constable-b' | 'mark' | 'sterling' | 'barman' | 'rakov' | 'teller' | 'barrow'
 
 const models = new Map<CharacterId, Promise<Group>>()
 const ready = new Map<CharacterId, Group>()
@@ -86,6 +86,7 @@ const MANNERS: Readonly<Record<CharacterId, Manner>> = {
   barman: { hang: 11, rightBend: 0 },
   rakov: { hang: 11, rightBend: 0 },
   teller: { hang: 10, rightBend: 0 },
+  barrow: { hang: 10, rightBend: 0 },
 }
 
 /** How high the hip joint is on a chair. */

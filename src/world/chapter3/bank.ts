@@ -7,12 +7,14 @@ import { buildRoom, OUT } from '../chapter2/room.ts'
 import type { WalkableRegion } from '../collision.ts'
 import { Piece, surface } from '../detail.ts'
 import { aabb, mat, tagStorey } from '../kit.ts'
-import { bankSignTexture, calendarTexture, cardTexture, noticeTexture, ratesTexture, statementTexture } from './bank-art.ts'
+import { bankSignTexture, calendarTexture, cardTexture, deskCalendarTexture, ledgerTexture, noticeTexture, ratesTexture, slipTexture, statementTexture } from './bank-art.ts'
 
 /**
  * Southern Savings Bank, Fitzroy Street, nine on a Monday morning. An old
  * banking hall done over in the eighties: high plaster ceiling and a marble
- * floor, laminate and brass and toughened glass.
+ * floor, laminate and brass and toughened glass. The far bay is the manager's,
+ * with the bank's own trust ledger, numbered slips and desk calendar on the
+ * counter.
  */
 
 export interface Bank {
@@ -22,7 +24,7 @@ export interface Bank {
   readonly inside: Box3
   /** Take the counter's surround out of the way when the camera is on the staff side. */
   update(camera: Vector3): void
-  readonly props: Record<'card' | 'statement' | 'bench' | 'rates' | 'vault' | 'camera' | 'clock' | 'door' | 'seats' | 'counter', Object3D>
+  readonly props: Record<'card' | 'statement' | 'bench' | 'rates' | 'vault' | 'camera' | 'clock' | 'door' | 'seats' | 'counter' | 'ledger' | 'slips' | 'calendar', Object3D>
 }
 
 const [X0, X1, Z0, Z1, H] = [-5.4, 5.4, -3.6, 3.8, 3.9]
@@ -31,6 +33,9 @@ const DOOR = { a: 1.5, b: 3.3, y1: 2.35 } as const
 /** Where he stands to serve, and where Miller stands to be served. */
 export const TELLER_AT = [0, 0, 2.42] as const
 export const COUNTER_AT = [0, 0, 0.72] as const
+/** Mr Barrow, the manager, keeps the far bay. */
+export const BARROW_AT = [2.6, 0, 2.42] as const
+export const BARROW_STAND = [2.6, 0, 0.72] as const
 
 export function buildBank(m: LodgeMaterials): Bank {
   const group = new Group()
@@ -151,13 +156,13 @@ export function buildBank(m: LodgeMaterials): Bank {
     stations.turned(oak, x - 0.35, top, 1.7, [[0, 0], [0.025, 0], [0.025, 0.02], [0.01, 0.03], [0.018, 0.08], [0, 0.09]], 16)
   }
   stations.bake()
-  for (const [x, text] of [[-2.6, '1'], [0, '2'], [2.6, '3']] as const) {
-    const plate = new Mesh(new PlaneGeometry(0.56, 0.17), new MeshStandardMaterial({ map: noticeTexture(`TELLER ${text}`, '#22395e', '#f0ead8', 58), roughness: 0.5 }))
+  for (const [x, text] of [[-2.6, 'TELLER 1'], [0, 'TELLER 2'], [2.6, 'ENQUIRIES']] as const) {
+    const plate = new Mesh(new PlaneGeometry(0.56, 0.17), new MeshStandardMaterial({ map: noticeTexture(text, '#22395e', '#f0ead8', 58), roughness: 0.5 }))
     plate.position.set(x, 2.76, 1.497)
     plate.rotation.y = Math.PI
     over.add(plate)
-    if (x === 0) continue
-    // Blinds half down on the two that have not opened yet.
+    if (x !== -2.6) continue
+    // Blind half down on the one teller who has not opened yet.
     const shut = new Mesh(new PlaneGeometry(0.44, 0.2), new MeshStandardMaterial({ map: noticeTexture('NEXT TELLER PLEASE', '#efe8d4', '#5b2a24', 34), roughness: 0.8 }))
     shut.position.set(x, 1.27, 1.5)
     shut.rotation.y = Math.PI
@@ -179,6 +184,53 @@ export function buildBank(m: LodgeMaterials): Bank {
   }
   const card = slip('bank.card', cardTexture(), 0.24, 0.15, 0.27, 0.1)
   const statement = slip('bank.statement', statementTexture(), 0.21, 0.29, -0.3, -0.08)
+
+  // === The manager's bay: the bank's own record of Crystal's trust ===
+  const ledger = new Group()
+  ledger.name = 'bank.ledger'
+  group.add(ledger)
+  const ledgerBook = new Piece('bank.ledger.book', ledger)
+  ledgerBook.box(mat(0x2f1c17, 0.7), -0.22, 0.22, 0.002, 0.02, -0.15, 0.15, 0.004, 1)
+  ledgerBook.box(m.paper, -0.212, 0.212, 0.02, 0.031, -0.142, 0.142, 0.003, 1)
+  ledgerBook.bake({ castShadow: false })
+  const ledgerPage = new Mesh(new PlaneGeometry(0.414, 0.276), new MeshStandardMaterial({ map: ledgerTexture(), roughness: 0.85 }))
+  ledgerPage.rotation.x = -Math.PI / 2
+  ledgerPage.position.y = 0.0325
+  ledgerPage.receiveShadow = true
+  ledger.add(ledgerPage)
+  ledger.position.set(2.62, top, 1.3)
+  ledger.rotation.y = 0.05
+
+  const slips = new Group()
+  slips.name = 'bank.slips'
+  group.add(slips)
+  const tray = new Piece('bank.slips.tray', slips)
+  tray.box(mat(0x3a241a, 0.6), -0.13, 0.13, 0.002, 0.014, -0.09, 0.09, 0.003, 1)
+  for (const [x0, x1, z0, z1] of [[-0.13, 0.13, -0.09, -0.075], [-0.13, 0.13, 0.075, 0.09], [-0.13, -0.115, -0.075, 0.075], [0.115, 0.13, -0.075, 0.075]] as const) tray.box(oak, x0, x1, 0.014, 0.042, z0, z1, 0.003, 2)
+  tray.bake({ castShadow: false })
+  const paperSlip = new Mesh(new PlaneGeometry(0.2, 0.133), new MeshStandardMaterial({ map: slipTexture(), roughness: 0.85 }))
+  paperSlip.rotation.set(-Math.PI / 2, 0, 0.14)
+  paperSlip.position.set(0.005, 0.038, 0)
+  paperSlip.receiveShadow = true
+  slips.add(paperSlip)
+  const penStand = new Piece('bank.pen', slips)
+  penStand.turned(m.brass, 0.2, 0, 0.01, [[0, 0], [0.032, 0], [0.034, 0.012], [0.022, 0.03], [0.02, 0.062], [0.03, 0.078], [0.026, 0.084], [0, 0.084]], 20)
+  penStand.rod(m.black, [0.2, 0.06, 0.01], [0.225, 0.215, 0.035], 0.006)
+  penStand.bake({ castShadow: false })
+  slips.position.set(3.12, top, 1.31)
+
+  const deskCalendar = new Group()
+  deskCalendar.name = 'bank.calendar'
+  group.add(deskCalendar)
+  const tent = new Piece('bank.calendar.card', deskCalendar)
+  tent.box(laminate, -0.075, 0.075, 0.012, 0.14, -0.011, 0.011, 0.006, 2)
+  tent.box(m.black, -0.1, 0.1, 0, 0.012, -0.048, 0.048, 0.006, 1)
+  tent.bake({ castShadow: false })
+  const calFace = new Mesh(new PlaneGeometry(0.15, 0.118), new MeshStandardMaterial({ map: deskCalendarTexture(), roughness: 0.8 }))
+  calFace.position.set(0, 0.078, -0.0125)
+  calFace.rotation.y = Math.PI
+  deskCalendar.add(calFace)
+  deskCalendar.position.set(2.12, top, 1.32)
 
   // === Behind the counter ===
   const works = new Piece('bank.works', group)
@@ -284,6 +336,15 @@ export function buildBank(m: LodgeMaterials): Bank {
   queue.bake()
   solids.push(aabb(-1.54, -1.46, 0, 0.95, -2.0, -0.6))
 
+  // A green runner in front of the manager's bay.
+  const runner = new Piece('bank.runner', group)
+  runner.box(mat(0x21423a, 0.95), 1.78, 3.58, 0.002, 0.009, 0.14, 1.02, 0.001, 1)
+  runner.box(m.brass, 1.78, 3.58, 0.009, 0.0105, 0.14, 0.175, 0, 1)
+  runner.box(m.brass, 1.78, 3.58, 0.009, 0.0105, 0.985, 1.02, 0, 1)
+  runner.box(m.brass, 1.78, 1.81, 0.009, 0.0105, 0.175, 0.985, 0, 1)
+  runner.box(m.brass, 3.55, 3.58, 0.009, 0.0105, 0.175, 0.985, 0, 1)
+  runner.bake({ castShadow: false })
+
   // The camera over the counter. It has its own opinion of everybody.
   const watch = new Piece('bank.camera', group)
   watch.rod(chrome, [X1 - 0.02, 2.95, 0.55], [X1 - 0.24, 2.92, 0.5], 0.014)
@@ -312,7 +373,10 @@ export function buildBank(m: LodgeMaterials): Bank {
     update(camera) {
       over.visible = camera.z < 1.35
     },
-    props: { card, statement, bench: benchGroup, rates, vault, camera: cameraGroup, clock: clock.group, door: doorGroup, seats: seatsGroup, counter: counterGroup },
+    props: {
+      card, statement, bench: benchGroup, rates, vault, camera: cameraGroup, clock: clock.group, door: doorGroup, seats: seatsGroup, counter: counterGroup,
+      ledger, slips, calendar: deskCalendar,
+    },
   }
 }
 

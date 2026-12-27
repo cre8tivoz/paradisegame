@@ -14,6 +14,8 @@ export interface Progress {
   leadDone: boolean
   bankIntroDone: boolean
   tellerTalked: boolean
+  /** Mr Barrow, the manager, has gone through the bank's own record. */
+  barrowTalked: boolean
   cardSeen: boolean
   statementSeen: boolean
   /** The bank's card and the lodge's register, side by side. */
@@ -49,6 +51,7 @@ export function newProgress(): Progress {
     leadDone: false,
     bankIntroDone: false,
     tellerTalked: false,
+    barrowTalked: false,
     cardSeen: false,
     statementSeen: false,
     handMatched: false,
@@ -90,6 +93,7 @@ export function objective(p: Progress, here: Chapter3Place, indoors: Whereabouts
     if (!p.leadDone) return 'Talk to Moretti about the hammer'
     if (p.pierKnown) return 'Drive to St Kilda Pier'
     if (!p.tellerTalked) return here === 'bank' ? 'Talk to the teller' : 'Drive to the bank on Fitzroy Street'
+    if (!p.barrowTalked) return here === 'bank' ? 'Talk to Mr Barrow, the manager' : 'Go back to the bank'
     if (!p.cardSeen || !p.statementSeen) return here === 'bank' ? 'Examine the papers on the counter' : 'Go back to the bank'
     if (!p.handMatched) return 'Open your notebook. Who else writes like that card?'
     return 'Talk to Moretti'
