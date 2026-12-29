@@ -31,6 +31,13 @@ export class Section {
     return this.parts.map((part) => part.mesh)
   }
 
+  /** Put every mesh in its cut material. Returns a way to put them back. */
+  dressCut(): () => void {
+    const worn = this.parts.map(({ mesh }) => mesh.material)
+    for (const { mesh, whole } of this.parts) mesh.material = this.copy(whole)
+    return () => this.parts.forEach(({ mesh }, i) => (mesh.material = worn[i]!))
+  }
+
   /** Cut at `height`. Whatever is wholly above it is left out, whatever is wholly below is untouched. */
   cutAt(height: number): void {
     this.height.value = height
@@ -94,8 +101,23 @@ function clipped(source: Material, height: { value: number }): Material {
       .replace('#include <project_vertex>', '#include <project_vertex>\nvCutHeight = (modelMatrix * vec4(transformed, 1.0)).y;')
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vCutHeight;\nuniform float cutHeight;\nuniform vec3 cutColour;')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vCutHeight > cutHeight) discard;')
-    if (filled) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', 'if (!gl_FrontFacing) outgoingLight = cutColour * 0.8;\n#include <opaque_fragment>')
+      .replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+        if (vCutHeight > cutHeight) discard;
+        ${
+          filled
+            ? `// Sawn-through insides are one flat colour, so none of the lighting is worked out for them.
+        if (!gl_FrontFacing) {
+          gl_FragColor = vec4(cutColour * 0.8, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          #include <fog_fragment>
+          return;
+        }`
+            : ''
+        }`,
+      )
   }
   copy.customProgramCacheKey = () => `cut:${filled}`
   return copy

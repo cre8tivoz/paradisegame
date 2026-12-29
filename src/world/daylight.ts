@@ -92,7 +92,7 @@ export class Daylight {
   private readonly sky: Mesh<SphereGeometry, ShaderMaterial>
   private readonly environment: Texture
   private readonly table: Mesh<CircleGeometry, MeshBasicMaterial>
-  private readonly dark = new Fog(TABLE, 34, 66)
+  private readonly dark = new Fog(TABLE, 1e4, 2e4)
   private readonly behind = new Color()
   private overview: boolean | null = null
   private mood: Mood = MOODS.street
@@ -108,6 +108,7 @@ export class Daylight {
     this.sun.shadow.camera.far = 60
     this.environment = softboxEnvironment(renderer)
     scene.environment = this.environment
+    scene.fog = this.dark
 
     this.sky = new Mesh(
       new SphereGeometry(200, 32, 16),
@@ -191,7 +192,9 @@ export class Daylight {
       this.scene.environmentIntensity = overview ? 0.6 : mood.environment
       this.sky.visible = !overview && mood.sky
       this.table.visible = overview
-      this.scene.fog = overview ? this.dark : null
+      // Never taken away, only moved out of sight: every material would have to be rebuilt.
+      this.dark.near = overview ? 34 : 1e4
+      this.dark.far = overview ? 66 : 2e4
       this.scene.background = overview ? this.dark.color : this.behind
       const { top, low, sun, glow, cloud } = this.sky.material.uniforms as Record<'top' | 'low' | 'sun' | 'glow' | 'cloud', { value: Color & Vector3 & number }>
       top.value.set(mood.skyTop ?? SKY_TOP)

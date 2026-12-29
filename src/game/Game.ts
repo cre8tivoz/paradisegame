@@ -565,6 +565,7 @@ export class Game {
     this.loop = new Loop((delta, elapsed) => {
       this.update(delta, elapsed)
     })
+    this.prepareCuts()
     this.loop.start()
   }
 
@@ -2196,6 +2197,12 @@ export class Game {
     this.lastFootZ = this.player.position.z
     this.iso.limit(place.furthest)
     this.setCameraView('follow')
+    this.prepareCuts()
+  }
+
+  /** While the screen is still covered. */
+  private prepareCuts(): void {
+    this.cutaway.prepare(() => this.renderer.compile(this.scene, this.iso.camera))
   }
 
   private teardownStory(): void {

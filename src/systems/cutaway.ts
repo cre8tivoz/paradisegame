@@ -120,6 +120,7 @@ export class Cutaway {
   private stand: InstancedMesh | null = null
   private lids: InstancedMesh | null = null
   private stale = true
+  private prepared = false
   /** True on the street, in the yard and on the verandah. Follow mode only. */
   outdoors = false
   /** Shadows for the walls and ceilings, seen or not. */
@@ -141,6 +142,18 @@ export class Cutaway {
 
   get currentStorey(): 0 | 1 {
     return this.storey
+  }
+
+  /**
+   * Have the cut materials made ready before they're needed. Otherwise the first
+   * wall to come down holds up the game while the graphics chip builds them all.
+   */
+  prepare(compile: () => void): void {
+    if (this.prepared) return
+    this.prepared = true
+    const undo = [...this.buildings.map(({ rest }) => rest), ...this.wallLines.map(({ section }) => section)].map((section) => section.dressCut())
+    compile()
+    for (const back of undo) back()
   }
 
   /** Walk the scene graph once at load and bucket tagged meshes. */
