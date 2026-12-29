@@ -90,17 +90,21 @@ export function buildRoom4(parent: Object3D, m: LodgeMaterials, hall: MeshStanda
   const group = new Group()
   group.name = 'room4'
   parent.add(group)
+  // The bare room is always there: the lodge is seen cut open long before it is let.
+  const shell = new Group()
+  shell.name = 'room4.shell'
+  parent.add(shell)
 
   const boards = surface('floorboards-oak', [1.9, 1.9], { roughness: 0.6, relief: 0.6, color: 0x9c8468 })
   const paper = surface('wallpaper-floral', 1.3, { roughness: 0.94, relief: 0.3, color: 0xa9ab8e })
-  floor(group, boards, X0, X1, F - 0.12, F + 0.005, Z0, Z1, 1).receiveShadow = true
-  floor(group, boards, inner, X0, F - 0.12, F + 0.005, D.z0, D.z1, 1).receiveShadow = true
+  floor(shell, boards, X0, X1, F - 0.12, F + 0.005, Z0, Z1, 1).receiveShadow = true
+  floor(shell, boards, inner, X0, F - 0.12, F + 0.005, D.z0, D.z1, 1).receiveShadow = true
   walk(floors, 'floorboard', X0, X1, Z0, Z1, F)
   walk(floors, 'floorboard', inner - 0.05, X0 + 0.05, D.z0, D.z1, F)
-  ceiling(group, m.plaster, X0, X1, H - 0.01, H + 0.08, Z0, Z1, 1)
-  wall(group, solids, paper, X0, X1, F, H, Z0 - WALL_THICKNESS, Z0, OUTWARD.front, 1)
+  ceiling(shell, m.plaster, X0, X1, H - 0.01, H + 0.08, Z0, Z1, 1)
+  wall(shell, solids, paper, X0, X1, F, H, Z0 - WALL_THICKNESS, Z0, OUTWARD.front, 1)
   const sheet = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, out: Vector3): void => {
-    const mesh = slab(group, paper, x0, x1, y0, y1, z0, z1)
+    const mesh = slab(shell, paper, x0, x1, y0, y1, z0, z1)
     mesh.castShadow = false
     tagStorey(mesh, 1, 'wall', out)
   }
@@ -116,7 +120,7 @@ export function buildRoom4(parent: Object3D, m: LodgeMaterials, hall: MeshStanda
 
   const trim: Trim = { skirting: m.timber, rail: m.timber, plaster: m.plaster }
   const run = (name: string, from: readonly [number, number], to: readonly [number, number], out: readonly [number, number], normal: Vector3, gaps: ReadonlyArray<readonly [number, number]> = [], breaks: ReadonlyArray<readonly [number, number]> = []): void => {
-    const p = new Piece(name, group)
+    const p = new Piece(name, shell)
     dressWall(p, trim, from, to, out, F, H, gaps, breaks)
     p.bake({ castShadow: false, storey: 1, wall: normal })
   }
@@ -124,7 +128,7 @@ export function buildRoom4(parent: Object3D, m: LodgeMaterials, hall: MeshStanda
   run('room4.trim.back', [X0, Z1 - L], [X1, Z1 - L], [0, -1], OUTWARD.back)
   run('room4.trim.left', [X0 + L, Z0], [X0 + L, Z1], [1, 0], OUTWARD.left, [[D.z0 - Z0 - 0.1, D.z1 - Z0 + 0.1]])
   run('room4.trim.right', [X1 - L, Z0], [X1 - L, Z1], [-1, 0], OUTWARD.right)
-  const casing = new Piece('room4.casing', group)
+  const casing = new Piece('room4.casing', shell)
   for (const z of [D.z0 - 0.1, D.z1]) casing.box(m.timber, X0, X0 + 0.035, F, F + DOOR_HEIGHT + 0.1, z, z + 0.1, 0.01)
   casing.box(m.timber, X0, X0 + 0.04, F + DOOR_HEIGHT, F + DOOR_HEIGHT + 0.12, D.z0 - 0.12, D.z1 + 0.12, 0.012)
   casing.bake({ castShadow: false, storey: 1, wall: OUTWARD.left })

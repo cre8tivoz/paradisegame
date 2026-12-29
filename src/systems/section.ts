@@ -1,0 +1,82 @@
+import { Color, DoubleSide, FrontSide, type Material, type Mesh, MeshStandardMaterial } from 'three'
+
+/**
+ * Cutting things off level, the way an architect's model is cut.
+ *
+ * Everything in a `Section` is clipped above one height. What would be hollow
+ * inside a cut frame or door is filled with the colour of the cut.
+ */
+
+/** What a sawn-through wall looks like: dark, so the plan of the house reads at a glance. */
+const CUT_COLOUR = new Color(0x2b231c)
+
+/** Lies on top of every cut wall. */
+export const cutFace = new MeshStandardMaterial({ color: CUT_COLOUR, roughness: 0.92, envMapIntensity: 0.4 })
+
+/** Above everything: not cut at all. */
+export const UNCUT = 1e3
+
+export class Section {
+  /** World height of the cut. */
+  readonly height = { value: UNCUT }
+  private readonly parts: { readonly mesh: Mesh; readonly whole: Material | Material[]; readonly casts: boolean; readonly bottom: number; readonly top: number; readonly shared: boolean; hid: boolean }[] = []
+  private readonly copies = new Map<Material, Material>()
+
+  /** @param shared The story hides and shows it too, so only bring back what was hidden here. */
+  add(mesh: Mesh, bottom: number, top: number, shared = false): void {
+    this.parts.push({ mesh, whole: mesh.material, casts: mesh.castShadow, bottom, top, shared, hid: false })
+  }
+
+  get meshes(): Mesh[] {
+    return this.parts.map((part) => part.mesh)
+  }
+
+  /** Cut at `height`. Whatever is wholly above it is left out, whatever is wholly below is untouched. */
+  cutAt(height: number): void {
+    this.height.value = height
+    for (const part of this.parts) {
+      const { mesh, whole, casts, bottom, top } = part
+      const shown = bottom < height - 0.002
+      if (!part.shared) mesh.visible = shown
+      else if (part.hid === shown) {
+        part.hid = !shown && mesh.visible
+        mesh.visible = shown
+      }
+      const cut = mesh.visible && top > height + 0.002
+      mesh.castShadow = casts && !cut
+      mesh.material = cut ? this.copy(whole) : whole
+    }
+  }
+
+  private copy(whole: Material | Material[]): Material | Material[] {
+    if (Array.isArray(whole)) return whole.map((material) => this.copy(material) as Material)
+    let copy = this.copies.get(whole)
+    if (copy === undefined) {
+      copy = clipped(whole, this.height)
+      this.copies.set(whole, copy)
+    }
+    return copy
+  }
+}
+
+/** The same material, but gone above a height. */
+function clipped(source: Material, height: { value: number }): Material {
+  const copy = source.clone()
+  // The far side of something hollow shows through the cut: paint it as solid.
+  const filled = source.side === FrontSide && !source.transparent
+  if (filled) copy.side = DoubleSide
+  copy.shadowSide = source.shadowSide ?? FrontSide
+  copy.onBeforeCompile = (shader) => {
+    shader.uniforms.cutHeight = height
+    shader.uniforms.cutColour = { value: CUT_COLOUR }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vCutHeight;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvCutHeight = (modelMatrix * vec4(transformed, 1.0)).y;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vCutHeight;\nuniform float cutHeight;\nuniform vec3 cutColour;')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vCutHeight > cutHeight) discard;')
+    if (filled) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', 'if (!gl_FrontFacing) outgoingLight = cutColour * 0.8;\n#include <opaque_fragment>')
+  }
+  copy.customProgramCacheKey = () => `cut:${filled}`
+  return copy
+}

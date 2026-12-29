@@ -2,8 +2,10 @@ import {
   AmbientLight,
   BackSide,
   BoxGeometry,
+  CircleGeometry,
   Color,
   DirectionalLight,
+  Fog,
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
@@ -76,6 +78,9 @@ export const MOODS = {
   dawn: { toSun: new Vector3(-0.62, 0.2, -1).normalize(), color: 0xffb98a, indoor: 2.4, outdoor: 2.5, ambient: 0.14, hemisphere: 0.42, environment: 0.44, sky: true, skyTop: 0x54719c, skyLow: 0xf2b99a, glow: 1.7, cloud: 0.55 },
 } satisfies Record<string, Mood>
 
+/** The dollhouse stands on a dark table, and the street runs off into the dark. */
+const TABLE = 0x1b2024
+
 const SKY_TOP = 0x3f7fb8
 const SKY_LOW = 0xb9c6cc
 
@@ -86,6 +91,9 @@ export class Daylight {
   private readonly hemisphere = new HemisphereLight(0xfff4e0, 0x6e6255, 0.5)
   private readonly sky: Mesh<SphereGeometry, ShaderMaterial>
   private readonly environment: Texture
+  private readonly table: Mesh<CircleGeometry, MeshBasicMaterial>
+  private readonly dark = new Fog(TABLE, 34, 66)
+  private readonly behind = new Color()
   private overview: boolean | null = null
   private mood: Mood = MOODS.street
 
@@ -151,14 +159,19 @@ export class Daylight {
       }),
     )
     this.sky.renderOrder = -10
-    scene.add(this.sun, this.sun.target, this.ambient, this.hemisphere, this.sky)
+    // Just under the road, for where the ground runs out.
+    this.table = new Mesh(new CircleGeometry(110, 48).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: 0x262c30 }))
+    this.table.position.y = -0.95
+    this.table.visible = false
+    scene.add(this.sun, this.sun.target, this.ambient, this.hemisphere, this.sky, this.table)
   }
 
   /** Change the light. Meant for behind a black fade: it happens at once. */
-  setMood(mood: Mood): void {
+  setMood(mood: Mood, behind?: number): void {
+    if (behind !== undefined) this.behind.set(behind)
+    this.overview = null
     if (mood === this.mood) return
     this.mood = mood
-    this.overview = null
   }
 
   /** Keep the sun's shadows centred on Miller, where they are seen. */
@@ -171,12 +184,15 @@ export class Daylight {
       lens.right = lens.top = reach
       lens.updateProjectionMatrix()
       const { mood } = this
-      this.sun.color.set(overview ? 0xfff2dd : mood.color)
-      this.sun.intensity = overview ? 2.4 : outdoors ? mood.outdoor : mood.indoor
-      this.ambient.intensity = overview ? 0.35 : mood.ambient
+      this.sun.color.set(overview ? 0xffe9c8 : mood.color)
+      this.sun.intensity = overview ? 2.9 : outdoors ? mood.outdoor : mood.indoor
+      this.ambient.intensity = overview ? 0.3 : mood.ambient
       this.hemisphere.intensity = overview ? 0.5 : mood.hemisphere
-      this.scene.environmentIntensity = overview ? 0.12 : mood.environment
+      this.scene.environmentIntensity = overview ? 0.6 : mood.environment
       this.sky.visible = !overview && mood.sky
+      this.table.visible = overview
+      this.scene.fog = overview ? this.dark : null
+      this.scene.background = overview ? this.dark.color : this.behind
       const { top, low, sun, glow, cloud } = this.sky.material.uniforms as Record<'top' | 'low' | 'sun' | 'glow' | 'cloud', { value: Color & Vector3 & number }>
       top.value.set(mood.skyTop ?? SKY_TOP)
       low.value.set(mood.skyLow ?? SKY_LOW)
