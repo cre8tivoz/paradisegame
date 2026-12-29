@@ -361,6 +361,18 @@ const hairLine = (recede) => (x, y, z) => {
   return Math.max(back - y + wander, ax > 0.05 ? -round * 0.02 : -1)
 }
 
+/** The first hairs of a hairline: short, fine and sparse, so it never starts at a hard edge. */
+function edging(h, line, comb, { fine, seed, count, length, into, paint }) {
+  return locks(h, {
+    surface: h.base, seed, count: Math.round(count * fine), steps: 2, into,
+    bounds: [-0.095, 0.095, -0.075, 0.13, -0.125, 0.1],
+    grows: (x, y, z) => { const l = line(x, y, z); return smooth(0.0035, -0.001, l) * smooth(-0.014, -0.007, l) },
+    comb, length: () => length, lift: (t) => 0.0007 + 0.0016 * t, width: 0.0021 / Math.sqrt(fine), wild: 0.24, uneven: 0.6, rootShade: 0.8,
+    // All root and no tip, whatever has been dyed further down.
+    paint: (...lock) => { const shade = paint(...lock); return (t) => shade(t * 0.12) },
+  })
+}
+
 /**
  * Short back and sides. `recede` lifts the hairline, `slick` combs it straight
  * back, `full` lengthens it, `part` says which side it is parted on, `curl`
@@ -372,7 +384,7 @@ function shortHair(h, { recede = 0, slick = false, full = 1, part = 1, curl = 0,
   const thick = (x, y, z) => (0.0028 + 0.0068 * smooth(0.03, 0.1, y)) * (0.35 + 0.65 * full)
   const mass = (x, y, z) => {
     const l = cut(x, y, z)
-    return smax(h.base(x, y, z) - 0.0002 - thick(x, y, z) * 0.62 * smooth(0.001, 0.022, -l), l * 0.75 + 0.0052, 0.002)
+    return smax(h.base(x, y, z) - 0.0002 - thick(x, y, z) * 0.62 * smooth(0.001, 0.022, -l), l * 0.75 + 0.0078, 0.002)
   }
   const comb = slick
     ? (x, y, z) => [x * 5, y > 0.05 ? 0.12 : -0.5, -1]
@@ -385,7 +397,8 @@ function shortHair(h, { recede = 0, slick = false, full = 1, part = 1, curl = 0,
       }
   const grow = (fine, into) =>
     locks(h, {
-      surface: h.base, seed, count: Math.round(count * fine), steps: 4, into,
+      into: edging(h, cut, comb, { fine, seed: seed + 40, count: 1500, length: slick ? 0.017 : 0.0115, into, paint }),
+      surface: h.base, seed, count: Math.round(count * fine), steps: 4,
       bounds: [-0.095, 0.095, -0.075, 0.13, -0.125, 0.1],
       grows: (x, y, z) => smooth(0.001, 0.006, -cut(x, y, z)),
       comb,
@@ -393,7 +406,7 @@ function shortHair(h, { recede = 0, slick = false, full = 1, part = 1, curl = 0,
       lift: (t, root) => mix(0.0012, thick(...root) * (slick ? 0.95 : 1.25), Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.62)) * mix(0.5, 1, smooth(0, 0.02, -cut(...root))),
       width: 0.0056 / Math.sqrt(fine), wild: slick ? 0.05 : 0.2, curl, uneven: 0.35, paint,
     })
-  return { mass, comb, grow }
+  return { mass, comb, grow, line: cut }
 }
 
 /**
@@ -413,7 +426,7 @@ function longHair(h, { edge, dip, partAt, fall, spread, wave, count, seed, solid
   }
   const mass = (x, y, z) => {
     const l = line(x, y, z)
-    const cap = smax(h.base(x, y, z) - 0.0025 * smooth(0, 0.03, -l), l * 0.8 + 0.004, 0.003)
+    const cap = smax(h.base(x, y, z) - 0.0025 * smooth(0, 0.03, -l), l * 0.8 + 0.0085, 0.003)
     return smin(cap, curtain(x, y, z) + 0.004, 0.018)
   }
   const comb = (x, y, z) => {
@@ -423,6 +436,7 @@ function longHair(h, { edge, dip, partAt, fall, spread, wave, count, seed, solid
   }
   const grow = (fine, into) => {
     const p = into ?? emptyPart()
+    edging(h, (x, y, z) => (z > 0.0 ? line(x, y, z) : 1), comb, { fine, seed: seed + 40, count: 700, length: 0.022, into: p, paint })
     const common = { surface: (x, y, z) => smin(h.base(x, y, z), curtain(x, y, z) + 0.002, 0.018), into: p, comb, solid, curl: wave, turns: 1.6, paint, uneven: 0.2, wild: 0.07 }
     // From the scalp, over the top and down.
     locks(h, { ...common, seed, count: Math.round(count * fine), steps: 9, bounds: [-0.1, 0.1, -0.05, 0.13, -0.13, 0.1],
@@ -430,11 +444,11 @@ function longHair(h, { edge, dip, partAt, fall, spread, wave, count, seed, solid
       length: (x, y) => fall + Math.max(0, y) * 0.75, lift: (t) => 0.002 + 0.0085 * Math.sin(Math.min(1, t * 1.6) * 1.57), hang: (x, y) => 0.75 * smooth(-0.01, -0.09, y), width: 0.0085 / Math.sqrt(fine) })
     return p
   }
-  return { mass, comb, grow }
+  return { mass, comb, grow, line }
 }
 
 /** Everything on a head but the skin: eyes, lashes, brows, hair and beard. */
-function headParts(h, onHead, { style, mass = style.mass, grow = style.grow, comb = style.comb, box, colours, roughness = 0.6, gloss = 1, brow, moustache, bury = 0.0045, under = null }) {
+function headParts(h, onHead, { style, line = style?.line, mass = style.mass, grow = style.grow, comb = style.comb, box, colours, roughness = 0.6, gloss = 1, brow, moustache, bury = 0.0045, under = null }) {
   const { f } = h
   const inHead = (b) => { const a = h.from(b[0], b[2], b[4]); const c = h.from(b[1], b[3], b[5]); return [a[0], c[0], a[1], c[1], a[2], c[2]] }
   const surface = (x, y, z) => h.raw(x, y, z)
@@ -446,6 +460,7 @@ function headParts(h, onHead, { style, mass = style.mass, grow = style.grow, com
     }
     return part
   }
+  if (line) h.scalp = { line, colour: (under ? (x, y, z) => under(...h.from(x, y, z)) : () => mixRgb(hex(colours[0]), hex(colours[1]), 0.4)) }
   const defs = []
   if (!f.eyesClosed) {
     defs.push({
@@ -521,7 +536,15 @@ function faceSkin(h, onHead, { sdf, bounds, weigh, lash = 0x1c120e }) {
   const { f } = h
   return {
     name: 'skin', roughness: 0.56, cell: (fine) => faceCells(h, fine), bounds, sdf, shade: 0.62, shadeScale: 0.5, weigh,
-    paint: (x, y, z) => facePaint(h, ...h.to(x, y, z)),
+    paint: (x, y, z) => {
+      const at = h.to(x, y, z)
+      const c = facePaint(h, ...at)
+      if (!h.scalp) return c
+      // Hair too short to see one by one darkens the skin where it starts.
+      const l = h.scalp.line(...at) + 0.0022 * noise(at[0] * 420, at[1] * 420, at[2] * 420)
+      const k = 0.82 * smooth(0.0045, -0.0055, l)
+      return k > 0 ? mixRgb(c, h.scalp.colour(...at), k) : c
+    },
     mask: (x, y, z) => faceMask(h, ...h.to(x, y, z)),
     extras: { surface: 'skin', eye: h.from(h.eyeX, h.eyeY, h.eyeZ), shut: f.eyesClosed ? 0 : (f.eyeOpen * 1.64) / (h.eyeR + 0.002) },
     more: () => lashes(h, onHead, lash),
@@ -941,10 +964,10 @@ function officer(name, o) {
       const plan = (Math.hypot(x / 0.082, (z - HZ - 0.066) / 0.088) - 1) * 0.08
       return smax(Math.max(plan, -ring(x, z) - 0.002), Math.abs(drop) - 0.0046, 0.005)
     }
-    // Eight points round a domed middle, leaning with the front of the crown.
+    // Eight points round a domed middle, lying on the front of the crown.
     const star = (x, y, z) => {
       const v = y - HY - 0.106
-      const out = z - HZ - 0.1235 - v * 0.2
+      const out = z < HZ + 0.05 ? 1 : crown(x, y, z) - 0.002
       const ray = Math.hypot(x, v)
       const points = ray - 0.0145 - 0.0035 * Math.cos(Math.atan2(x, v) * 8)
       return smin(smax(points * 0.8, Math.abs(out) - 0.0035 + ray * 0.08, 0.0012), ellipsoid(0, 0, 0.003, 0.0068, 0.0068, 0.0035)(x, v, out), 0.001)
@@ -954,7 +977,7 @@ function officer(name, o) {
       { name: 'cap', roughness: 0.85, cell: 0.0078, bounds: box, sdf: crown, shade: 0.5, paint: plain(0x1c2540, 0.04), weigh: onHead },
       { name: 'band', roughness: 0.75, extras: { surface: 'cloth', cloth: [1000, 0, 0.2], weave: 1, check: [HY + 0.062, HZ] }, cell: 0.0046, bounds: box, sdf: band, shade: 0.3, shadeScale: 0.5, paint: () => [1, 1, 1], weigh: onHead },
       { name: 'peak', roughness: 0.16, cell: 0.0034, bury: 0.02, bounds: box, sdf: peak, shade: 0.3, paint: plain(0x0c0c0e, 0), weigh: onHead },
-      { name: 'star', roughness: 0.3, metalness: 0.85, cell: 0.0019, bounds: [-0.03, 0.03, HY + 0.08, HY + 0.135, HZ + 0.1, HZ + 0.15], sdf: star, shade: 0.1, paint: plain(0xc9ccd0, 0), weigh: onHead },
+      { name: 'star', roughness: 0.3, metalness: 0.85, cell: 0.0019, bounds: [-0.03, 0.03, HY + 0.08, HY + 0.135, HZ + 0.06, HZ + 0.15], sdf: star, shade: 0.1, paint: plain(0xc9ccd0, 0), weigh: onHead },
     )
   }
   write(name, sk, defs)
@@ -1164,7 +1187,7 @@ function rosie() {
   const defs = [
     faceSkin(h, onHead, { sdf: skin, bounds: [-0.125, 0.125, 1.26, 1.73, -0.13, 0.17], weigh: (x, y) => r.pack(r.torso(y > 1.39 ? Math.max(y, m.neckY) : y)) }),
     { name: 'hands', roughness: 0.62, cell: 0.0052, bounds: [-reach, reach, W[1] - 0.19, W[1] + 0.05, -0.08, 0.1], sdf: hands, shadeScale: 0.5, paint: plain(flesh(0xcb9a86), 0.08, 90), weigh: (x, y) => r.pack(r.arm(x, y, 1)) },
-    ...headParts(h, onHead, { ...flowing, box: [-0.15, 0.15, -0.17, 0.14, -0.15, 0.115], colours: [0x4a1c0e, 0x9a4420], brow: 0x7d6656, bury: 0.012, under: (x, y, z) => mixRgb(hex(0x4a1c0e), hex(0x857a6d), smooth(0.05, 0.085, y - HY)).map((v) => v * (0.8 + 0.3 * noise(x * 300, y * 40, z * 40))) }),
+    ...headParts(h, onHead, { ...flowing, box: [-0.15, 0.15, -0.17, 0.14, -0.15, 0.115], colours: [0x4a1c0e, 0x9a4420], brow: 0x7d6656, bury: 0.012, under: (x, y, z) => mixRgb(hex(0x4a1c0e), hex(0x857a6d), smooth(-0.005, 0.04, y - HY + Math.max(0, z - HZ) * 0.5)).map((v) => v * (0.8 + 0.3 * noise(x * 300, y * 40, z * 40))) }),
     { name: 'glasses', roughness: 0.25, cell: 0.0028, bounds: [-0.1, 0.1, HY + 0.03, HY + 0.135, HZ - 0.03, HZ + 0.1], sdf: glasses, shade: 0.1, bury: 0.002, paint: plain(0x3a2018, 0.1), weigh: onHead },
     { name: 'tee', roughness: 0.88, cell: 0.0105, bounds: [-0.26, 0.26, 0.83, 1.4, -0.22, 0.26], sdf: tee, paint: plain(0x553f3b, 0.04), weigh: byTorso },
     { name: 'cardigan', roughness: 0.96, cell: 0.0088, bounds: [-reach, reach, 0.6, 1.44, -0.27, 0.27], sdf: cardigan, shade: 0.7, bury: 0.007, paint: cardPaint, weigh: byCardigan },
@@ -1333,7 +1356,7 @@ function civilian(name, o) {
   // Skin inside an open collar catches the light like the rest of him.
   const defs = [
     faceSkin(h, onHead, { sdf: skin, bounds: [-0.125, 0.125, 1.34, 1.86, -0.14, 0.19], weigh: (x, y) => r.pack(r.torso(y > 1.52 ? Math.max(y, m.neckY) : y)) }),
-    ...headParts(h, onHead, { style, box: o.ponytail ? [-0.1, 0.1, -0.13, 0.14, -0.19, 0.115] : [-0.1, 0.1, -0.09, 0.14, -0.14, 0.115], colours: o.hair, gloss: o.cut?.slick ? 1.7 : 1, brow: o.brows, moustache: o.beard ? whiskers(h, o.beard, [o.beardColor, o.beardTip ?? o.beardColor]) : undefined }),
+    ...headParts(h, onHead, { style, box: o.ponytail ? [-0.1, 0.1, -0.13, 0.14, -0.19, 0.115] : [-0.1, 0.1, -0.09, 0.14, -0.14, 0.115], colours: o.hair, gloss: o.cut?.slick ? 0.8 : 1, brow: o.brows, moustache: o.beard ? whiskers(h, o.beard, [o.beardColor, o.beardTip ?? o.beardColor]) : undefined }),
     { name: 'arms', roughness: 0.6, cell: 0.0062, bounds: [-reach, reach, W[1] - 0.21, A[1] - 0.08, -0.1, 0.11], sdf: arms, shadeScale: 0.5, paint: plain(flesh(o.armSkin), 0.07, 70), weigh: (x, y) => r.pack(r.arm(x, y, 1)) },
     { name: 'shirt', roughness: 0.84, cell: 0.0115, bounds: [-reach, reach, 0.98, 1.57, -0.21, 0.24], sdf: shirt, paint: cloth, weigh: byShirt },
     { name: 'cuffs', roughness: 0.84, cell: 0.0066, bounds: [-reach, reach, A[1] + ARM[1] * sleeveLen - 0.09, A[1] + ARM[1] * sleeveLen + 0.13, -0.12, 0.11], sdf: (x, y, z) => (Math.abs(x) < A[0] + 0.02 ? 1 : cuffs(x, y, z)), shade: 0.5, shadeScale: 0.5, paint: cloth, weigh: (x, y) => r.pack(r.arm(x, y, 1)) },
