@@ -113,6 +113,7 @@ export class Cutaway {
   private readonly onWalls = new Set<Object3D>()
   /** Lamps on flexes: nothing to hang from once the ceiling is off. */
   private readonly hanging: Mesh[] = []
+  private readonly lamps: Fader[] = []
   private readonly points = Array.from({ length: 6 }, () => new Vector3())
   private mode: CutawayMode = 'overview'
   private caps: InstancedMesh | null = null
@@ -194,7 +195,7 @@ export class Cutaway {
   setMode(mode: CutawayMode): void {
     if (mode === this.mode) return
     this.mode = mode
-    for (const fader of this.furniture) if (fader.opacity !== 1) this.setOpacity(fader, 1)
+    for (const fader of [...this.furniture, ...this.lamps]) if (fader.opacity !== 1) this.setOpacity(fader, 1)
     if (mode === 'follow') {
       for (const building of this.buildings) {
         building.level = UNCUT
@@ -274,6 +275,8 @@ export class Cutaway {
       if (item.storey === above && !outside) continue
       this.fade(item, this.blocks(item.box, this.points[0]!, 0.3) || this.blocks(item.box, this.points[1]!, 0.3), delta)
     }
+    // A shade in front of his face goes too.
+    if (!open) for (const lamp of this.lamps) if (lamp.storey !== above || outside) this.fade(lamp, this.blocks(lamp.box, this.points[1]!, 0.3) || this.blocks(lamp.box, this.points[0]!, 0.3), delta)
     this.refresh()
   }
 
@@ -529,6 +532,11 @@ export class Cutaway {
       box.getSize(size)
       if (mesh.parent?.name.includes('pendant') === true) {
         this.hanging.push(mesh)
+        let lamp = this.lamps.find(({ meshes }) => meshes[0]!.parent === mesh.parent)
+        if (lamp === undefined) this.lamps.push((lamp = { storey, meshes: [], originals: [], box: new Box3(), opacity: 1 }))
+        lamp.meshes.push(mesh)
+        lamp.originals.push(mesh.material as Material)
+        lamp.box.union(box)
         return
       }
       // Skirting, frames, pictures and curtains go with the wall they hang on.
@@ -536,9 +544,11 @@ export class Cutaway {
         if (storey !== undefined && line.storey !== storey) return false
         const { axis } = line
         const other = axis === 'x' ? 'z' : 'x'
+        // An awning sticks out a long way, but it only has the wall to hold it up.
+        const awning = line.outward !== 0 && box.min.y > line.box.min.y + 1.8 && line.outward * (box.getCenter(center)[axis] - line.box.getCenter(this.hitPoint)[axis]) > 0.1
         return (
-          size[axis] < 0.4 &&
-          size.y + size[other] > size[axis] * 1.5 &&
+          size[axis] < (awning ? 1.9 : 0.4) &&
+          (awning || size.y + size[other] > size[axis] * 1.5) &&
           box.min[axis] < line.box.max[axis] + 0.1 &&
           box.max[axis] > line.box.min[axis] - 0.1 &&
           box.min[other] > line.box.min[other] - 0.15 &&

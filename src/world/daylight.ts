@@ -224,7 +224,7 @@ export class Daylight {
 }
 
 /** Light bouncing round a warm room, built from boxes. Nothing to download. */
-function softboxEnvironment(renderer: WebGLRenderer): Texture {
+export function softboxEnvironment(renderer: WebGLRenderer): Texture {
   const room = new Scene()
   const panel = (color: number, power: number, size: [number, number, number], at: [number, number, number]): void => {
     const material = new MeshBasicMaterial({ color: new Color(color).multiplyScalar(power), side: BackSide })
