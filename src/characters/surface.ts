@@ -133,7 +133,9 @@ float skinHeight(vec3 p, float near) {
   roughnessFactor = clamp(roughnessFactor - vMask.x * 0.3 + vMask.y * 0.1 + 0.12 * (grain(vRest * 260.0) - 0.5), 0.2, 1.0);`,
     normal: /* glsl */ `
   if (near > 0.0) normal = raised(normal, skinHeight(vRest, near), skinHeight(vRest + dFdx(vRest), near), skinHeight(vRest + dFdy(vRest), near), faceDirection);`,
-    end: '',
+    end: /* glsl */ `
+  // Skin glows a little from within in a dim room. Without it faces go grey.
+  outgoingLight += reflectedLight.indirectDiffuse * vec3(0.75, 0.5, 0.4);`,
   },
   eyes: {
     pars: '',
@@ -161,7 +163,7 @@ float skinHeight(vec3 p, float near) {
   diffuseColor.rgb = mix(iris, white, smoothstep(IRIS - soft, IRIS + soft * 0.6, off));
   // The lids and lashes shade it.
   float lidded = onEye.y / uOpen;
-  diffuseColor.rgb *= 1.0 - 0.62 * smoothstep(0.05, 1.05, lidded) - 0.25 * smoothstep(-0.4, -1.1, lidded);`,
+  diffuseColor.rgb *= 1.0 - 0.5 * smoothstep(0.2, 1.05, lidded) - 0.25 * smoothstep(-0.4, -1.1, lidded);`,
     rough: '',
     normal: '',
     end: /* glsl */ `
@@ -195,9 +197,9 @@ float skinHeight(vec3 p, float near) {
     normal: /* glsl */ `
   if (vMask.w > 0.5) {
     vec3 across = normalize(cross(normal, vFlow));
-    normal = normalize(normal * faceDirection + across * ((vMask.x - 0.5) * 0.9 + (fract(strand) - 0.5) * 0.7 * fine));
+    normal = normalize(normal * faceDirection + across * ((vMask.x - 0.5) * mix(0.3, 0.9, fine) + (fract(strand) - 0.5) * 0.7 * fine));
   }`,
-    end: '',
+    end: 'outgoingLight += reflectedLight.indirectDiffuse * 0.35;',
   },
   cloth: {
     pars: /* glsl */ `

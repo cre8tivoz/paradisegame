@@ -635,8 +635,9 @@ function miller() {
     const tip = Math.max(0, 1.075 - y) * 0.95
     const curve = z - fz + x * x * 2.2
     const blade = smax(Math.abs(x) - half + tip, Math.abs(curve) - 0.0052, 0.008)
-    const knot = ellipsoid(0, 1.523, frontTable(1.523)[0] + 0.012, 0.021, 0.021, 0.0125)
-    return smin(Math.max(blade, 1.03 - y, y - 1.52), Math.max(knot(x, y, z), y - 1.54), 0.006)
+    const ax = Math.abs(x)
+    const knot = smax(ax - mix(0.0135, 0.021, smooth(1.486, 1.524, y)), Math.max(Math.abs(y - 1.506) - 0.02, Math.abs(chestShape(x, Math.min(y, 1.5), z) - 0.0145) - 0.0095), 0.006)
+    return z < 0 ? 1 : smin(Math.max(blade, 1.03 - y, y - 1.505), knot, 0.004)
   }
 
   const { trousers, belt, buckle } = trouserShapes(m)
@@ -666,7 +667,7 @@ function miller() {
     { name: 'hands', roughness: 0.6, cell: 0.0052, bounds: [-reach, reach, W[1] - 0.2, W[1] + 0.05, -0.08, 0.1], sdf: hands, shadeScale: 0.5,
       paint: plain(flesh(0xbb8568), 0.08, 90), weigh: (x, y) => r.pack(r.arm(x, y, 1)) },
     { name: 'shirt', roughness: 0.82, cell: 0.0135, bounds: [-reach, reach, 0.98, 1.57, -0.2, 0.2], sdf: shirt, paint: plain(0xe7e5df, 0.02), weigh: byShirt },
-    { name: 'collar', roughness: 0.8, cell: 0.0048, bounds: [-0.11, 0.11, 1.48, 1.585, -0.13, 0.12], sdf: collar, shadeScale: 0.5, paint: plain(0xecebe6, 0.02), weigh: (x, y) => r.pack(r.torso(Math.min(y, m.neckY - 0.005))) },
+    { name: 'collar', roughness: 0.8, cell: 0.0048, bounds: [-0.12, 0.12, 1.45, 1.585, -0.14, 0.15], sdf: collar, shadeScale: 0.5, paint: plain(0xecebe6, 0.02), weigh: (x, y) => r.pack(r.torso(Math.min(y, m.neckY - 0.005))) },
     { name: 'tie', roughness: 0.62, cell: 0.0058, bounds: [-0.06, 0.06, 1.02, 1.56, 0.03, 0.2], sdf: tie, shade: 0.4, shadeScale: 0.4,
       paint: (x, y) => mixRgb(hex(0x32353d), hex(0x4c505b), 0.5 + 0.5 * Math.sin((x + y) * 420)), weigh: (x, y) => r.pack(r.torso(Math.min(y, m.neckY - 0.02))) },
     { name: 'trousers', roughness: 0.88, cell: 0.0145, bounds: [-0.26, 0.26, 0.03, 1.04, -0.18, 0.18], sdf: trousers, paint: plain(0x43464c, 0.05, 60), weigh: byLeg },
@@ -691,10 +692,10 @@ function crystal() {
     scale: 0.94, width: 0.95, jaw: 0.86, chin: 0.8, long: -0.003, full: 0.4, hollow: 0.1, brow: 0.55, eyeOpen: 0, eyesClosed: true, hood: 0, bags: 0, noseWide: 0.82, noseLong: -0.002, tipUp: 0.002, mouthWide: 0.95, upperLip: 1.15, lowerLip: 1.2, ear: 0.9, lipstick: 0.75, browHair: 0.7, browLift: 0.0035,
     skin: 0xd3b4a0, flush: 0xc49a8a, shadow: 0xa98679, lipColor: 0xb27f76, stubble: 0, stubbleColor: 0, iris: 0x5f7487,
   }
-  const HY = 1.532
+  const HY = 1.518
   const HZ = 0.004
   const h = head(0, HY, HZ, f)
-  const neck = capsule(0, 1.32, -0.025, 0, 1.475, -0.012, 0.048, 0.043)
+  const neck = capsule(0, 1.32, -0.025, 0, 1.462, -0.012, 0.049, 0.044)
   const A = [m.shoulderX, m.shoulderY, m.armZ]
   const E = sk.elbow
   const W = sk.wrist
@@ -913,10 +914,10 @@ function officer(name, o) {
     ...headParts(h, onHead, { style, box: [-0.1, 0.1, -0.09, 0.14, -0.14, 0.115], colours: o.hair, brow: o.brows, moustache: o.moustache ? whiskers(h, 'moustache', o.hair) : undefined }),
     { name: 'arms', roughness: 0.6, cell: 0.0062 * q, bounds: [-reach, reach, W[1] - 0.2, A[1] - 0.08, -0.09, 0.1], sdf: arms, shadeScale: 0.5, paint: armSkin, weigh: (x, y) => r.pack(r.arm(x, y, 1)) },
     { name: 'shirt', roughness: 0.82, cell: 0.0115 * q, bounds: [-reach, reach, 0.98, 1.57, -0.2, 0.2], sdf: shirt, paint: cloth, weigh: byShirt },
-    { name: 'pockets', fabric: [1500, 0.0003, 0.25, 0], roughness: 0.82, cell: 0.005 * q, bounds: [-0.16, 0.16, 1.255, 1.405, 0.03, 0.2], sdf: pockets, shade: 0.6, shadeScale: 0.5, bury: 0.0075, paint: cloth, weigh: byTorso },
+    { name: 'pockets', fabric: [1500, 0.0003, 0.25, 0], roughness: 0.82, cell: 0.005 * q, bounds: [-0.16, 0.16, 1.255, 1.405, 0.03, 0.2], sdf: (x, y, z) => pockets(x, y, z) - 0.0012, shade: 0.6, shadeScale: 0.5, bury: 0.0075, paint: cloth, weigh: byTorso },
     { name: 'epaulettes', roughness: 0.82, cell: 0.0062, bounds: [-0.21, 0.21, 1.4, 1.56, -0.06, 0.02], sdf: epaulettes, shade: 0.4, shadeScale: 0.4, bury: 0.008, paint: plain(0x1d2740, 0.04), weigh: byShirt },
     { name: 'badge', roughness: 0.3, metalness: 0.3, cell: 0.0045, bounds: [-0.14, -0.05, 1.395, 1.43, 0.03, 0.2], sdf: badge, shade: 0.2, paint: plain(0x10131c, 0), weigh: byTorso },
-    { name: 'collar', roughness: 0.8, cell: 0.0046, bounds: [-0.115, 0.11, 1.48, 1.585, -0.13, 0.12], sdf: collar, shadeScale: 0.5, paint: cloth, weigh: (x, y) => r.pack(r.torso(Math.min(y, m.neckY - 0.005))) },
+    { name: 'collar', roughness: 0.8, cell: 0.0046, bounds: [-0.12, 0.12, 1.45, 1.585, -0.14, 0.15], sdf: collar, shadeScale: 0.5, paint: cloth, weigh: (x, y) => r.pack(r.torso(Math.min(y, m.neckY - 0.005))) },
     { name: 'trousers', roughness: 0.88, cell: 0.0145 * q, bounds: [-0.26, 0.26, 0.03, 1.04, -0.18, 0.18], sdf: trousers, paint: plain(0x1f2a45, 0.05, 60), weigh: byLeg },
     { name: 'belt', roughness: 0.42, cell: 0.0085 * q, bounds: [-0.22, 0.22, 0.97, 1.045, -0.18, 0.18], sdf: dutyBelt, shade: 0.4, paint: plain(0x12110f, 0.1), weigh: byTorso },
     { name: 'kit', roughness: 0.4, cell: 0.0072 * q, bounds: [-0.25, 0.25, 0.9, 1.06, -0.2, 0.2], sdf: kit, shade: 0.5, shadeScale: 0.5, paint: plain(0x151412, 0.1), weigh: () => r.pack([['hips', 1]]) },
@@ -1354,7 +1355,7 @@ function civilian(name, o) {
       const ax = Math.abs(x)
       const blade = ax - mix(0.031, 0.016, smooth(1.2, 1.5, y))
       const strip = smax(smax(blade, Math.abs(chestShape(x, y, z) - 0.0075) - 0.0042, 0.004), Math.max(y - 1.505, 1.25 - y), 0.004)
-      const knot = smax(ax - mix(0.012, 0.019, smooth(1.488, 1.52, y)), Math.max(Math.abs(y - 1.506) - 0.017, Math.abs(chestShape(x, Math.min(y, 1.5), z) - 0.013) - 0.0085), 0.005)
+      const knot = smax(ax - mix(0.0135, 0.021, smooth(1.486, 1.524, y)), Math.max(Math.abs(y - 1.506) - 0.02, Math.abs(chestShape(x, Math.min(y, 1.5), z) - 0.0145) - 0.0095), 0.006)
       return smin(strip, knot, 0.004)
     }
     defs.push({ name: 'tie', roughness: 0.6, cell: 0.0046, bounds: [-0.04, 0.04, 1.23, 1.535, 0.02, 0.24], sdf: tie, shade: 0.4, shadeScale: 0.4, paint: plain(o.tie, 0.05, 90), weigh: byTorso })

@@ -34,6 +34,14 @@ The full story and solution are in `STORY_PLAN.md`.
 - **Chapter 3 bank:** Mr Barrow, the branch manager, stands behind an ENQUIRIES bay in the Southern Savings Bank on Fitzroy Street. After the teller, he opens the bank's own trust ledger: three $1,500 drawings signed "S. Sterling", then $410 in cash on the 22nd that closed the account. The ledger, a tray of numbered slips and a desk calendar sit on the counter. Mr Barrow is the 12th sculpted 3D person.
 - **Save:** `barrowTalked` is a new Chapter 3 progress field. Chapter 3 saves made before it are dropped.
 
+## What was done, 28 and 29 December 2026
+
+- **Dollhouse view:** walls between the camera and Miller now glide down to a knee-high stub with a solid cut top, and glide back up when they're out of the way. Doors, windows, stairs and wall hangings are cut with the wall they belong to. The house is sliced level at the ceiling of the floor he's on. Lamp shades that hang in front of his face fade.
+- **More of the lodge:** the rooms you could only see into as empty boxes are now furnished.
+- **All 12 people rebuilt:** each has their own bone structure, real eyes with lids and lashes, hair combed lock by lock, pores, stubble and age lines. Clothes have proper collars, folds and weave. Necks, shoulders, hands and shoes are in better proportion.
+- **Eyes:** people blink, glance about, and look at whoever they're with before their head turns.
+- **How the detail works:** the models carry shape and colour. The fine detail is drawn by `src/characters/surface.ts`, so it stays sharp up close and isn't downloaded. Phones load lighter `-lite` models.
+
 ## Decisions to keep
 
 - **Streets:** the lodge and Mahoney's Bar are on **Grey Street**. The bank (Southern Savings) is on **Fitzroy Street**.
@@ -57,6 +65,8 @@ The full story and solution are in `STORY_PLAN.md`.
 | Sound | `src/audio/` |
 | Saved progress | `src/core/save.ts` (kept in the player's browser) |
 | How the people are sculpted | `scripts/characters/`, output in `public/models/` |
+| What skin, hair, eyes and cloth look like | `src/characters/surface.ts` |
+| How the house is cut away | `src/systems/cutaway.ts`, `src/systems/section.ts` |
 | Old flat pictures | `superseded/` |
 
 ## Commands
