@@ -343,7 +343,7 @@ export class Character implements Actor {
     this.body.position.y = this.stepOffset
 
     // Pelvis: dips at each heel strike, sways over the planted foot.
-    const dip = MathUtils.lerp(0.028, 0.075, pace)
+    const dip = MathUtils.lerp(0.04, 0.075, pace)
     const bob = MathUtils.lerp(0.018, 0.045, pace)
     const breathe = Math.sin(time * 1.55)
     this.hips.position.set(

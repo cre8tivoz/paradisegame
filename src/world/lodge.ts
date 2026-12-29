@@ -925,7 +925,7 @@ export function buildLodge(): Lodge {
         constables[1].handPosition('L', tapeHands[1])
         // The hand takes hold of the tape early in the lift, then carries it up.
         const held = MathUtils.smoothstep(ease, 0, 0.45)
-        hangTape(gate.geometry, tapeHands[0].lerp(gateEnds[0], 1 - held), tapeHands[1].lerp(gateEnds[1], 1 - held), 0.05)
+        hangTape(gate.geometry, tapeHands[0].lerp(gateEnds[0], 1 - held), tapeHands[1].lerp(gateEnds[1], 1 - held), 0.05 - 0.02 * held)
         if (tapeLiftT === 0) tapeMoving = false
       }
       const t = elapsed + flickerPhase

@@ -82,7 +82,7 @@ Add `?start=chapter2`, `chapter3` or `chapter4` to the address to jump to a chap
 
 ## Tests
 
-106 checks across desktop and phone sizes. In the last full run 104 passed. The other two hit a timing slip in the test setup in `tests/polish.spec.ts`, not in the game. That was fixed and the whole file rerun: all passed. The phone checks are simulated, so they don't replace a real phone.
+Checks run at desktop and phone sizes. The first full run after the 28 and 29 December work found three faults at both sizes: feet hovering slightly mid-step, the police tape hanging a millimetre low over Miller, and lights that stopped flickering when the wall they're on was cut. All three were in the new work and are fixed. The phone checks are simulated, so they don't replace a real phone.
 
 ## Still to do
 

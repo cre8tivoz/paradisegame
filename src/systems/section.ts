@@ -59,9 +59,29 @@ export class Section {
   }
 }
 
+/** What a sign or a lamp changes as it flickers or is switched on. */
+const LIVE = ['opacity', 'map', 'color', 'emissive', 'emissiveIntensity'] as const
+
+/** Keep a cut copy in step with the original, so lights still work on something that is cut. */
+function follow(copy: Material, source: Material): void {
+  const original = source as unknown as Record<string, unknown>
+  for (const key of LIVE) {
+    if (!(key in source)) continue
+    Object.defineProperty(copy, key, {
+      get: () => original[key],
+      set: (value: unknown) => {
+        original[key] = value
+      },
+      enumerable: true,
+      configurable: true,
+    })
+  }
+}
+
 /** The same material, but gone above a height. */
 function clipped(source: Material, height: { value: number }): Material {
   const copy = source.clone()
+  follow(copy, source)
   // The far side of something hollow shows through the cut: paint it as solid.
   const filled = source.side === FrontSide && !source.transparent
   if (filled) copy.side = DoubleSide
