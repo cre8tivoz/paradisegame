@@ -138,20 +138,36 @@ function gradient(f, x, y, z, e) {
   return [f(x + e, y, z) - f(x - e, y, z), f(x, y + e, z) - f(x, y - e, z), f(x, y, z + e) - f(x, y, z - e)]
 }
 
-/** Surface nets. bounds = [x0, x1, y0, y1, z0, z1]. */
+/** Grid lines from a to b. `step` is a size, or a function giving the size at a point. */
+function lines(a, b, step) {
+  const at = typeof step === 'function' ? step : () => step
+  const out = [a]
+  while (out[out.length - 1] < b) out.push(out[out.length - 1] + at(out[out.length - 1]))
+  return out
+}
+
+/**
+ * Surface nets. bounds = [x0, x1, y0, y1, z0, z1]. `cell` is one size for all,
+ * or { x, y, z } with a function for each axis, to spend triangles on eyes and
+ * mouths and not on the back of the skull.
+ */
 export function mesh(f, bounds, cell) {
-  const [x0, x1, y0, y1, z0, z1] = bounds
-  const nx = Math.ceil((x1 - x0) / cell) + 1
-  const ny = Math.ceil((y1 - y0) / cell) + 1
-  const nz = Math.ceil((z1 - z0) / cell) + 1
+  const graded = typeof cell !== 'number'
+  const xs = lines(bounds[0], bounds[1], graded ? cell.x : cell)
+  const ys = lines(bounds[2], bounds[3], graded ? cell.y : cell)
+  const zs = lines(bounds[4], bounds[5], graded ? cell.z : cell)
+  const nx = xs.length
+  const ny = ys.length
+  const nz = zs.length
   const grid = new Float32Array(nx * ny * nz)
   const at = (i, j, k) => i + nx * (j + ny * k)
   for (let k = 0; k < nz; k += 1)
     for (let j = 0; j < ny; j += 1)
-      for (let i = 0; i < nx; i += 1) grid[at(i, j, k)] = f(x0 + i * cell, y0 + j * cell, z0 + k * cell)
+      for (let i = 0; i < nx; i += 1) grid[at(i, j, k)] = f(xs[i], ys[j], zs[k])
 
   const id = new Int32Array(nx * ny * nz).fill(-1)
   const pos = []
+  const size = []
   for (let k = 0; k < nz - 1; k += 1)
     for (let j = 0; j < ny - 1; j += 1)
       for (let i = 0; i < nx - 1; i += 1) {
@@ -176,13 +192,16 @@ export function mesh(f, bounds, cell) {
           }
         if (n === 0) continue
         id[at(i, j, k)] = pos.length / 3
-        pos.push(x0 + (i + sx / n) * cell, y0 + (j + sy / n) * cell, z0 + (k + sz / n) * cell)
+        const d = [xs[i + 1] - xs[i], ys[j + 1] - ys[j], zs[k + 1] - zs[k]]
+        size.push(Math.min(...d))
+        pos.push(xs[i] + (sx / n) * d[0], ys[j] + (sy / n) * d[1], zs[k] + (sz / n) * d[2])
       }
 
   // Pull each vertex onto the true surface, then read its normal there.
-  const e = cell * 0.25
   const nrm = []
   for (let v = 0; v < pos.length; v += 3) {
+    const cell = size[v / 3]
+    const e = cell * 0.25
     const o = [pos[v], pos[v + 1], pos[v + 2]]
     for (let s = 0; s < 3; s += 1) {
       const d = f(pos[v], pos[v + 1], pos[v + 2])
@@ -220,6 +239,17 @@ export function mesh(f, bounds, cell) {
           quad(id[at(i - 1, j - 1, k)], id[at(i, j - 1, k)], id[at(i, j, k)], id[at(i - 1, j, k)], !a)
       }
   return { pos, nrm, idx }
+}
+
+/** A repeatable stream of numbers from 0 to 1. */
+export function random(seed) {
+  let a = seed | 0
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
 }
 
 const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
@@ -282,6 +312,8 @@ export function toGlb(name, bones, parts) {
     const attributes = {
       POSITION: add(new Float32Array(part.pos), 'VEC3', 5126, { min: min.map(Math.fround), max: max.map(Math.fround) }, 34962),
       NORMAL: add(packNormals(part.nrm), 'VEC3', 5120, { normalized: true, count }, 34962, 4),
+      ...(part.mask ? { _MASK: add(new Uint8Array(part.mask.map((v) => Math.round(clamp(v, 0, 1) * 255))), 'VEC4', 5121, { normalized: true }, 34962) } : {}),
+      ...(part.flow ? { _FLOW: add(new Int8Array(part.flow.map((v) => Math.round(clamp(v, -1, 1) * 127))), 'VEC4', 5120, { normalized: true }, 34962) } : {}),
       COLOR_0: add(new Uint16Array(part.col.map((c) => Math.round(clamp(c, 0, 1) * 65535))), 'VEC4', 5123, { normalized: true }, 34962),
       JOINTS_0: add(new Uint8Array(part.joints), 'VEC4', 5121, {}, 34962),
       WEIGHTS_0: add(packWeights(part.weights), 'VEC4', 5121, { normalized: true }, 34962),
@@ -291,6 +323,7 @@ export function toGlb(name, bones, parts) {
     materials.push({
       name: part.name,
       pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], roughnessFactor: part.roughness, metallicFactor: part.metalness ?? 0 },
+      ...(part.extras ? { extras: part.extras } : {}),
     })
     meshes.push({ name: part.name, primitives: [{ attributes, indices, material: materials.length - 1 }] })
     nodes.push({ name: part.name, mesh: meshes.length - 1, skin: 0 })

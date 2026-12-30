@@ -14,7 +14,8 @@ async function getCeilingVisibility(page: import('@playwright/test').Page) {
     const win = window as WindowWithExtras
     if (!win.__GAME__) return { total: 0, visible: 0 }
     win.__GAME__.scene.traverse((obj: any) => {
-      if (obj.isMesh && obj.userData?.kind === 'ceiling') {
+      // The lodge's. Mahoney's, down the street, keeps its lid on until he goes in.
+      if (obj.isMesh && obj.userData?.kind === 'ceiling' && obj.getWorldPosition(obj.position.clone()).x > -9) {
         ceilings.push(obj)
       }
     })
@@ -23,24 +24,22 @@ async function getCeilingVisibility(page: import('@playwright/test').Page) {
   })
 }
 
+/** Which of the lodge's walls on Miller's storey are up, and which are cut down to a stub. */
 async function getWallVisibility(page: import('@playwright/test').Page) {
   return page.evaluate(() => {
-    const walls: any[] = []
-    const win = window as WindowWithExtras
-    if (!win.__GAME__) return { total: 0, visible: 0, hidden: 0, visibleIds: [] as string[], hiddenIds: [] as string[] }
-    win.__GAME__.scene.traverse((obj: any) => {
-      if (obj.isMesh && obj.userData?.kind === 'wall') {
-        walls.push(obj)
-      }
-    })
-    const visible = walls.filter(w => w.visible)
-    const hidden = walls.filter(w => !w.visible)
+    const g = (window as WindowWithExtras).__GAME__
+    if (!g) return { total: 0, visible: 0, hidden: 0, visibleIds: [] as string[], hiddenIds: [] as string[] }
+    const lines = g.cutaway.wallLines
+      .map((line: any, i: number) => ({ line, id: `${line.axis}${line.storey}.${i}` }))
+      .filter(({ line }: any) => line.home === g.cutaway.buildings[0] && line.storey === g.cutaway.currentStorey && line.solids.length > 0)
+    const visible = lines.filter(({ line }: any) => !line.lowered)
+    const hidden = lines.filter(({ line }: any) => line.lowered)
     return {
-      total: walls.length,
-      visible: visible.length,
-      hidden: hidden.length,
-      visibleIds: visible.map(w => w.uuid as string).sort(),
-      hiddenIds: hidden.map(w => w.uuid as string).sort(),
+      total: lines.length as number,
+      visible: visible.length as number,
+      hidden: hidden.length as number,
+      visibleIds: visible.map(({ id }: any) => id as string).sort() as string[],
+      hiddenIds: hidden.map(({ id }: any) => id as string).sort() as string[],
     }
   })
 }
@@ -86,7 +85,9 @@ async function getRoom1AVisibility(page: import('@playwright/test').Page) {
     const counts: Record<string, { total: number; visible: number }> = {}
     root?.traverse((obj: any) => {
       if (!obj.isMesh) return
-      const kind = obj.userData?.kind ?? 'prop'
+      // Mouldings and the like are cut with their wall, and a lamp goes with its ceiling.
+      const attached = g.cutaway.onWalls.has(obj) || g.cutaway.hanging.includes(obj)
+      const kind = attached ? 'attached' : (obj.userData?.kind ?? 'prop')
       counts[kind] ??= { total: 0, visible: 0 }
       counts[kind].total += 1
       if (obj.visible) counts[kind].visible += 1
@@ -324,7 +325,7 @@ test.describe('Cutaway system', () => {
     expect(walls.hidden).toBeGreaterThan(0)
   })
 
-  test('different walls culled at different azimuths and drag does not move Miller', async ({ page }) => {
+  test('different walls cut down at different azimuths and drag does not move Miller', async ({ page }) => {
     test.setTimeout(60_000)
     const walk = await walkTo(page, 0, 3)
     expectArrived(walk, 0, 3)
@@ -465,5 +466,62 @@ test.describe('Cutaway system', () => {
     const walls = await getWallVisibility(page)
     expect(walls.total).toBeGreaterThan(0)
     expect(walls.hidden).toBeGreaterThan(0)
+  })
+
+  test('walls glide down to a stub and back, level, and never jump', async ({ page }) => {
+    test.setTimeout(60_000)
+    const turn = await page.evaluate(() => {
+      const g = (window as WindowWithExtras).__GAME__
+      g.loop.stop()
+      g.renderer.render = () => {}
+      g.player.spawn(0, 0, 5, 0)
+      let elapsed = 50
+      const step = (seconds: number) => {
+        for (let t = 0; t < seconds; t += 1 / 30) g.update(1 / 30, (elapsed += 1 / 30))
+      }
+      step(1.5)
+      const house = g.cutaway.wallLines.filter((line: any) => line.home === g.cutaway.buildings[0] && line.storey === 0 && line.solids.length > 0)
+      const height = (line: any) => Math.min(line.cut, line.box.max.y) as number
+      let was = house.map(height)
+      let speed = house.map(() => 0)
+      const lowered = house.map((line: any) => line.lowered)
+      const changes = house.map(() => 0)
+      let jolt = 0
+      const frames = 240
+      const start = g.iso.view?.azimuth ?? 0
+      for (let i = 1; i <= frames; i += 1) {
+        g.iso.setView({ azimuth: start + (i * Math.PI * 2) / frames, polar: Math.PI * 0.4, distance: 22 })
+        step(1 / 30)
+        const now = house.map(height)
+        now.forEach((h: number, k: number) => {
+          const v = h - was[k]!
+          jolt = Math.max(jolt, Math.abs(v - speed[k]!))
+          speed[k] = v
+          if (house[k].lowered !== lowered[k]) {
+            lowered[k] = house[k].lowered
+            changes[k]! += 1
+          }
+        })
+        was = now
+      }
+      step(2)
+      return {
+        jolt,
+        changes: Math.max(...changes),
+        down: house.filter((line: any) => line.lowered).map(height) as number[],
+        up: house.filter((line: any) => !line.lowered).map(height) as number[],
+        caps: g.cutaway.cutFaces.children[0].count as number,
+      }
+    })
+    // Up to speed over several frames, not in one.
+    expect(turn.jolt).toBeLessThan(0.45)
+    // Once round is down and up again, with no flickering on the way.
+    expect(turn.changes).toBeLessThanOrEqual(3)
+    expect(turn.down.length).toBeGreaterThan(1)
+    expect(turn.up.length).toBeGreaterThan(1)
+    for (const h of turn.down) expect(h).toBeCloseTo(0.42, 2)
+    // Every wall left standing is sliced at the one height, with a solid top.
+    for (const h of turn.up) expect(h).toBeCloseTo(3.18, 2)
+    expect(turn.caps).toBeGreaterThan(8)
   })
 })

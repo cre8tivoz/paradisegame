@@ -263,7 +263,7 @@ export function wall(
 ): Mesh {
   const mesh = slab(parent, material, x0, x1, y0, y1, z0, z1)
   solids.push(aabb(x0, x1, y0, y1, z0, z1))
-  mesh.userData = { kind: 'wall', normal: normal.clone(), storey }
+  mesh.userData = { kind: 'wall', normal: normal.clone(), storey, solid: true }
   return mesh
 }
 

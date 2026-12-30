@@ -43,7 +43,7 @@ export function roomPlace(
   root.name = `place.${id}`
   root.add(room.group)
   const cutaway = new Cutaway(camera, room.group, { interiors: [room.inside] })
-  root.add(cutaway.shadowCasters)
+  root.add(cutaway.shadowCasters, cutaway.cutFaces)
   return {
     id,
     root,

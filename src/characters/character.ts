@@ -8,6 +8,7 @@ import {
   PlaneGeometry,
   SkinnedMesh,
   Sphere,
+  Vector2,
   Vector3,
   type Object3D,
 } from 'three'
@@ -16,6 +17,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { asset } from '../core/asset.ts'
 import { approach } from '../core/loop.ts'
 import type { Actor } from './actor.ts'
+import { dress, faceState } from './surface.ts'
 
 /**
  * A rigged 3D person.
@@ -151,6 +153,12 @@ export class Character implements Actor {
   private look = 0
   private shadowed = true
   private readonly body = new Group()
+  private readonly face = faceState()
+  /** Seconds to the next blink and the next glance, and how far through a blink. */
+  private blinkIn = 1 + Math.random() * 3
+  private blinking = 1
+  private glanceIn = 0.5
+  private readonly glance = new Vector2()
   private readonly hips: Object3D
   private readonly spine: Object3D
   private readonly chest: Object3D
@@ -214,6 +222,10 @@ export class Character implements Actor {
     this.hang = MathUtils.degToRad(this.manner.hang)
     this.root.name = id
     this.body.scale.setScalar(scale)
+    model.traverse((object) => {
+      const mesh = object as Mesh
+      if (mesh.isMesh && !Array.isArray(mesh.material)) mesh.material = dress(mesh.material, this.face)
+    })
     this.body.add(model)
     this.root.add(this.body, contactShadow())
     this.hips = bone('hips')
@@ -282,6 +294,7 @@ export class Character implements Actor {
     this.yaw += turned
     this.turn = approach(this.turn, delta > 0 ? MathUtils.clamp(turned / delta, -5, 5) : 0, 8, delta)
     this.look = approach(this.look, this.lookAngle(), 4, delta)
+    this.moveEyes(delta)
     this.pose()
   }
 
@@ -295,6 +308,30 @@ export class Character implements Actor {
     const angle = Math.atan2(dx, dz) - this.yaw
     const wrapped = Math.atan2(Math.sin(angle), Math.cos(angle))
     return Math.abs(wrapped) > 1.9 ? 0 : MathUtils.clamp(wrapped, -1.05, 1.05)
+  }
+
+  /** Eyes get there first and the head follows. In between they wander a little, and blink. */
+  private moveEyes(delta: number): void {
+    const { blink, gaze } = this.face
+    this.blinkIn -= delta
+    if (this.blinkIn <= 0) {
+      this.blinking = 0
+      // Now and then, two in a row.
+      this.blinkIn = Math.random() < 0.15 ? 0.32 : 2.2 + Math.random() * 3.6
+    }
+    this.blinking = Math.min(1, this.blinking + delta / 0.2)
+    // Down quickly, up more slowly.
+    blink.value = this.blinking < 0.35 ? this.blinking / 0.35 : 1 - MathUtils.smoothstep(this.blinking, 0.45, 1)
+
+    this.glanceIn -= delta
+    if (this.glanceIn <= 0) {
+      const settled = this.lookAt !== null
+      this.glance.set((Math.random() - 0.5) * (settled ? 0.07 : 0.3), (Math.random() - 0.55) * (settled ? 0.05 : 0.1))
+      this.glanceIn = settled ? 0.5 + Math.random() * 1.4 : 0.8 + Math.random() * 2.6
+    }
+    const ahead = MathUtils.clamp(this.lookAngle() - this.look, -0.5, 0.5)
+    gaze.value.x = approach(gaze.value.x, ahead + this.glance.x, 26, delta)
+    gaze.value.y = approach(gaze.value.y, this.glance.y - this.crouchNow * 0.15, 26, delta)
   }
 
   private pose(): void {

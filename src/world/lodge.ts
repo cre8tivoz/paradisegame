@@ -26,6 +26,7 @@ import { dressFacade } from './chapter1/facade.ts'
 import { armchairPiece, coffeeTable, curtains, dressRooms, glassAshtray, hallClutter, keyRackPiece, kitchenFittings, lodgeMaterials, openDiary, openLedger, parlourClutter, payPhone, pendant, receptionClutter, receptionDesk, stairFlight, standardLampPiece, televisionSet } from './chapter1/groundFloor.ts'
 import { asScenery } from './chapter1/outdoors.ts'
 import { panelDoor } from './chapter1/joinery.ts'
+import { spareRooms, underStairs } from './chapter1/spareRooms.ts'
 import { buildRoom4, ROOM_4_WINDOW, type Room4 } from './chapter3/room4.ts'
 import { buildStreet, type Street } from './chapter1/street.ts'
 import { BAR_ROW, buildBar, type Bar } from './chapter2/bar.ts'
@@ -466,7 +467,7 @@ export function buildLodge(): Lodge {
   // 3:2 plate from the authored PNGs. Board is tall enough to carry it.
   tagStorey(
     slab(neon, mat(EXTERIOR.signBoard, 0.85), -2.15, 2.15, 3.35, 5.15, frontZ0 - 0.16, frontZ0 - 0.02),
-    0,
+    1,
     'wall',
     FRONT_NORMAL,
   )
@@ -484,7 +485,7 @@ export function buildLodge(): Lodge {
   // Turned to face the street.
   neonPlateMesh.rotation.y = Math.PI
   neon.add(neonPlateMesh)
-  tagStorey(neonPlateMesh, 0, 'wall', FRONT_NORMAL)
+  tagStorey(neonPlateMesh, 1, 'wall', FRONT_NORMAL)
 
   // === Front door ===
 
@@ -606,6 +607,7 @@ export function buildLodge(): Lodge {
   const railEndZ = STAIR_Z0 + RAIL_TREADS * GOING
 
   stairFlight(stairs, m, { treads: TREADS, rise: RISE, going: GOING, x0: STAIR_X0, edge: STAIR_EDGE, z0: STAIR_Z0, railTreads: RAIL_TREADS })
+  underStairs(stairs, m, { treads: TREADS, rise: RISE, going: GOING, x0: STAIR_X0, edge: STAIR_EDGE, z0: STAIR_Z0 })
 
   // Solid stops with the rail. Landing clearance past this is what lets Miller
   // turn onto the first-floor hall; do not push it back to STAIR_Z1.
@@ -646,16 +648,17 @@ export function buildLodge(): Lodge {
   // Numbered doors. 1A is the first on the right. Its neighbour stays shut for
   // the whole game; Room 4, behind that, opens in Chapter 3.
   const room4 = buildRoom4(group, m, nicotine, solids, floors)
+  spareRooms(group, m)
   for (const z of [6.0]) {
     const shut = new Piece('door-upstairs', group)
     panelDoor(shut, m.timberWarm, m.brass, 0.9, DOOR_H)
-    shut.bake({ storey: 1, wall: FRONT_NORMAL })
+    shut.bake({ storey: 1, wall: new Vector3(1, 0, 0) })
     shut.group.position.set(HALL_X1 - INT - 0.022, FIRST, z)
     shut.group.rotation.y = -Math.PI / 2
     const frame = new Piece('door-upstairs-frame', group)
     for (const at of [z - 0.1, z + 0.9]) frame.box(m.timber, HALL_X1 - INT - 0.03, HALL_X1 - INT + 0.01, FIRST, FIRST + DOOR_H + 0.1, at, at + 0.1, 0.01)
     frame.box(m.timber, HALL_X1 - INT - 0.036, HALL_X1 - INT + 0.01, FIRST + DOOR_H, FIRST + DOOR_H + 0.13, z - 0.12, z + 1.02, 0.012)
-    frame.bake({ storey: 1, wall: FRONT_NORMAL })
+    frame.bake({ storey: 1, wall: new Vector3(1, 0, 0) })
   }
 
   // First-floor ceiling.
@@ -922,7 +925,7 @@ export function buildLodge(): Lodge {
         constables[1].handPosition('L', tapeHands[1])
         // The hand takes hold of the tape early in the lift, then carries it up.
         const held = MathUtils.smoothstep(ease, 0, 0.45)
-        hangTape(gate.geometry, tapeHands[0].lerp(gateEnds[0], 1 - held), tapeHands[1].lerp(gateEnds[1], 1 - held), 0.05)
+        hangTape(gate.geometry, tapeHands[0].lerp(gateEnds[0], 1 - held), tapeHands[1].lerp(gateEnds[1], 1 - held), 0.05 - 0.02 * held)
         if (tapeLiftT === 0) tapeMoving = false
       }
       const t = elapsed + flickerPhase

@@ -172,7 +172,7 @@ test('examining moves the camera in, and walking away lets go', async ({ page })
   expect(await page.evaluate(() => (window as Win).__GAME__.iso.isFocused)).toBe(false)
 })
 
-test('the wall between camera and Miller fades, the others stay', async ({ page }) => {
+test('the wall between camera and Miller comes down, the others stay', async ({ page }) => {
   await boot(page, '?start=1a')
   // Camera out in the hall, looking in through 1A's west wall.
   await place(page, 3.9, 3.45, 3.6, Math.PI / 2)
@@ -182,9 +182,11 @@ test('the wall between camera and Miller fades, the others stay', async ({ page 
     const walls = { west: [] as boolean[], east: [] as boolean[] }
     for (const line of g.cutaway.wallLines) {
       if (line.storey !== 1 || line.axis !== 'x') continue
-      const x = (line.box.min.x + line.box.max.x) / 2
-      if (Math.abs(x - 1.68) < 0.1) walls.west.push(line.opacity === 0)
-      if (Math.abs(x - 6.35) < 0.2) walls.east.push(line.opacity === 1)
+      if (line.solids.length === 0) continue
+      const { box } = line.solids[0]
+      const x = (box.min.x + box.max.x) / 2
+      if (Math.abs(x - 1.68) < 0.1) walls.west.push(line.lowered && line.cut < 3.9)
+      if (Math.abs(x - 6.35) < 0.2) walls.east.push(!line.lowered && line.cut > 6.4)
     }
     return { walls, casters: g.cutaway.shadowCasters.visible as boolean }
   })
@@ -193,16 +195,19 @@ test('the wall between camera and Miller fades, the others stay', async ({ page 
   // Unseen walls must still keep the sun out.
   expect(inside.casters).toBe(true)
 
-  // Zooming right out restores the dollhouse, with every wall solid again.
+  // Zooming right out is the dollhouse: the lid is off, and the walls still throw shadows.
   const overview = await page.evaluate(() => {
     const g = (window as Win).__GAME__
     window.__THREE_GAME_TEST_HOOKS__?.setCameraView('overview')
+    g.update(0.05, 60)
     return {
-      faded: g.cutaway.wallLines.filter((line: any) => line.opacity !== 1).length as number,
-      casters: g.cutaway.shadowCasters.visible as boolean,
+      // One shadow for the walls, one for the ceilings.
+      walls: g.cutaway.stand.visible as boolean,
+      ceilings: g.cutaway.lids.visible as boolean,
+      faded: g.cutaway.furniture.filter((item: any) => item.opacity !== 1).length as number,
     }
   })
-  expect(overview).toEqual({ faded: 0, casters: false })
+  expect(overview).toEqual({ walls: true, ceilings: false, faded: 0 })
 })
 
 test('planted feet do not slide', async ({ page }) => {

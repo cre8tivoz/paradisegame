@@ -398,8 +398,8 @@ export class Game {
     this.renderer.domElement.tabIndex = -1
     if (canvas === undefined) document.body.appendChild(this.renderer.domElement)
 
-    this.scene.background = new THREE.Color(EXTERIOR.sky)
     this.daylight = new Daylight(this.renderer, this.scene)
+    this.daylight.setMood(MOODS.street, EXTERIOR.sky)
 
     const aspect = window.innerWidth / window.innerHeight
     // Stand a little further back on narrow portrait screens.
@@ -446,7 +446,7 @@ export class Game {
     // Cutaway applies initial storey culling and wall visibility here, after
     // every world group and hit proxy is attached.
     const cutaway = new Cutaway(this.iso.camera, worldGroup, { interiors: [LODGE_INSIDE, BAR_INSIDE] })
-    streetRoot.add(cutaway.shadowCasters)
+    streetRoot.add(cutaway.shadowCasters, cutaway.cutFaces)
     this.street = {
       id: 'street',
       root: streetRoot,
@@ -565,6 +565,7 @@ export class Game {
     this.loop = new Loop((delta, elapsed) => {
       this.update(delta, elapsed)
     })
+    this.prepareCuts()
     this.loop.start()
   }
 
@@ -1119,7 +1120,7 @@ export class Game {
     this.lodge.street.beside.visible = !BAR_INSIDE.containsPoint(this.player.position)
     if (overview) {
       this.verandahRoof.visible = false
-      this.cutaway.update(p)
+      this.cutaway.update(p, delta)
     } else {
       const upstairs = this.cutaway.currentStorey === 1
       this.cutaway.follow(p, this.iso.isFocused ? this.iso.lookPoint : null, delta)
@@ -2188,8 +2189,7 @@ export class Game {
     this.place.root.visible = false
     place.root.visible = true
     this.place = place
-    this.daylight.setMood(place.mood)
-    ;(this.scene.background as THREE.Color).set(place.backdrop)
+    this.daylight.setMood(place.mood, place.backdrop)
     this.player.stop()
     this.player.setSolver(place.solver)
     this.player.spawn(x, y, z, yaw)
@@ -2197,6 +2197,12 @@ export class Game {
     this.lastFootZ = this.player.position.z
     this.iso.limit(place.furthest)
     this.setCameraView('follow')
+    this.prepareCuts()
+  }
+
+  /** While the screen is still covered. */
+  private prepareCuts(): void {
+    this.cutaway.prepare(() => this.renderer.compile(this.scene, this.iso.camera))
   }
 
   private teardownStory(): void {
