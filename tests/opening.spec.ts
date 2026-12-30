@@ -2,6 +2,9 @@ import { expect, test, type Page } from '@playwright/test'
 
 /** The words before the game: they play by themselves, and can be hurried along. */
 
+const CARD_ONE = 'A death has occurred at the Paradise Lodge'
+const CARD_TWO = 'Detective Graham Miller and Constable Joey Moretti'
+
 /** One recorded look at what the opening shows. */
 interface OpeningState {
   /** The words of the card that is up, or null when none is. */
@@ -57,10 +60,31 @@ async function recordOpening(page: Page): Promise<void> {
   })
 }
 
-/** Without drawing: in software that is slow enough to hold the clock back. */
+/** The opening states logged so far, oldest first. */
+async function openingLog(page: Page): Promise<OpeningState[]> {
+  return page.evaluate((): OpeningState[] => (window as OpeningWindow).__openingLog ?? [])
+}
+
+/**
+ * Without drawing: software drawing can take seconds a frame, slow enough to
+ * carry the opening past while the page is busy. Drawing stops as soon as the
+ * game exists, before its first frame.
+ */
 async function boot(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    let game: any
+    Object.defineProperty(window, '__GAME__', {
+      configurable: true,
+      get: () => game,
+      set: (value: any) => {
+        game = value
+        if (value?.renderer !== undefined) value.renderer.render = () => {}
+      },
+    })
+  })
   await page.goto('/')
   await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
+  // In case the game was built without the setter above, stop drawing now.
   await page.evaluate(() => {
     ;(window as any).__GAME__.renderer.render = () => {}
   })
@@ -77,11 +101,11 @@ test('the opening plays through to the title card by itself, then the game', asy
   await expect(page.locator('.title-card')).toHaveCount(0, { timeout: 30_000 })
   await expect(cards).toHaveCount(0, { timeout: 30_000 })
 
-  const seen = await page.evaluate((): OpeningState[] => (window as OpeningWindow).__openingLog ?? [])
+  const seen = await openingLog(page)
   const shown = seen.flatMap((state) => (state.card === null ? [] : [state]))
   expect(shown).toHaveLength(2)
-  expect(shown[0].card).toContain('A death has occurred at the Paradise Lodge')
-  expect(shown[1].card).toContain('Detective Graham Miller and Constable Joey Moretti')
+  expect(shown[0].card).toContain(CARD_ONE)
+  expect(shown[1].card).toContain(CARD_TWO)
   // No chapter button shows while a card is up.
   expect(shown.every((state) => !state.chapterShown)).toBe(true)
   // The title card comes up after the last card, with the cards gone.
@@ -93,14 +117,47 @@ test('the opening plays through to the title card by itself, then the game', asy
 
 test('a tap goes on, and nothing behind the opening hears it', async ({ page }) => {
   test.setTimeout(120_000)
+  await recordOpening(page)
   await boot(page)
-  const cards = page.locator('.cards')
+  const cards = page.locator('.cards:not(.is-leaving)')
   const at = () => page.evaluate(() => (window as any).__GAME__.player.position.toArray())
+  const lastState = async (): Promise<OpeningState | undefined> => (await openingLog(page)).at(-1)
+
+  // A very slow boot can carry the whole opening past before the test gets
+  // control. Load again: the assets are warm and the opening starts over.
+  const start = await lastState()
+  if (start?.card === null && start.chapterShown) {
+    await page.reload()
+    await expect(page.locator('#loading')).toHaveCount(0, { timeout: 60_000 })
+  }
+
   const before = await at()
+
+  // A movement key while the opening is up must not reach the game behind it.
   await page.keyboard.press('KeyW')
-  await cards.click()
-  await expect(cards).toContainText('Detective Graham Miller', { timeout: 5_000 })
-  await cards.click()
+
+  // Tap each card that is up. The opening runs on the clock, so a slow boot
+  // can carry card 1 past before the first tap; the tap then lands on card 2.
+  // Each tap must move the opening on to its next state.
+  const nextIs = async (state: OpeningState): Promise<boolean> => {
+    const now = await lastState()
+    if (state.card?.includes(CARD_ONE) === true) {
+      return now?.card?.includes(CARD_TWO) === true
+    }
+    return now?.card === null && (now?.titleCards ?? 0) > 0
+  }
+  let taps = 0
+  for (;;) {
+    const state = await lastState()
+    if (state === undefined || state.card === null) break
+    const from = state.card
+    expect(from.includes(CARD_ONE) || from.includes(CARD_TWO), `unexpected card: ${from}`).toBe(true)
+    await cards.click({ timeout: 5_000 })
+    taps += 1
+    await expect.poll(() => nextIs(state), { timeout: 4_000 }).toBe(true)
+  }
+  expect(taps, 'the opening had ended before the test could tap a card').toBeGreaterThan(0)
+  // The last tap brings up the title card, with the cards gone.
   await expect(page.locator('.title-card')).toHaveCount(1, { timeout: 5_000 })
   expect(await at()).toEqual(before)
   expect(await page.evaluate(() => (window as any).__GAME__.interactionState)).toBe('idle')
